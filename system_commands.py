@@ -112,17 +112,25 @@ def executer_commande_systeme(texte):
         subprocess.Popen('explorer')
         return "Explorateur de fichiers ouvert"
     
-    elif any(cmd in texte for cmd in ["quitte l'assistant", "quitter l'assistant", "arrête toi", "arrête-toi", 
-                                     "arrêter", "au revoir", "ferme l'assistant", "fermer l'assistant",
-                                     "ferme le programme", "fermer le programme", "termine l'assistant", 
+    elif any(cmd in texte for cmd in ["quitte l'assistant", "quitter l'assistant", "arrête toi", "arrête-toi",
+                                     "ferme l'assistant", "fermer l'assistant",
+                                     "ferme le programme", "fermer le programme", "termine l'assistant",
                                      "terminer l'assistant", "termine le programme", "terminer le programme",
-                                     "stop", "stoppe", "stopper", "fin", "fini", "finir", "bye", "ciao",
-                                     "à plus tard", "à bientôt", "à la prochaine", "éteins-toi", "éteindre",
-                                     "désactive-toi", "désactiver", "quitte", "quitter"]):
+                                     "éteins-toi", "désactive-toi"]):
+        set_running(False)
+        return "Assistant vocal arrêté. Au revoir !"
+
+    elif texte.strip() in ("stop", "stoppe", "stopper", "arrêter", "arrête", "fin", "fini", "finir",
+                           "bye", "ciao", "au revoir", "à bientôt", "à plus tard", "à la prochaine",
+                           "quitte", "quitter", "éteindre", "éteins", "désactiver", "désactive"):
+        # Mots génériques : correspondance exacte uniquement, sinon
+        # « note fin de semaine » ou « bouton stop » arrêteraient l'assistant.
         set_running(False)
         return "Assistant vocal arrêté. Au revoir !"
     
-    elif "aide" in texte or "quelles sont les commandes" in texte:
+    elif (texte.strip() in ("aide", "à l'aide", "besoin d'aide", "aux commandes")
+          or texte.strip().startswith("aide ")
+          or "quelles sont les commandes" in texte):
         if "développeur" in texte or "dev" in texte:
             return """Commandes de développement disponibles :
             

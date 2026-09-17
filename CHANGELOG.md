@@ -25,8 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `main.py` ne force plus gTTS comme moteur TTS au démarrage : le moteur sauvegardé en base (ou le meilleur défaut plateforme) est respecté ; en cas d'échec d'initialisation, repli pyttsx3 (offline) avant edge-tts/gTTS
 - README : suppression de la fausse documentation `STT_ENGINE`/`TTS_ENGINE` (non lus — la config des moteurs passe par l'interface web, persistée en SQLite)
 
+### Fixed — Triggers sortie/aide
+- Les mots génériques (« stop », « fin », « au revoir », « arrêter »…) déclenchaient l'arrêt de l'assistant par simple substring : « note fin de semaine » ou « cherche un bouton stop » arrêtaient l'application. Ces mots ne réagissent plus qu'en correspondance exacte ; les phrases explicites (« quitte l'assistant », « ferme le programme »…) restent en substring
+- « aide » n'affiche plus l'aide au milieu d'une phrase (« recherche aide juridique ») : correspondance exacte ou préfixe « aide … » uniquement
+
 ### Added
-- `tests/unit/test_web_chat.py` : 18 tests (endpoints chat, rejet commandes vides/trop longues, routage local vs IA, date en français) — 91 tests au total
+- `tests/unit/test_web_chat.py` : 29 tests (endpoints chat, rejet commandes vides/trop longues, routage local vs IA, date en français, triggers sortie/aide) — 102 tests au total
 
 ---
 

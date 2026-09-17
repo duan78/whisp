@@ -115,3 +115,47 @@ class TestQuestionsLocales:
         jours_francais = ("lundi", "mardi", "mercredi", "jeudi",
                           "vendredi", "samedi", "dimanche")
         assert any(j in resultat for j in jours_francais)
+
+
+class TestTriggersSortieEtAide:
+    """Les mots génériques (stop, fin, aide…) ne doivent pas se déclencher
+    au milieu d'une phrase plus longue, mais rester actifs seuls."""
+
+    @pytest.fixture(autouse=True)
+    def _running_on(self):
+        from config import set_running
+        set_running(True)
+        yield
+        set_running(True)
+
+    @pytest.mark.parametrize("phrase", [
+        "note fin de semaine",
+        "cherche un bouton stop",
+        "le projet arrêter demain",
+        "recherche aide juridique gratuite",
+    ])
+    def test_phrases_innocentes_ne_stoppent_pas(self, phrase):
+        from config import get_running
+        executer_commande_systeme(phrase)
+        assert get_running(), f"'{phrase}' ne doit pas arrêter l'assistant"
+
+    @pytest.mark.parametrize("phrase", [
+        "quitte l'assistant",
+        "stop",
+        "au revoir",
+        "éteins-toi",
+        "ferme le programme",
+    ])
+    def test_commandes_sortie_fonctionnent(self, phrase):
+        from config import get_running
+        resultat = executer_commande_systeme(phrase)
+        assert "arrêté" in resultat.lower()
+        assert not get_running()
+
+    def test_aide_seule_affiche_laide(self):
+        resultat = executer_commande_systeme("aide")
+        assert "commandes" in resultat.lower()
+
+    def test_aide_developpeur(self):
+        resultat = executer_commande_systeme("aide développeur")
+        assert "développement" in resultat.lower()
