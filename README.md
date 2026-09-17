@@ -159,9 +159,10 @@ pip install -r requirements_optional.txt
 
 ### 5. Configurer les clés API (optionnel mais recommandé)
 ```bash
-# Créer un fichier .env ou config.env
-OPENAI_API_KEY=votre-clé-openai
-MISTRAL_API_KEY=votre-clé-mistral
+# Copier l'exemple puis éditer (chargé au démarrage de main.py)
+cp config.example.env .env
+# OPENAI_API_KEY=... / MISTRAL_API_KEY=...
+# Ou, stockage chiffré : page Configuration de l'interface web
 ```
 
 ### 6. Lancer l'assistant
@@ -225,23 +226,25 @@ set_audio_backend("pyaudio_google")         # Online (si PyAudio installé)
 set_audio_backend("web_only")               # Pas de reconnaissance vocale
 ```
 
-### Variables d'Environnement (config.env)
+### Variables d'Environnement (.env)
+
+Copiez `config.example.env` en `.env` (ou `config.env`). Le fichier est
+chargé automatiquement au démarrage de `python main.py` :
 
 ```bash
-# Moteurs de reconnaissance vocale
-STT_ENGINE=vosk  # Options: speechrecognition, whisper, vosk, faster-whisper
-
-# Moteurs de synthèse vocale
-TTS_ENGINE=edge_tts  # Options: pyttsx3, edge_tts, piper, gtts
-
-# Clés API (optionnelles mais recommandées)
+# Clés API (optionnelles — sinon utilisez la page Configuration
+# de l'interface web, qui les stocke chiffrées)
 OPENAI_API_KEY=votre-clé-openai
 MISTRAL_API_KEY=votre-clé-mistral
 
 # Interface web
 WEB_PORT=5000
-WEB_HOST=127.0.0.1
+WEB_HOST=127.0.0.1   # 0.0.0.0 expose sur le réseau (déconseillé)
+FLASK_DEBUG=False
 ```
+
+Les moteurs STT/TTS ne se configurent **pas** par variable d'environnement :
+utilisez la page Configuration de l'interface web (persistée dans `whisp_data.db`).
 
 ### Moteurs Disponibles
 

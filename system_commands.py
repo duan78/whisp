@@ -13,6 +13,42 @@ from input_validation import InputValidator, ValidationError
 # Initialize validator
 validator = InputValidator()
 
+# Questions factuelles résolues localement (sans IA). Exportées pour que
+# est_question_locale() puisse être utilisée par d'autres modules — notamment
+# analysis_commands, qui sinon envoie « quelle heure est-il » à l'IA.
+PHRASES_HEURE = [
+    "quelle heure est-il", "quelle heure est il", "quelle est l'heure",
+    "donne-moi l'heure", "donne moi l'heure", "dis-moi l'heure",
+    "dis moi l'heure", "heure actuelle", "heure courante",
+    "affiche l'heure", "afficher l'heure", "montre l'heure",
+    "montrer l'heure", "il est quelle heure", "c'est quelle heure",
+    "l'heure s'il te plaît", "l'heure s'il vous plaît",
+]
+
+PHRASES_DATE = [
+    "quel jour sommes-nous", "quel jour sommes nous", "quelle est la date",
+    "quelle date sommes-nous", "quelle date sommes nous",
+    "donne-moi la date", "donne moi la date", "dis-moi la date",
+    "dis moi la date", "date actuelle", "date courante", "date du jour",
+    "affiche la date", "afficher la date", "montre la date",
+    "montrer la date", "on est quel jour", "c'est quel jour",
+    "la date s'il te plaît", "la date s'il vous plaît",
+    "quel jour on est", "quel jour est-on",
+]
+
+def _date_en_francais():
+    """Date du jour en français, indépendante des locales système"""
+    jours = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
+    mois = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet",
+            "août", "septembre", "octobre", "novembre", "décembre"]
+    aujourdhui = datetime.date.today()
+    return f"{jours[aujourdhui.weekday()]} {aujourdhui.day} {mois[aujourdhui.month - 1]} {aujourdhui.year}"
+
+def est_question_locale(texte):
+    """Vrai si la question est résolue localement (heure, date) sans IA"""
+    t = texte.lower()
+    return any(p in t for p in PHRASES_HEURE) or any(p in t for p in PHRASES_DATE)
+
 def executer_commande_systeme(texte):
     """Exécute des commandes système en fonction du texte transcrit"""
     try:
@@ -21,27 +57,14 @@ def executer_commande_systeme(texte):
         texte = texte.lower()
     except ValidationError as e:
         return f"Commande non autorisée: {str(e)}"
-    
+
     # ===== GESTION DU SYSTÈME =====
-    if any(cmd in texte for cmd in ["quelle heure est-il", "quelle heure est il", "quelle est l'heure", 
-                                   "donne-moi l'heure", "donne moi l'heure", "dis-moi l'heure", 
-                                   "dis moi l'heure", "heure actuelle", "heure courante",
-                                   "affiche l'heure", "afficher l'heure", "montre l'heure", 
-                                   "montrer l'heure", "il est quelle heure", "c'est quelle heure",
-                                   "l'heure s'il te plaît", "l'heure s'il vous plaît"]):
+    if any(cmd in texte for cmd in PHRASES_HEURE):
         heure = datetime.datetime.now().strftime("%H:%M")
         return f"Il est {heure}"
-        
-    elif any(cmd in texte for cmd in ["quel jour sommes-nous", "quel jour sommes nous", "quelle est la date", 
-                                     "quelle date sommes-nous", "quelle date sommes nous", 
-                                     "donne-moi la date", "donne moi la date", "dis-moi la date", 
-                                     "dis moi la date", "date actuelle", "date courante", "date du jour",
-                                     "affiche la date", "afficher la date", "montre la date", 
-                                     "montrer la date", "on est quel jour", "c'est quel jour",
-                                     "la date s'il te plaît", "la date s'il vous plaît",
-                                     "quel jour on est", "quel jour est-on"]):
-        jour = datetime.datetime.now().strftime("%A %d %B %Y")
-        return f"Nous sommes le {jour}"
+
+    elif any(cmd in texte for cmd in PHRASES_DATE):
+        return f"Nous sommes le {_date_en_francais()}"
     
     elif "mets en veille" in texte:
         subprocess.run(["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"],

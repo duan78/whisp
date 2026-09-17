@@ -100,6 +100,15 @@ def est_commande_analyse(texte):
     """
     Détermine si le texte est une commande d'analyse
     """
+    # Les questions résolues localement (heure, date) ne doivent pas partir
+    # vers l'IA : elles obtiennent une réponse instantanée et offline.
+    try:
+        from system_commands import est_question_locale
+        if est_question_locale(texte):
+            return False
+    except ImportError:
+        pass
+
     declencheurs = [
         # Commandes directes
         r"^analyse\s+",

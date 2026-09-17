@@ -16,6 +16,34 @@ warnings.filterwarnings("ignore", message="Couldn't find ffmpeg or avconv")
 if not hasattr(signal, 'SIGKILL'):
     signal.SIGKILL = signal.SIGTERM
 
+def _charger_fichier_env():
+    """Charge .env / config.env sans écraser les variables déjà présentes.
+
+    Documenté dans config.example.env : les clés API, WEB_PORT, WEB_HOST et
+    FLASK_DEBUG peuvent être posées dans ce fichier. Les variables réellement
+    présentes dans l'environnement gardent la priorité.
+    """
+    for nom in ("config.env", ".env"):
+        chemin = os.path.join(os.path.dirname(os.path.abspath(__file__)), nom)
+        if not os.path.exists(chemin):
+            continue
+        chargees = 0
+        with open(chemin, encoding="utf-8") as f:
+            for ligne in f:
+                ligne = ligne.strip()
+                if not ligne or ligne.startswith("#") or "=" not in ligne:
+                    continue
+                cle, _, valeur = ligne.partition("=")
+                cle = cle.strip()
+                valeur = valeur.strip().strip('"').strip("'")
+                if cle and cle not in os.environ:
+                    os.environ[cle] = valeur
+                    chargees += 1
+        print(f"Fichier {nom} chargé ({chargees} variables)")
+        break
+
+_charger_fichier_env()
+
 # Configurer le logging AVANT tout autre import : plusieurs modules appellent
 # logging.basicConfig à l'import — le premier importé gagne et impose sa
 # config au reste de l'application. Ce branchement garantit une config
@@ -121,7 +149,7 @@ def assistant_vocal():
             subprocess.run(["ffmpeg", "-version"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         except (subprocess.CalledProcessError, FileNotFoundError):
             print("Avertissement: ffmpeg n'est pas installé. Certaines fonctionnalités audio pourraient ne pas fonctionner correctement.")
-            print("Exécutez 'python whisp_assistant\\install_ffmpeg.py' pour installer ffmpeg.")
+            print("Exécutez 'python install_ffmpeg.py' pour installer ffmpeg.")
             log_to_web("Avertissement: ffmpeg n'est pas installé. Certaines fonctionnalités audio pourraient ne pas fonctionner correctement.", "warning")
     
     # Démarrer la vérification de ffmpeg en arrière-plan
@@ -130,6 +158,10 @@ def assistant_vocal():
     # Initialisation du processeur de commandes (variable globale)
     global command_processor
     command_processor = CommandProcessor()
+
+    # Rendre le processeur accessible à l'interface web (chat /process_command)
+    from web_interface import set_command_processor
+    set_command_processor(command_processor)
     
     # Charger le module de reconnaissance vocale à la demande
     setup_recognition, start_continuous_listening = load_speech_recognition_module()
@@ -195,14 +227,13 @@ def assistant_vocal():
     def init_tts():
         try:
             # Import à la demande pour réduire le temps de démarrage
-            from tts_module import initialiser_tts, definir_moteur_tts, coqui_available, load_coqui_model, lire_texte
-            
+            from tts_module import initialiser_tts, coqui_available, load_coqui_model, lire_texte
+
             print("Initialisation du moteur TTS...")
+            # initialiser_tts() charge le moteur sauvegardé en base
+            # (edge_tts, piper, pyttsx3, gtts...) ou le meilleur défaut
+            # selon la plateforme — ne pas le remplacer ici.
             initialiser_tts()
-            
-            # Utiliser directement gTTS pour une meilleure fiabilité
-            print("Utilisation de gTTS comme moteur TTS principal pour une meilleure fiabilité")
-            definir_moteur_tts('gtts')
             
             # Précharger le modèle CoquiTTS en arrière-plan si disponible
             if coqui_available:
@@ -234,13 +265,16 @@ def assistant_vocal():
             return True
         except Exception as e:
             print(f"Erreur lors de l'initialisation du TTS : {e}")
-            print("Utilisation du moteur TTS par défaut")
+            print("Utilisation d'un moteur TTS de secours")
             try:
+                # pyttsx3 d'abord (offline), puis edge_tts, puis gTTS
                 from tts_module import definir_moteur_tts
-                definir_moteur_tts('gtts')
+                for fallback in ('pyttsx3', 'edge_tts', 'gtts'):
+                    if definir_moteur_tts(fallback):
+                        print(f"Moteur TTS de secours: {fallback}")
+                        break
             except (OSError, RuntimeError, ValueError) as e:
                 error_handler.log_error(ErrorCategory.GENERAL, f"Error: {e}", ErrorSeverity.MEDIUM)
-                pass
             return False
     
     # Initialiser le TTS en arrière-plan
@@ -288,7 +322,7 @@ def assistant_vocal():
                 print("✅ Écoute Vosk démarrée")
             except Exception as e:
                 print(f"Erreur lors du démarrage de l'écoute Vosk: {e}")
-                log_to_web(f"Erreur lors du démarrage de l'écoute: {e}", "error")
+                log_to_web(f"Écoute vocale indisponible ({e}) - mode web uniquement", "warning")
                 stop_listening = None
         else:
             # Utiliser le système d'écoute continue classique
@@ -340,8 +374,10 @@ def assistant_vocal():
     
     # Maintenir le programme en cours d'exécution
     try:
-        if microphone_available:
+        if microphone_available and stop_listening is not None:
             print("Assistant vocal en écoute continue. Utilisez Ctrl+C pour quitter.")
+        elif microphone_available:
+            print("Écoute vocale indisponible - assistant en mode web uniquement. Utilisez Ctrl+C pour quitter.")
         else:
             print("Assistant web en cours d'exécution. Utilisez Ctrl+C pour quitter.")
         while get_running():

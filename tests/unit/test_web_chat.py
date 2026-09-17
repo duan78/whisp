@@ -1,0 +1,117 @@
+"""
+Tests du chat web : endpoints /process_command et /clear_logs,
+et du routage questions locales vs IA.
+"""
+
+import pytest
+
+from flask import Flask
+
+from web_interface import app, set_command_processor, clear_logs
+from system_commands import est_question_locale, executer_commande_systeme
+from analysis_commands import est_commande_analyse
+
+
+@pytest.fixture()
+def client():
+    """Client de test Flask avec processeur de commandes factice"""
+    app.config["TESTING"] = True
+
+    commands = []
+
+    class FakeProcessor:
+        def process_command(self, texte):
+            commands.append(texte)
+            return f"Réponse factice: {texte}"
+
+    set_command_processor(FakeProcessor())
+    with app.test_client() as client:
+        yield client, commands
+
+
+class TestProcessCommand:
+    """Tests de l'endpoint /process_command"""
+
+    def test_commande_valide(self, client):
+        c, commands = client
+        resp = c.post("/process_command", json={"command": "quelle heure est-il"})
+        assert resp.status_code == 200
+        assert resp.get_json()["success"] is True
+        assert commands == ["quelle heure est-il"]
+
+    def test_commande_vide(self, client):
+        c, commands = client
+        resp = c.post("/process_command", json={"command": "   "})
+        assert resp.status_code == 400
+        assert "vide" in resp.get_json()["error"].lower()
+        assert commands == []
+
+    def test_commande_absente(self, client):
+        c, _ = client
+        resp = c.post("/process_command", json={})
+        assert resp.status_code == 400
+
+    def test_body_non_json(self, client):
+        c, _ = client
+        resp = c.post("/process_command", data="pas du json",
+                      content_type="text/plain")
+        assert resp.status_code == 400
+
+    def test_commande_trop_longue(self, client):
+        c, commands = client
+        resp = c.post("/process_command", json={"command": "a" * 501})
+        assert resp.status_code == 400
+        assert "longue" in resp.get_json()["error"].lower()
+        assert commands == []
+
+
+class TestClearLogs:
+    """Tests de l'endpoint /clear_logs"""
+
+    def test_clear_logs(self, client):
+        c, _ = client
+        from web.state import assistant_state
+        assistant_state["logs"].append({"timestamp": "12:00", "message": "x", "type": "info"})
+        resp = c.post("/clear_logs")
+        assert resp.status_code == 200
+        assert resp.get_json()["success"] is True
+        assert assistant_state["logs"] == []
+        assert assistant_state["errors"] == []
+
+
+class TestQuestionsLocales:
+    """Le routage heure/date doit rester local et ne pas partir vers l'IA"""
+
+    @pytest.mark.parametrize("phrase", [
+        "quelle heure est-il",
+        "il est quelle heure",
+        "donne-moi l'heure",
+        "quel jour sommes-nous",
+        "quelle est la date",
+        "on est quel jour",
+    ])
+    def test_questions_heure_date_sont_locales(self, phrase):
+        assert est_question_locale(phrase)
+        assert not est_commande_analyse(phrase)
+
+    @pytest.mark.parametrize("phrase", [
+        "quelle est la vitesse de la lumière",
+        "explique-moi la relativité",
+        "comment fonctionne un moteur",
+        "qui est Newton",
+    ])
+    def test_questions_ouvertes_restent_ia(self, phrase):
+        assert not est_question_locale(phrase)
+        assert est_commande_analyse(phrase)
+
+    def test_heure_repondue_localement(self):
+        resultat = executer_commande_systeme("quelle heure est-il")
+        assert resultat.startswith("Il est ")
+
+    def test_date_repondue_en_francais(self):
+        resultat = executer_commande_systeme("quel jour sommes-nous")
+        assert resultat.startswith("Nous sommes le ")
+        # Le nom du jour doit être en français, pas un weekday anglais
+        jours_francais = ("lundi", "mardi", "mercredi", "jeudi",
+                          "vendredi", "samedi", "dimanche")
+        assert any(j in resultat for j in jours_francais)

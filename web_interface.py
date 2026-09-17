@@ -359,8 +359,68 @@ def toggle():
         "tts_engine": obtenir_moteur_tts()
     }
     publish_web_message(json.dumps({"type": "status", "data": status_data}))
-    
+
     return jsonify({"success": True, "running": new_state})
+
+# Référence au processeur de commandes, enregistrée par main.py au démarrage.
+# L'import est différé car command_processor importe lui-même web_interface.
+_command_processor = None
+
+def set_command_processor(processor):
+    """Enregistre le processeur de commandes utilisé par /process_command.
+
+    Appelé par main.py après la création du CommandProcessor ; sans cet
+    enregistrement, une instance est créée à la demande au premier appel.
+    """
+    global _command_processor
+    _command_processor = processor
+
+def get_command_processor():
+    """Retourne le processeur de commandes (créé à la demande si besoin)"""
+    global _command_processor
+    if _command_processor is None:
+        from command_processor import CommandProcessor
+        _command_processor = CommandProcessor()
+    return _command_processor
+
+def _run_web_command(command):
+    """Exécute une commande envoyée depuis l'interface web dans un thread."""
+    try:
+        get_command_processor().process_command(command)
+    except Exception as e:
+        add_log(f"Erreur lors du traitement de la commande web: {e}", "error")
+
+@app.post('/process_command')
+def process_command_route():
+    """Traite une commande texte envoyée depuis le chat de l'interface web.
+
+    La commande est exécutée en arrière-plan : la commande et sa réponse
+    sont publiées via SSE (types "command"/"response"), le client n'a donc
+    pas besoin de la réponse HTTP pour afficher le résultat.
+    """
+    data = request.get_json(silent=True) or {}
+    command = (data.get('command') or '').strip()
+
+    if not command:
+        return jsonify({"success": False, "error": "Commande vide"}), 400
+    if len(command) > 500:
+        return jsonify({"success": False, "error": "Commande trop longue (500 caractères maximum)"}), 400
+
+    executor.submit(_run_web_command, command)
+    return jsonify({"success": True})
+
+@app.post('/clear_logs')
+def clear_logs():
+    """Efface l'historique des logs et erreurs affichés dans l'interface"""
+    assistant_state["logs"].clear()
+    assistant_state["errors"].clear()
+    # Vider la file historique pour ne pas rejouer d'anciens messages
+    while True:
+        try:
+            web_message_queue.get_nowait()
+        except queue.Empty:
+            break
+    return jsonify({"success": True})
 
 @app.post('/change_stt_engine')
 @app.post('/set_stt_engine')  # Route alternative pour compatibilité

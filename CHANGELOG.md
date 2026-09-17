@@ -5,6 +5,31 @@ All notable changes to Whisp Assistant will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Non versionné] - 2026-09
+
+### Fixed — Chat web utilisable
+- **`/process_command` implémenté** : le chat de l'interface web appelait cet endpoint qui n'existait pas (404) — la saisie de commandes texte était totalement inopérante. La commande est exécutée dans le pool de threads, la réponse arrive via SSE
+- **`/clear_logs` implémenté** : le bouton « effacer la conversation » du chat fonctionnait à moitié (404 côté serveur)
+- Le processeur de commandes est enregistré auprès de l'interface web au démarrage (`set_command_processor`), avec création à la demande en fallback
+
+### Fixed — Routage des commandes
+- « quelle heure est-il », « quel jour sommes-nous »… partaient vers l'API Mistral (échec sans clé API) au lieu d'être résolues localement : `est_commande_analyse` ignore désormais les questions factuelles locales (`est_question_locale`)
+- La date était annoncée en anglais (« Thursday 17 September ») : rendu indépendant des locales système
+
+### Fixed — Audio
+- `VoskSTTEngine` : sélection explicite d'un périphérique d'entrée avec repli (le défaut PortAudio `-1` échoue quand le micro par défaut est indisponible, ex. casque Bluetooth éteint) ; les périphériques hors WDM-KS sont essayés en premier
+- Si l'écoute vocale échoue au démarrage, l'assistant bascule proprement en mode web uniquement au lieu d'afficher « en écoute continue »
+
+### Fixed — Configuration
+- **Chargement de `.env` / `config.env`** : documenté depuis toujours (`config.example.env` dit « copiez ce fichier en .env ») mais jamais lu — le chargeur est maintenant implémenté dans `main.py` (les variables d'environnement réelles gardent la priorité)
+- `main.py` ne force plus gTTS comme moteur TTS au démarrage : le moteur sauvegardé en base (ou le meilleur défaut plateforme) est respecté ; en cas d'échec d'initialisation, repli pyttsx3 (offline) avant edge-tts/gTTS
+- README : suppression de la fausse documentation `STT_ENGINE`/`TTS_ENGINE` (non lus — la config des moteurs passe par l'interface web, persistée en SQLite)
+
+### Added
+- `tests/unit/test_web_chat.py` : 18 tests (endpoints chat, rejet commandes vides/trop longues, routage local vs IA, date en français) — 91 tests au total
+
+---
+
 ## [2.1.0] - 2026-07
 
 ### Added

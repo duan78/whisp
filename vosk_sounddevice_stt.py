@@ -60,6 +60,7 @@ class VoskSTTEngine:
         self.result_queue = queue.Queue()
         self.stream = None
         self.process_thread = None
+        self.device = None  # Périphérique d'entrée effectif (None = défaut)
 
         # Charger le modèle
         self._load_model()
@@ -140,6 +141,71 @@ class VoskSTTEngine:
                 print(f"Erreur lors du traitement audio: {e}")
                 continue
 
+    def _candidate_input_devices(self):
+        """Liste ordonnée des périphériques d'entrée candidats.
+
+        Les périphériques hors WDM-KS (MME, DirectSound, WASAPI) sont
+        essayés en premier : le host WDM-KS est le plus fragile sur
+        Windows et échoue souvent avec des erreurs ioctl.
+        """
+        try:
+            devices = sd.query_devices()
+        except Exception:
+            return []
+        wdm_ks_indices = set()
+        try:
+            for host in sd.query_hostapis():
+                if 'WDM-KS' in host.get('name', ''):
+                    wdm_ks_indices.update(host.get('devices', []))
+        except Exception:
+            pass
+        standard = []
+        wdm = []
+        for idx, dev in enumerate(devices):
+            if dev.get('max_input_channels', 0) <= 0:
+                continue
+            (wdm if idx in wdm_ks_indices else standard).append((idx, dev))
+        return standard + wdm
+
+    def _open_stream(self, callback):
+        """Ouvre un flux d'entrée, avec repli sur les périphériques explicites.
+
+        sounddevice peut lever « Error querying device -1 » quand le
+        périphérique d'entrée par défaut est invalide (ex. casque Bluetooth
+        par défaut mais éteint). On essaie d'abord le défaut, puis chaque
+        périphérique d'entrée disponible jusqu'à en trouver un fonctionnel.
+        """
+        stream_kwargs = dict(
+            samplerate=self.sample_rate,
+            blocksize=8000,  # 0.5 seconde
+            dtype=np.float32,
+            channels=1,
+            callback=callback,
+        )
+        errors = []
+
+        try:
+            stream = sd.RawInputStream(**stream_kwargs)
+            stream.start()
+            self.device = None
+            return stream
+        except Exception as default_err:
+            errors.append(f"défaut: {default_err}")
+
+        for idx, dev in self._candidate_input_devices():
+            try:
+                stream = sd.RawInputStream(device=idx, **stream_kwargs)
+                stream.start()
+                print(f"Périphérique d'entrée sélectionné: {idx} ({dev.get('name', '?')})")
+                self.device = idx
+                return stream
+            except Exception as dev_err:
+                errors.append(f"{idx} ({dev.get('name', '?')}): {dev_err}")
+
+        raise RuntimeError(
+            "Aucun périphérique d'entrée utilisable — " + " | ".join(errors[-3:])
+        )
+
     def start_listening(self, callback: Optional[Callable[[str], None]] = None):
         """
         Démarre l'écoute en continu
@@ -157,15 +223,9 @@ class VoskSTTEngine:
 
         # Démarrer le stream audio
         try:
-            self.stream = sd.RawInputStream(
-                samplerate=self.sample_rate,
-                blocksize=8000,  # 0.5 seconde
-                dtype=np.float32,
-                channels=1,
-                callback=self._audio_callback
-            )
-            self.stream.start()
+            self.stream = self._open_stream(self._audio_callback)
         except Exception as e:
+            self.is_running = False
             raise RuntimeError(f"Erreur lors du démarrage du stream audio: {e}")
 
         # Démarrer le thread de traitement
@@ -243,7 +303,8 @@ class VoskSTTEngine:
             int(duration * self.sample_rate),
             samplerate=self.sample_rate,
             channels=1,
-            dtype=np.float32
+            dtype=np.float32,
+            device=self.device
         )
         sd.wait()
 
