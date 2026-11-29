@@ -165,14 +165,16 @@ class BugTracker:
             # Ajouter la date de mise à jour
             updates["updated_at"] = datetime.now().isoformat()
             
-            # Construire la requête SQL
-            set_clause = ", ".join([f"{field} = ?" for field in updates.keys()])
-            values = list(updates.values())
+            # Construire la requête SQL : seuls les champs autorisés (filtrés ci-dessus)
+            # entrent dans la requête ; les valeurs restent liées par paramètres.
+            champs = [field for field in updates if field in allowed_fields or field == "updated_at"]
+            set_clause = ", ".join([f"{field} = ?" for field in champs])
+            values = [updates[field] for field in champs]
             values.append(ticket_id)
             
             # Exécuter la mise à jour
             cursor.execute(
-                f"UPDATE bug_tickets SET {set_clause} WHERE id = ?",
+                f"UPDATE bug_tickets SET {set_clause} WHERE id = ?",  # nosec B608
                 values
             )
             conn.commit()

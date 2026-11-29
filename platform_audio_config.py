@@ -282,8 +282,9 @@ def check_audio_dependencies() -> Dict[str, bool]:
     try:
         import sounddevice
         dependencies['sounddevice'] = True
-    except ImportError:
-        pass
+    except Exception:
+        # Module absent, ou PortAudio qui ne peut pas s'initialiser (pas de serveur audio)
+        dependencies['sounddevice'] = False
 
     # Vérifier vosk
     try:

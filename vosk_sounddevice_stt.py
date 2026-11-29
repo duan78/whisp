@@ -11,12 +11,18 @@ import time
 import numpy as np
 from typing import Optional, Callable, Dict, Any
 
-# Imports conditionnels
+# Imports conditionnels. L'import de sounddevice initialise PortAudio : il échoue sans
+# serveur audio (ex. « PulseAudio_Initialize: Can't connect to server » sur un Linux sans
+# bureau). Toute erreur, pas seulement l'absence du module, doit être traitée comme
+# « indisponible » — sinon l'import échoue et l'application entière ne démarre pas.
 try:
     import sounddevice as sd
     SOUNDDEVICE_AVAILABLE = True
-except ImportError:
+    SOUNDDEVICE_ERROR = None
+except Exception as _erreur_sd:
+    sd = None
     SOUNDDEVICE_AVAILABLE = False
+    SOUNDDEVICE_ERROR = str(_erreur_sd)
 
 try:
     import vosk
@@ -175,6 +181,9 @@ class VoskSTTEngine:
         par défaut mais éteint). On essaie d'abord le défaut, puis chaque
         périphérique d'entrée disponible jusqu'à en trouver un fonctionnel.
         """
+        if sd is None:
+            raise RuntimeError(f"Audio indisponible sur cette machine : {SOUNDDEVICE_ERROR}")
+
         stream_kwargs = dict(
             samplerate=self.sample_rate,
             blocksize=8000,  # 0.5 seconde

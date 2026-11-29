@@ -163,7 +163,7 @@ def _ouvrir_navigateur(url):
     import urllib.request
     for _ in range(100):   # attend au plus 10 s que le serveur réponde
         try:
-            urllib.request.urlopen(url, timeout=1)
+            urllib.request.urlopen(url, timeout=1)  # nosec B310
             break
         except Exception:
             time.sleep(0.1)

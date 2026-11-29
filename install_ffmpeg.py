@@ -30,7 +30,7 @@ def install_ffmpeg_windows(download_url):
     
     # Télécharger le fichier zip
     zip_path = os.path.join(temp_dir, "ffmpeg.zip")
-    urllib.request.urlretrieve(download_url, zip_path)
+    urllib.request.urlretrieve(download_url, zip_path)  # nosec B310
     
     print("Extraction des fichiers...")
     with zipfile.ZipFile(zip_path, 'r') as zip_ref:

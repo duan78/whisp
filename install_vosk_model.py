@@ -31,7 +31,7 @@ def download_file(url: str, dest_path: str, description: str = "fichier"):
               end='', flush=True)
 
     try:
-        urllib.request.urlretrieve(url, dest_path, reporthook=report_progress)
+        urllib.request.urlretrieve(url, dest_path, reporthook=report_progress)  # nosec B310
         print()  # Nouvelle ligne apres la progression
         print(f"[OK] Telechargement termine: {dest_path}")
         return True

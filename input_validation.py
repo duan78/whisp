@@ -168,8 +168,8 @@ class InputValidator:
         # Autoriser aussi les fichiers temporaires
         temp_dirs = [
             os.path.expanduser('~/AppData/Local/Temp'),
-            '/tmp',
-            '/var/tmp',
+            '/tmp',  # nosec B108
+            '/var/tmp',  # nosec B108
         ]
         if any(_contained_in(t, abs_path) for t in temp_dirs):
             return True

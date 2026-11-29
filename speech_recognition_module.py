@@ -8,6 +8,7 @@ import time
 import sys
 import os
 import statistics
+import shutil
 import json
 import tempfile
 import wave
@@ -27,8 +28,10 @@ try:
     import sounddevice as sd
     import numpy as np
     SOUNDDEVICE_AVAILABLE = True
-except ImportError:
-    print("sounddevice non disponible, fallback sur PyAudio")
+except Exception as _erreur_sd:
+    # Module absent, ou PortAudio qui ne peut pas s'initialiser (pas de serveur audio)
+    sd = None
+    print(f"sounddevice indisponible ({_erreur_sd}), fallback sur PyAudio")
     SOUNDDEVICE_AVAILABLE = False
 
 # Import des optimisations Numba
@@ -783,6 +786,9 @@ WHISPER_FRENCH_MAX_AUDIO_DURATION = 3.0  # Durée maximale pour les commandes co
 WHISPER_FRENCH_DICTATION_MAX_DURATION = 30.0  # Durée maximale en mode dictée
 WHISPER_FRENCH_MODEL_DIR = os.path.join(os.path.expanduser("~"), ".cache", "whisper-french")
 WHISPER_FRENCH_MODEL_ID = "bofenghuang/whisper-large-v3-french-distil-dec16"
+# Révision figée (commit du dépôt Hugging Face) : le modèle téléchargé ne dépend pas
+# d'une modification ultérieure du dépôt.
+WHISPER_FRENCH_MODEL_REVISION = "16bd02185bdaa6b00fb4b0deb46e47ac1b754b8e"
 WHISPER_FRENCH_COMPUTE_TYPE = "float16"  # Options: float32, float16, int8
 WHISPER_FRENCH_DEFAULT_DEVICE = "auto"  # Utiliser auto (GPU si disponible) par défaut
 WHISPER_FRENCH_USE_CUDA = True  # Par défaut, essayer d'utiliser CUDA
@@ -999,9 +1005,11 @@ def setup_whisper_french_model():
                         subprocess.check_call([sys.executable, "-m", "pip", "install", "huggingface_hub"])
                         from huggingface_hub import snapshot_download
                     
-                    # Télécharger le modèle
-                    snapshot_download(
+                    # Télécharger le modèle. La révision est figée (commit) via la
+                    # constante WHISPER_FRENCH_MODEL_REVISION : bandit n'y voit pas un littéral.
+                    snapshot_download(  # nosec B615
                         repo_id=WHISPER_FRENCH_MODEL_ID,
+                        revision=WHISPER_FRENCH_MODEL_REVISION,
                         local_dir=WHISPER_FRENCH_MODEL_DIR,
                         allow_patterns='ctranslate2/*'
                     )
@@ -1377,7 +1385,9 @@ def setup_vosk_model():
                         from web_interface import log_to_web
                         log_to_web(f"Téléchargement du modèle Vosk en cours... Cela peut prendre quelques minutes.", "info")
                     
-                    urllib.request.urlretrieve(model_url, zip_path)
+                    # urlretrieve n'a pas de délai limite : téléchargement en flux, avec délai
+                    with urllib.request.urlopen(model_url, timeout=120) as reponse, open(zip_path, "wb") as fichier:  # nosec B310
+                        shutil.copyfileobj(reponse, fichier)
                     
                     print(f"Extraction vers {os.path.dirname(VOSK_MODEL_PATH)}...")
                     if 'web_interface' in sys.modules:
@@ -1654,7 +1664,8 @@ class WhisperCache:
             samples = audio_data
         
         # Calculer le hash
-        return hashlib.md5(samples).hexdigest()
+        # Empreinte d'un échantillon audio pour le cache : aucun usage de sécurité
+        return hashlib.md5(samples, usedforsecurity=False).hexdigest()
     
     def get(self, audio_data):
         """Récupère un résultat du cache s'il existe"""
@@ -2296,8 +2307,8 @@ def setup_speechrecognition():
         SOUNDDEVICE_MICROPHONE = SoundDeviceMicrophone
         AUDIO_BACKEND_AVAILABLE = True
         print("[OK] sounddevice detecte - sera utilise comme alternative")
-    except ImportError:
-        print("[AVERTISSEMENT] sounddevice non disponible")
+    except Exception as _erreur_sd:
+        print(f"[AVERTISSEMENT] sounddevice non disponible ({_erreur_sd})")
 
     # Initialisation du recognizer
     recognizer = _nouveau_reconnaiseur()

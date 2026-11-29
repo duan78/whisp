@@ -96,17 +96,18 @@ class UniversalAudioBackend:
                 import sounddevice
                 import vosk
                 return True, None
-            except ImportError as e:
+            except Exception as e:
+                # Module absent, ou PortAudio qui ne peut pas s'initialiser (pas de serveur audio)
                 missing = []
                 try:
                     import sounddevice
-                except ImportError:
+                except Exception:
                     missing.append("sounddevice")
                 try:
                     import vosk
-                except ImportError:
+                except Exception:
                     missing.append("vosk")
-                return False, f"Manquant: {', '.join(missing)}"
+                return False, f"Manquant: {', '.join(missing)}" if missing else f"Audio indisponible: {e}"
 
         def setup_vosk_sounddevice():
             from vosk_sounddevice_stt import create_vosk_engine
@@ -136,8 +137,8 @@ class UniversalAudioBackend:
             try:
                 import sounddevice
                 return True, None
-            except ImportError:
-                return False, "Manquant: sounddevice"
+            except Exception as e:
+                return False, f"Manquant ou indisponible: sounddevice ({e})"
 
         def setup_sounddevice_google():
             import sounddevice as sd

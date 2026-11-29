@@ -4,6 +4,7 @@ Module de gestion de la base de données SQLite pour l'assistant Whisp
 import os
 import sqlite3
 import json
+import re
 import datetime
 from functools import wraps
 
@@ -1129,8 +1130,9 @@ def update_custom_shortcut(conn, shortcut_id, name=None, voice_command=None, act
         params.append(shortcut_id)
 
         # Exécuter la requête
+        # query_parts sont des littéraux, les valeurs sont liées
         cursor.execute(
-            f"UPDATE custom_shortcuts SET {', '.join(query_parts)} WHERE id = ?",
+            f"UPDATE custom_shortcuts SET {', '.join(query_parts)} WHERE id = ?",  # nosec B608
             params
         )
 
@@ -1282,7 +1284,10 @@ def get_db_info(conn):
     table_counts = {}
     for table in tables:
         try:
-            cursor.execute(f"SELECT COUNT(*) FROM {table}")
+            # Le nom vient de sqlite_master ; il est validé avant d'être interpolé
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", table):
+                continue
+            cursor.execute(f"SELECT COUNT(*) FROM {table}")  # nosec B608
             count = cursor.fetchone()[0]
             table_counts[table] = count
         except Exception as e:

@@ -665,7 +665,7 @@ def _telecharger(url, cible):
     partiel = cible.with_name(cible.name + ".part")
     requete = urllib.request.Request(url, headers={"User-Agent": "whisp-assistant"})
     try:
-        with urllib.request.urlopen(requete, timeout=30) as reponse, open(partiel, "wb") as fichier:
+        with urllib.request.urlopen(requete, timeout=30) as reponse, open(partiel, "wb") as fichier:  # nosec B310
             shutil.copyfileobj(reponse, fichier)
         os.replace(partiel, cible)
     finally:

@@ -28,7 +28,7 @@ def test_vosk_stt():
     try:
         import sounddevice as sd
         print("[OK] sounddevice est installe")
-    except ImportError:
+    except Exception:
         print("[ERROR] sounddevice n'est pas installe")
         print("        Installez-le avec: pip install sounddevice")
         return False
@@ -36,7 +36,7 @@ def test_vosk_stt():
     try:
         import vosk
         print("[OK] vosk est installe")
-    except ImportError:
+    except Exception:
         print("[ERROR] vosk n'est pas installe")
         print("        Installez-le avec: pip install vosk")
         return False

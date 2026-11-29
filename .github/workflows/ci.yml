@@ -80,13 +80,15 @@ jobs:
         if: runner.os != 'Linux'
         run: python -m pytest --cov=. --cov-report=term-missing
 
-  # Analyse de sécurité du code et des dépendances. Informatif tant que les
-  # signalements restants n'ont pas été triés : ne bloque pas la CI.
+  # Analyse de sécurité du code et des dépendances.
+  #  - bandit : bloquant — toute constatation de sévérité moyenne ou plus fait échouer
+  #    le job (les faux positifs sont annotés « # nosec » avec leur justification dans le code) ;
+  #  - pip-audit : informatif — une vulnérabilité publiée dans une dépendance doit être vue,
+  #    pas bloquer une correction sans rapport.
   security:
     name: "Analyse de sécurité"
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v7
 
@@ -94,13 +96,16 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Installer les outils
+        run: python -m pip install bandit pip-audit
+
       - name: bandit (code)
         run: |
-          python -m pip install bandit pip-audit
           bandit -r . -ll -x tests,scripts,.venv,venv,build,dist,htmlcov \
             -f sarif -o bandit.sarif
 
       - name: pip-audit (dépendances déclarées)
+        continue-on-error: true
         run: pip-audit -r requirements.txt --no-deps --desc off
 
       - name: Conserver le rapport bandit
