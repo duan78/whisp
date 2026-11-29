@@ -251,13 +251,23 @@ def _pygame_disponible():
 
 
 def _charger_lecteur():
-    """Retourne (sounddevice, numpy), ou (None, None) si l'un des deux manque."""
+    """Retourne (sounddevice, numpy), l'un ou l'autre valant None s'il est indisponible.
+
+    NumPy est chargé indépendamment de sounddevice : l'import de sounddevice initialise
+    PortAudio et échoue quand aucun serveur audio n'est disponible (Linux sans bureau),
+    alors que NumPy reste nécessaire (synthèse, fichiers son)."""
     global _sounddevice, _numpy
+    if _numpy is None and "numpy" not in _imports_tentes:
+        _imports_tentes.add("numpy")
+        try:
+            import numpy as np
+            _numpy = np
+        except Exception as e:
+            logger.debug(f"numpy indisponible : {e}")
     if _sounddevice is None:
         try:
             import sounddevice as sd
-            import numpy as np
-            _sounddevice, _numpy = sd, np
+            _sounddevice = sd
         except Exception as e:
             logger.debug(f"Lecture audio sounddevice indisponible : {e}")
     return _sounddevice, _numpy
@@ -421,6 +431,8 @@ def decoder_audio(chemin):
     try:
         import soundfile as sf
         donnees, frequence = sf.read(str(chemin), dtype="int16", always_2d=True)
+        if donnees.shape[1] == 1:
+            donnees = donnees[:, 0]   # mono : même forme (n,) qu'avec le lecteur standard
         return donnees, int(frequence)
     except Exception:
         pass

@@ -101,8 +101,10 @@ jobs:
 
       - name: bandit (code)
         run: |
-          bandit -r . -ll -x tests,scripts,.venv,venv,build,dist,htmlcov \
-            -f sarif -o bandit.sarif
+          # Les chemins d'exclusion sont préfixés par « ./ » : sans cela, bandit 1.9
+          # n'exclut rien (un filtre « tests » silencieusement inopérant).
+          bandit -r . -ll -x ./tests,./scripts,./.venv,./venv,./build,./dist,./htmlcov \
+            -f json -o bandit-report.json
 
       - name: pip-audit (dépendances déclarées)
         continue-on-error: true
@@ -112,6 +114,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: bandit-sarif
-          path: bandit.sarif
+          name: bandit-report
+          path: bandit-report.json
           retention-days: 14

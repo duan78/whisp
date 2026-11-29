@@ -54,8 +54,8 @@ class TestDurcissement:
 
     def test_serveur_expose_ne_verifie_pas_l_hote(self, client):
         """WEB_HOST=0.0.0.0 : choix explicite d'exposer l'interface, pas de vérification possible."""
-        with patch.object(web_interface, "_hote_liaison", "0.0.0.0"):
-            assert client.get("/status", headers={"Host": "192.168.1.20:5000"}).status_code == 200  # nosec B104
+        with patch.object(web_interface, "_hote_liaison", "0.0.0.0"):  # nosec B104
+            assert client.get("/status", headers={"Host": "192.168.1.20:5000"}).status_code == 200
 
     @pytest.mark.parametrize("hote, attendu", [
         ("127.0.0.1", True), ("localhost", True), ("::1", True), ("127.5.4.3", True),

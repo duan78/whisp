@@ -4,6 +4,7 @@ interruption, réglages (voix, vitesse, volume), lecture audio et moteurs.
 Les moteurs sont simulés : aucun son n'est joué et aucune préférence n'est écrite.
 """
 
+import builtins
 import queue
 import sys
 import wave
@@ -288,6 +289,34 @@ class TestLectureAudio:
         assert frequence == 16000
         assert donnees.shape == (1600,)
         assert donnees.dtype == np.int16
+
+    def test_decoder_un_wav_mono_avec_soundfile(self, tmp_path):
+        """Avec soundfile (installé sous Linux), un fichier mono sort en (n, 1) :
+        la même forme (n,) que le lecteur standard doit être rendue."""
+        pytest.importorskip("soundfile")
+        chemin = tmp_path / "mono.wav"
+        self._ecrire_wav(chemin)
+        donnees, frequence = tts_module.decoder_audio(chemin)
+        assert frequence == 16000
+        assert donnees.shape == (1600,)
+        assert donnees.dtype == np.int16
+
+    def test_numpy_disponible_meme_sans_sounddevice(self, monkeypatch):
+        """Sans serveur audio, l'import de sounddevice échoue : NumPy doit rester
+        disponible (synthèse, fichiers son)."""
+        reel_import = builtins.__import__
+
+        def import_piege(nom, *args, **kwargs):
+            if nom == "sounddevice":
+                raise RuntimeError("Error initializing PortAudio: pas de serveur audio")
+            return reel_import(nom, *args, **kwargs)
+
+        monkeypatch.setattr(builtins, "__import__", import_piege)
+        monkeypatch.setattr(tts_module, "_sounddevice", None)
+        monkeypatch.setattr(tts_module, "_numpy", None)
+        monkeypatch.setattr(tts_module, "_imports_tentes", set(tts_module._imports_tentes) - {"numpy"})
+        assert tts_module._charger_lecteur()[0] is None
+        assert tts_module._numpy_obligatoire() is np
 
     def test_cache_stable_et_distinct(self, tmp_path):
         with patch.object(tts_module, "_dossier_cache", return_value=tmp_path):
