@@ -22,6 +22,7 @@ class ChatInterface {
     this.chatMessages = document.getElementById('chat-messages');
     this.searchInput = document.getElementById('chat-search-input');
     this.textCommandInput = document.getElementById('text-command-input');
+    this.envoiEnCours = false;
 
     if (!this.chatMessages) {
       console.warn('Chat interface element not found');
@@ -31,11 +32,35 @@ class ChatInterface {
     // Setup event listeners
     this.setupEventListeners();
 
-    // Charger les messages existants depuis les logs
-    this.loadExistingMessages();
+    // Charger l'historique depuis le journal du serveur
+    this.chargerHistorique();
 
     // Écouter les nouveaux messages via SSE
     this.listenForNewMessages();
+  }
+
+  /**
+   * Transforme une ligne du journal serveur en message de conversation.
+   * Retourne {type, texte, cle} ; type vaut null si la ligne n'a pas sa place
+   * dans la conversation (messages système « info »).
+   */
+  static aPartirDuJournal(entree) {
+    const message = String((entree && entree.message) || '');
+    const cle = `${entree.timestamp}|${message}`;
+    const type = entree.type;
+    if (type === 'command') return { type, texte: message.replace(/^Commande\s*:\s*/, ''), cle };
+    if (type === 'response') return { type, texte: message.replace(/^Réponse\s*:\s*/, ''), cle };
+    if (type === 'error' || type === 'warning') return { type, texte: message, cle };
+    return { type: null, texte: message, cle };
+  }
+
+  /** « HH:MM:SS » tel quel ; une date ISO est formatée ; l'inconnu reste vide */
+  static formaterHeure(horodatage) {
+    if (typeof horodatage === 'string' && /^\d{1,2}:\d{2}(:\d{2})?$/.test(horodatage)) return horodatage;
+    const date = new Date(horodatage);
+    return Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString('fr-FR', {
+      hour: '2-digit', minute: '2-digit', second: '2-digit'
+    });
   }
 
   setupEventListeners() {
@@ -101,43 +126,74 @@ class ChatInterface {
     }
 
     if (this.textCommandInput) {
-      this.textCommandInput.addEventListener('keypress', (e) => {
-        if (e.key === 'Enter') {
+      this.textCommandInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.isComposing) {
+          e.preventDefault();
           this.sendTextCommand();
         }
       });
     }
   }
 
-  loadExistingMessages() {
-    // Charger depuis assistant_state.logs
+  chargerHistorique() {
+    // Reconstruit la conversation à partir du journal du serveur (commandes, réponses,
+    // erreurs), sans doublon avec les messages déjà affichés.
     fetch('/get_logs')
       .then(response => {
-        if (!response.ok) throw new Error('Failed to fetch logs');
+        if (!response.ok) throw new Error('Réponse invalide du serveur');
         return response.json();
       })
       .then(data => {
-        if (data.logs && Array.isArray(data.logs)) {
-          data.logs.forEach(log => {
-            this.addMessage(log.message, log.type, log.timestamp, false);
+        const clesConnues = new Set(this.messages.map(msg => msg.cle));
+        let ajoutes = 0;
+        (Array.isArray(data.logs) ? data.logs : []).forEach(entree => {
+          const { type, texte, cle } = ChatInterface.aPartirDuJournal(entree);
+          if (!type || clesConnues.has(cle)) return;
+          clesConnues.add(cle);
+          this.messages.push({
+            id: Date.now() + Math.random(), content: texte, type, timestamp: entree.timestamp, cle
           });
+          ajoutes += 1;
+        });
+        this.limiterTaille();
+        if (ajoutes) {
+          this.filterMessages();
           this.scrollToBottom();
         }
       })
-      .catch(error => {
-        console.error('Erreur lors du chargement des messages:', error);
-      });
+      .catch(error => console.error('Erreur lors du chargement de la conversation :', error));
+  }
+
+  /** Garde les 300 messages les plus récents */
+  limiterTaille() {
+    if (this.messages.length > 300) {
+      this.messages.splice(0, this.messages.length - 300);
+    }
+  }
+
+  /** Vide la conversation affichée (vidé côté serveur) */
+  effacerMessages() {
+    this.messages = [];
+    this.filterMessages();
   }
 
   addMessage(content, type = 'info', timestamp = null, animate = true) {
+    // Même message, même seconde : déjà affiché (l'historique et le flux temps réel
+    // peuvent livrer la même commande deux fois).
+    const horodatage = timestamp || new Date().toLocaleTimeString('fr-FR');
+    const cle = `${horodatage}|${content}`;
+    if (this.messages.some(msg => msg.cle === cle)) return;
+
     const message = {
       id: Date.now() + Math.random(),
       content,
       type,
-      timestamp: timestamp || new Date().toISOString()
+      timestamp: horodatage,
+      cle
     };
 
     this.messages.push(message);
+    this.limiterTaille();
     this.filterMessages();
 
     if (animate) {
@@ -203,12 +259,8 @@ class ChatInterface {
     meta.className = 'chat-message-meta';
 
     const time = document.createElement('time');
-    const date = new Date(message.timestamp);
-    time.textContent = date.toLocaleTimeString('fr-FR', {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit'
-    });
+    // Le serveur fournit « HH:MM:SS », que new Date() ne sait pas lire (« Invalid Date »)
+    time.textContent = ChatInterface.formaterHeure(message.timestamp);
     time.dateTime = message.timestamp;
     meta.appendChild(time);
 
@@ -307,9 +359,10 @@ class ChatInterface {
     this.filteredMessages = [];
     this.renderMessages();
 
-    // Aussi clear du backend
+    // Aussi clear du backend, et prévenir la page pour qu'elle vide le journal
     fetch('/clear_logs', { method: 'POST' })
       .then(() => {
+        window.dispatchEvent(new CustomEvent('whisp:logs-cleared'));
         this.showNotification('Conversation effacée', 'success');
       })
       .catch(error => {
@@ -319,31 +372,47 @@ class ChatInterface {
   }
 
   sendTextCommand() {
-    const command = this.textCommandInput.value.trim();
-    if (!command) return;
+    const commande = this.textCommandInput.value.trim();
+    if (!commande || this.envoiEnCours) return;
+
+    // Les commandes s'exécutent une à la fois : on attend l'acquittement du serveur
+    // avant d'autoriser l'envoi suivant.
+    this.envoiEnCours = true;
+    this.textCommandInput.disabled = true;
+    const envoi = this.textCommandInput.dataset.envoi || 'Envoyer la commande';
+    this.textCommandInput.placeholder = 'Envoi en cours…';
 
     fetch('/process_command', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json'
       },
-      body: JSON.stringify({ command })
+      body: JSON.stringify({ command: commande })
     })
-      .then(response => response.json())
-      .then(data => {
-        this.textCommandInput.value = '';
-        if (data.error) {
-          this.showNotification(data.error, 'error');
+      .then(response => response.json().then(data => ({ ok: response.ok, data })))
+      .then(({ ok, data }) => {
+        if (!ok || data.success === false) {
+          // Avant : la commande disparaissait sans rien dire en cas d'erreur
+          this.showNotification(data.error || "La commande n'a pas pu être envoyée", 'error');
+          return;
         }
+        this.textCommandInput.value = '';
       })
       .catch(error => {
         console.error('Erreur lors de l\'envoi de la commande:', error);
         this.showNotification('Erreur lors de l\'envoi', 'error');
+      })
+      .finally(() => {
+        this.envoiEnCours = false;
+        this.textCommandInput.disabled = false;
+        this.textCommandInput.placeholder = envoi;
+        this.textCommandInput.focus();
       });
   }
 
   listenForNewMessages() {
-    // Les messages arrivent déjà via SSE dans script.js
+    // Les messages arrivent par le flux SSE géré dans templates/index.html,
+    // qui appelle directement addMessage().
     // On ajoute un hook pour les capturer
     window.addEventListener('whisp:new-log', (event) => {
       const { message, type, timestamp } = event.detail;

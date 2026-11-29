@@ -1,4 +1,14 @@
 // Script pour la page des bugs
+
+// Échappement HTML de toute donnée insérée dans le DOM (anti-XSS) : un ticket
+// ou un commentaire peut contenir du HTML, qui s'exécutait dans la page.
+function escHtml(s) {
+    return s === null || s === undefined ? '' :
+        String(s).replace(/[&<>"']/g, c => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        })[c]);
+}
+
 document.addEventListener('DOMContentLoaded', function() {
     // Gestion du formulaire de rapport de bug
     const bugReportForm = document.getElementById('bug-report-form');
@@ -157,7 +167,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const esc = s => s === null || s === undefined ? '' :
             String(s).replace(/[&<>"']/g, c => ({
                 '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-            })[c]));
+            })[c]);
 
         // Vérifier si la liste des tickets existe
         if (!ticketsList) return;
@@ -241,34 +251,34 @@ document.addEventListener('DOMContentLoaded', function() {
                     detailContent.innerHTML = `
                         <div class="ticket-detail-row">
                             <div class="ticket-detail-label">ID</div>
-                            <div class="ticket-detail-value">${ticket.id}</div>
+                            <div class="ticket-detail-value">${escHtml(ticket.id)}</div>
                         </div>
                         <div class="ticket-detail-row">
                             <div class="ticket-detail-label">Statut</div>
                             <div class="ticket-detail-value">
-                                <span class="status-badge ${ticket.status}">${ticket.status}</span>
+                                <span class="status-badge ${escHtml(ticket.status)}">${escHtml(ticket.status)}</span>
                             </div>
                         </div>
                         <div class="ticket-detail-row">
                             <div class="ticket-detail-label">Priorité</div>
                             <div class="ticket-detail-value">
-                                <span class="status-badge ${ticket.priority}">${ticket.priority}</span>
+                                <span class="status-badge ${escHtml(ticket.priority)}">${escHtml(ticket.priority)}</span>
                             </div>
                         </div>
                         <div class="ticket-detail-row">
                             <div class="ticket-detail-label">Catégorie</div>
                             <div class="ticket-detail-value">
-                                <span class="status-badge category">${ticket.category}</span>
+                                <span class="status-badge category">${escHtml(ticket.category)}</span>
                             </div>
                         </div>
                         <div class="ticket-detail-row">
                             <div class="ticket-detail-label">Description</div>
-                            <div class="ticket-detail-value">${ticket.description}</div>
+                            <div class="ticket-detail-value">${escHtml(ticket.description)}</div>
                         </div>
                         ${ticket.steps ? `
                         <div class="ticket-detail-row">
                             <div class="ticket-detail-label">Étapes pour reproduire</div>
-                            <div class="ticket-detail-value">${ticket.steps.replace(/\n/g, '<br>')}</div>
+                            <div class="ticket-detail-value">${escHtml(ticket.steps).replace(/\n/g, '<br>')}</div>
                         </div>
                         ` : ''}
                         <div class="ticket-detail-row">
@@ -294,7 +304,7 @@ document.addEventListener('DOMContentLoaded', function() {
                                 <div class="comment-header">
                                     <span class="comment-date">${commentDate}</span>
                                 </div>
-                                <div class="comment-text">${comment.text}</div>
+                                <div class="comment-text">${escHtml(comment.text)}</div>
                             `;
                             commentsContainer.appendChild(commentItem);
                         });

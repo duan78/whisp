@@ -2,10 +2,11 @@
 Module pour gérer les commandes de sortie de l'application
 """
 
+import re
 import threading
 import time
 from config import set_running
-from tts_module import ajouter_texte_a_lire, interrompre_lecture, est_commande_arret_tts
+from tts_module import ajouter_texte_a_lire, attendre_fin_lecture, interrompre_lecture, est_commande_arret_tts
 from input_validation import InputValidator, ValidationError
 
 validator = InputValidator()
@@ -32,51 +33,40 @@ def est_commande_sortie(texte):
     # reste n'est pas une commande de sortie non plus.
     return False
 
+def _est_reponse_courte(texte, mots_attendus):
+    """Vrai si une réponse courte (≤ 8 mots) contient un des mots attendus, en mot entier.
+
+    La confirmation de sortie ne repose que sur des réponses courtes et explicites :
+    par simple sous-chaîne, « non, pas de token » comptait comme un « oui » (à
+    cause de « oui » dans… et « no » dans « token ») et l'assistant se fermait.
+    """
+    mots = texte.lower().strip().strip(".,!?")
+    if len(mots.split()) > 8:
+        return False
+    return any(re.search(rf"(?<![\wÀ-ÿ]){re.escape(mot)}(?![\wÀ-ÿ])", mots) for mot in mots_attendus)
+
+CONFIRMATIONS_POSITIVES = [
+    "oui", "ouais", "yes", "yep", "ok", "d'accord", "d accord", "bien sûr", "bien sur", "affirmatif",
+    "exactement", "tout à fait", "tout a fait", "absolument", "certainement", "correct",
+    "c'est ça", "c'est exact", "je confirme", "confirme", "je veux bien",
+]
+
+CONFIRMATIONS_NEGATIVES = [
+    "non", "no", "nope", "pas du tout", "négatif", "jamais", "pas maintenant",
+    "plus tard", "annule", "annuler", "cancel", "reste", "rester", "continue", "continuer",
+    "ne quitte pas", "ne pas quitter", "ne ferme pas", "ne pas fermer",
+]
+
 def est_confirmation_positive(texte):
     """Vérifie si le texte est une confirmation positive"""
-    texte_lower = texte.lower().strip()
-    
-    # Liste des confirmations positives
-    confirmations_positives = [
-        "oui", "ouais", "yes", "yep", "ok", "d'accord", "bien sûr", "affirmatif",
-        "exactement", "tout à fait", "absolument", "certainement", "correct",
-        "c'est ça", "c'est exact", "je confirme", "confirme", "je veux bien"
-    ]
-    
-    # Vérifier si le texte correspond à une confirmation positive
-    # Traitement spécial pour les réponses très courtes comme "oui"
-    if len(texte_lower) <= 5:
-        # Pour les réponses courtes, vérifier si elles sont exactement dans la liste
-        # ou si elles commencent par un mot de la liste
-        for confirmation in confirmations_positives:
-            if texte_lower == confirmation or texte_lower.startswith(confirmation):
-                print(f"Confirmation positive courte détectée: '{texte_lower}'")
-                return True
-    else:
-        # Pour les réponses plus longues, utiliser la méthode originale
-        for confirmation in confirmations_positives:
-            if confirmation in texte_lower or texte_lower == confirmation:
-                return True
-    
-    return False
+    reponse = _est_reponse_courte(texte, CONFIRMATIONS_POSITIVES)
+    if reponse:
+        print(f"Confirmation positive détectée: '{texte}'")
+    return reponse
 
 def est_confirmation_negative(texte):
     """Vérifie si le texte est une confirmation négative"""
-    texte_lower = texte.lower().strip()
-    
-    # Liste des confirmations négatives
-    confirmations_negatives = [
-        "non", "no", "nope", "pas du tout", "négatif", "jamais", "pas maintenant",
-        "plus tard", "annule", "annuler", "cancel", "reste", "rester", "continue",
-        "continuer", "ne quitte pas", "ne pas quitter", "ne ferme pas", "ne pas fermer"
-    ]
-    
-    # Vérifier si le texte correspond à une confirmation négative
-    for confirmation in confirmations_negatives:
-        if confirmation in texte_lower or texte_lower == confirmation:
-            return True
-    
-    return False
+    return _est_reponse_courte(texte, CONFIRMATIONS_NEGATIVES)
 
 def demander_confirmation_sortie():
     """Demande une confirmation vocale avant de quitter l'application"""
@@ -148,8 +138,8 @@ def traiter_reponse_confirmation(texte):
         confirmation_reponse = True
         confirmation_en_cours = False
         ajouter_texte_a_lire("D'accord, je vais quitter. Au revoir!")
-        # Attendre que le message soit lu avant de quitter
-        time.sleep(2)
+        # Attendre que l'adieu ait réellement été prononcé avant de quitter
+        attendre_fin_lecture(timeout=8)
         # Forcer l'arrêt de l'application
         set_running(False)
         # Ajouter un log pour le débogage

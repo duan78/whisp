@@ -1,13 +1,14 @@
 [build-system]
-requires = ["setuptools>=68.0", "wheel"]
+requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "whisp-assistant"
-version = "2.1.0"
+version = "2.2.0"
 description = "Un assistant vocal personnel intelligent et multilingue"
 readme = "README.md"
-license = {file = "LICENSE"}
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
 authors = [
     {name = "Whisp Assistant Team", email = "contact@whisp-assistant.com"}
 ]
@@ -17,8 +18,6 @@ maintainers = [
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: End Users/Desktop",
-    "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
-    "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
@@ -43,56 +42,70 @@ keywords = [
 ]
 requires-python = ">=3.10,<3.15"
 dependencies = [
+    # Automatisation du poste
     "pyautogui>=0.9.54",
+    "keyboard>=0.13.5",
+    "pyperclip>=1.8.0",
+    "plyer>=2.1.0",
+    "psutil>=5.9.0",
+    "Pillow>=10.0.0",
+    "pytesseract>=0.3.13",
+    # Reconnaissance vocale
+    "vosk>=0.3.45",
+    "sounddevice>=0.5.0",
     "SpeechRecognition>=3.10.0",
+    "numpy>=1.26.0",
+    # Synthèse vocale
+    "piper-tts>=1.3.0",
+    "edge-tts>=7.4.1",
     "pyttsx3>=2.90",
     "gTTS>=2.5.0",
-    "edge-tts>=6.1.0",
-    "pygame>=2.5.0",
-    "TTS>=0.22.0",
-    "piper-tts>=1.2.0",
-    "pyperclip>=1.8.0",
-    "pywin32>=228; platform_system=='Windows'",
-    "mouse>=0.7.1; platform_system=='Windows'",
-    "pyobjc>=7.3; platform_system=='Darwin'",
-    "python-xlib>=0.31; platform_system=='Linux'",
+    "soundfile>=0.12.1",
+    # Interface web et réseau
     "flask>=3.0.0",
-    "flask-cors>=4.0.0",
-    "werkzeug>=3.0.0",
     "requests>=2.31.0",
-    "numpy>=1.26.0",
-    "scipy>=1.11.0",
-    "Pillow>=10.0.0",
-    "mistralai>=1.9.0",
-    "openai>=1.0.0",
-    "pytesseract>=0.3.13",
-    "vosk>=0.3.45",
-    "faster-whisper>=1.0.3",
-    "keyboard>=0.13.5",
-    "psutil>=5.9.0",
-    "plyer>=2.1.0",
+    # Sécurité
     "cryptography>=41.0.0",
+    # Windows
+    "pywin32>=306; platform_system=='Windows'",
+    "mouse>=0.7.1; platform_system=='Windows'",
+    # macOS
+    "pyobjc>=10; platform_system=='Darwin'",
+    # Linux
+    "python-xlib>=0.31; platform_system=='Linux'",
+    "ewmh>=0.1.6; platform_system=='Linux'",
 ]
 
 [project.optional-dependencies]
-dev = [
-    "pytest>=8.0.0",
-    "pytest-cov>=4.1.0",
-    "black>=24.0.0",
-    "flake8>=6.0.0",
-    "isort>=5.12.0",
-    "mypy>=1.9.0",
-    "bandit>=1.7.0",
-    "safety>=2.3.0",
+# Les mêmes groupes sont listés dans requirements_optional.txt.
+whisper = [
+    "faster-whisper>=1.0.3",  # moteurs whisper_ct2 et whisper_french (hors ligne)
+    "ctranslate2>=4.0",
+    "huggingface_hub>=0.20",
+]
+coqui = [
+    "coqui-tts>=0.28.0",  # voix neurale hors ligne, lourde (torch)
+]
+vision = [
+    "opencv-python>=4.8.0",  # « clique sur <texte> » par détection d'éléments
 ]
 optimization = [
-    "numba>=0.59.0",  # Optimisation JIT (fallback automatique si absent)
+    "numba>=0.59.0",  # optimisation JIT (fallback automatique si absent)
 ]
 gpu = [
     "torch>=2.0.0",
     "torchaudio>=2.0.0",
     "transformers>=4.35.0",
-    "openai-whisper>=20231117",
+]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-cov>=5.0.0",
+    "black>=24.0.0",
+    "flake8>=7.0.0",
+    "isort>=5.13.0",
+    "mypy>=1.9.0",
+    "bandit>=1.7.0",
+    "pip-audit>=2.6.0",
 ]
 
 [project.urls]
@@ -101,8 +114,9 @@ Repository = "https://github.com/duan78/whisp.git"
 "Bug Tracker" = "https://github.com/duan78/whisp/issues"
 Changelog = "https://github.com/duan78/whisp/blob/master/CHANGELOG.md"
 
-[project.scripts]
-whisp-assistant = "main:assistant_vocal"
+# Pas de point d'entrée « console script » : templates/, static/ et les
+# dossiers de données (models/, records/, notes/) sont résolus relativement au
+# dépôt. L'application se lance depuis la racine du dépôt : python main.py
 
 # Le code vit à plat à la racine (main.py, config.py, ...) + dans les
 # packages core/, web/, window/ et stt/. La liste des py-modules doit être
@@ -130,7 +144,7 @@ py-modules = [
     "universal_audio_backend", "vosk_sounddevice_stt", "web_dev_commands",
     "web_interface", "window_manager",
 ]
-packages = ["core", "web", "window", "stt"]
+packages = ["core", "web", "web.blueprints", "window", "stt"]
 include-package-data = true
 
 [tool.black]

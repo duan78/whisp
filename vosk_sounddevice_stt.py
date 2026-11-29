@@ -98,11 +98,11 @@ class VoskSTTEngine:
         """
         Callback appelé par sounddevice quand l'audio est disponible
         """
-        if status:
-            print(f"Status audio: {status}")
-
-        # Convertir float32 en int16 pour Vosk
-        audio_data = (indata * 32768).astype(np.int16)
+        # Aucun print ici : ce rappel tourne en temps réel dans le thread PortAudio.
+        # `indata` est un tableau numpy float32 (flux ouvert en InputStream ; avec
+        # RawInputStream ce serait un buffer brut et la conversion ci-dessous échouerait,
+        # le flux serait abandonné au premier bloc et aucun audio n'arriverait à Vosk).
+        audio_data = np.clip(indata.reshape(-1) * 32768, -32768, 32767).astype(np.int16)
         self.audio_queue.put(audio_data.tobytes())
 
     def _process_audio(self):
@@ -185,7 +185,7 @@ class VoskSTTEngine:
         errors = []
 
         try:
-            stream = sd.RawInputStream(**stream_kwargs)
+            stream = sd.InputStream(**stream_kwargs)
             stream.start()
             self.device = None
             return stream
@@ -194,7 +194,7 @@ class VoskSTTEngine:
 
         for idx, dev in self._candidate_input_devices():
             try:
-                stream = sd.RawInputStream(device=idx, **stream_kwargs)
+                stream = sd.InputStream(device=idx, **stream_kwargs)
                 stream.start()
                 print(f"Périphérique d'entrée sélectionné: {idx} ({dev.get('name', '?')})")
                 self.device = idx

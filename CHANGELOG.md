@@ -5,6 +5,165 @@ All notable changes to Whisp Assistant will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.0] - 2026-11-29
+
+Remise en état générale : audit complet du code, de l'installation, de la sécurité et de
+l'interface. Les résultats ci-dessous ont été vérifiés sur un poste Windows (Python 3.14),
+dans un navigateur réel, et sous Linux via Docker pour Python 3.10, 3.12 et 3.14.
+
+### Fixed — Synthèse vocale (module réécrit)
+
+- **Piper TTS était un prototype non fonctionnel** : mauvais nom de module importé (`piper_tts`
+  au lieu de `piper`) et fonction de synthèse vide (repli systématique sur la voix système).
+  Piper est désormais réellement implémenté (voix neurale hors ligne, modèle téléchargé au
+  premier usage dans `~/.whisp/piper_voices`) et devient le moteur par défaut
+- **La voix système échouait au démarrage** (`CoInitialize n'a pas été appelé`) : COM est
+  initialisé dans le thread de lecture ; un moteur est créé par phrase (un moteur réutilisé
+  ne parlait plus) et une phrase « avalée » par SAPI est rejouée
+- **Le thread de lecture mourait** si le moteur enregistré était `edge_tts`, `piper` ou
+  `coqui` : tout ce qui était mis en file était perdu
+- **Sans `pygame`, gTTS, Edge-TTS et Coqui ne produisaient aucun son** : la lecture passe
+  maintenant par `sounddevice` (déjà requis par Vosk) et `soundfile`, `pygame` n'est plus utilisé
+- **Les réponses aux commandes vocales n'étaient jamais prononcées** : `process_command()`
+  renvoyait le texte, que tous les appelants se contentaient d'imprimer. La réponse est
+  désormais lue (sauf pour la dictée et les comptes rendus silencieux, et sauf si le handler
+  l'a déjà annoncée) ; les commandes saisies dans le chat web restent muettes par défaut
+- **« stop » n'arrêtait pas Edge-TTS ni Piper** : interruption commune à tous les moteurs
+- **L'adieu de fermeture était coupé** par `os._exit` : l'application attend désormais la fin
+  de la lecture
+- Nouveau : choix du moteur, de la voix, de la vitesse et du volume, conservés en base ;
+  routes `/get_tts_engines`, `/get_tts_voices`, `/set_tts_voice`, `/set_tts_rate`,
+  `/set_tts_volume`, `/test_tts`, `/clear_tts_cache` ; repli automatique d'un moteur en
+  échec vers un moteur disponible ; cache des sons borné
+- Coqui TTS devient optionnel (`coqui-tts`) ; modèle `fr/css10/glow-tts` retiré (absent du
+  dépôt officiel)
+
+### Fixed — Chaîne de traitement des commandes
+
+- **8 modules de commandes ne s'exécutaient jamais** (git, développement, projet, web, base de
+  données, rappels, fichiers, productivité) : le handler système renvoyait toujours
+  « Commande non reconnue ». Il rend désormais la main aux handlers suivants
+- **Raccourcis clavier cassés** : la table des raccourcis avait des clés en double, seuls ceux
+  de Google Meet survivaient — copier, coller, couper, annuler, rétablir, enregistrer,
+  imprimer et rechercher ne fonctionnaient plus. Table reconstituée (303 raccourcis) et
+  complétée automatiquement dans les bases existantes
+- **Déclencheurs de dictée par sous-chaîne** : « Ouvre le bloc-notes » (contient « note ») et
+  « Décris l'écran » (contient « écris ») démarraient la dictée. Les déclencheurs sont
+  désormais en début de phrase
+- **« ouvre … », « lance … », « affiche … » étaient capturés par le handler d'accessibilité**,
+  qui tapait la phrase dans la recherche Windows puis appuyait sur Entrée : bloc retiré
+- **Navigation entre fenêtres** : les motifs ne capturent plus un seul mot (« ouvre le
+  fichier X » donnait « fenêtre le non trouvée ») ; une application n'est lancée que sur
+  « ouvre X »
+- **Mode concentration** fermait de force navigateurs et messageries (perte du travail non
+  enregistré) : confirmation explicite et fermeture polie
+- **Confirmation de sortie** par sous-chaîne (« non, pas de token » comptait comme un « oui ») :
+  réponses courtes et explicites uniquement
+- Commandes exécutées **une à la fois** (voix et web ne se mélangent plus) ; pendant que
+  l'assistant parle, le micro l'ignore sauf « stop » (anti-écho) ; délais limite sur les
+  appels à l'API Mistral ; modèle vision `pixtral-12b-2409` (retiré) remplacé
+
+### Added — Projet courant
+
+- Les commandes de développement (git, pip, npm, docker, génération de fichiers…) s'exécutent
+  dans un **projet courant** choisi par l'utilisateur (`ouvre le projet <nom>` ou page
+  Configuration). Sans projet, elles refusent de s'exécuter : auparavant elles agissaient dans
+  le dossier de Whisp lui-même (« git push » poussait le dépôt de l'assistant, « génère
+  documentation » écrasait son README)
+- Module git réécrit : jamais d'éditeur bloquant pour un commit sans message, `git reset hard`
+  sur confirmation, refus des noms commençant par `-`, délais limite
+
+### Changed — Comportements par défaut
+
+- **Un texte qui n'est pas une commande n'est plus saisi dans la fenêtre active** (la saisie
+  libre s'active avec la préférence `saisie_libre`)
+- **L'enregistrement des phrases entendues** dans `records/` (fine-tuning) est désactivé par
+  défaut (réglage STT `record_samples`)
+- Le bouton de l'interface qui « désactivait » l'assistant **fermait l'application** : il
+  suspend maintenant l'écoute ; Whisp reste ouvert et reprend au clic suivant
+
+### Fixed — Reconnaissance vocale
+
+- **Le moteur Vosk ne recevait aucun audio** : le flux était ouvert en `RawInputStream`
+  (tampon brut) alors que le rappel attendait un tableau NumPy — le premier bloc levait une
+  exception et le flux était abandonné
+- `requests` n'était jamais importé sur le chemin actif du moteur Whisper API
+- Requêtes Google sans délai limite : une connexion bloquée figeait définitivement le
+  traitement (`operation_timeout = 10 s`)
+- « stop », « aide », « chut »… étaient écartés comme « fragments trop courts »
+- « Écris en anglais hello » démarrait la dictée au lieu de la traduction
+- Le micro est réessayé toutes les 20 secondes s'il manquait au démarrage ; le changement de
+  moteur STT est refusé avec un message clair si le moteur est inutilisable (PyAudio absent
+  pour Python 3.13+), sans lancer de téléchargement dans la requête, avec retour au moteur
+  précédent en cas d'échec
+
+### Fixed — Interface web
+
+- **L'onglet Conversation (chat) était inatteignable** : son panneau était imbriqué dans une
+  modale masquée
+- **Le chat n'affichait jamais les réponses** (il écoutait un événement que rien n'émettait) ;
+  les messages arrivent désormais par le flux temps réel, l'historique est reconstitué au
+  chargement, les horodatages « Invalid Date » sont corrigés, les erreurs d'envoi sont signalées
+- **XSS** : les textes des commandes, réponses, logs, erreurs, alias, raccourcis et tickets
+  étaient insérés en HTML — échappement partout ; schémas `javascript:` neutralisés
+- **La page des tickets ne fonctionnait pas** : erreur de syntaxe JavaScript dans `bugs.js`
+- Journal : historique chargé au démarrage, filtres actifs, entrées en double supprimées,
+  effacement partagé avec le serveur
+- Page de configuration : les thèmes ne basculaient plus, cinq boutons n'avaient aucun effet,
+  la modification d'un raccourci était envoyée deux fois, l'enregistrement d'un réglage STT
+  ne donnait aucun retour ; les moteurs Piper et Edge-TTS y sont proposés avec leur
+  disponibilité réelle
+- La détection GPU (qui importe `torch`, ~5 s) ne bloque plus `/get_all_config` (6,9 s → 15 ms)
+- L'interface s'ouvre dans le navigateur au démarrage (`OPEN_BROWSER=0` pour désactiver) ; si
+  le port 5000 est occupé, le suivant est utilisé au lieu de démarrer sans interface
+
+### Changed — Sécurité
+
+- En-tête `Host` vérifié (anti DNS rebinding) et `X-Frame-Options: DENY` : l'API exécute des
+  commandes système, elle ne doit être joignable que localement
+- **Injection de commande** via le repli PowerShell de mise au premier plan (texte dicté
+  inséré dans le script) : le titre passe par l'environnement ; idem AppleScript sur macOS
+- Plus de fragments de clé API dans les journaux ; la clé Mistral n'est plus lue une seule
+  fois à l'import ; SDK `mistralai` (jamais utilisé) retiré
+- `shell=True` supprimé des derniers appels (`productivity_commands`, `install_ffmpeg`)
+- `.gitignore` : données utilisateur (`notes/`, `records/`, captures), rapports, réglages
+  locaux des assistants de code
+
+### Fixed — Installation, dépendances, CI
+
+- `pip install -r requirements.txt` **échouait sur Python 3.12+** (`TTS` de Coqui exige
+  Python < 3.12) et sur 3.14 (`pygame` sans wheel) — CI rouge. Dépendances réécrites :
+  installables sur 3.10 à 3.14 ; retirés `TTS`, `pygame`, `openai`, `flask-cors`, `scipy`,
+  `mistralai` (inutilisés) ; ajoutés `sounddevice`, `soundfile`, `requests` (utilisés mais
+  non déclarés) ; `faster-whisper` devient optionnel
+- `edge-tts>=7.4.1` : les versions antérieures sont refusées par le service Microsoft (403)
+- Workflow CI refait (actions à jour, matrix Windows/Linux × 3.10/3.12/3.14, `xvfb`) ;
+  40 noms indéfinis (`error_handler` non importé) corrigés
+- Scripts de diagnostic lançables depuis n'importe quel dossier ; 5 scripts de vérification
+  ponctuels périmés retirés ; fichiers front-end morts retirés (`script.js`,
+  `config-manager.js`, `tts-models.js`, `finetune_v2.*`)
+- `pyproject.toml` : `web.blueprints` embarqué, licence au format SPDX, point d'entrée
+  `whisp-assistant` retiré (il ne pouvait pas fonctionner installé) ; `api_keys.json.example`
+  corrigé (ses clés ne correspondaient pas à la migration)
+
+### Tests
+
+- 226 tests (102 avant) : routage des commandes et projet courant, interface web (Host, XSS,
+  pause, réglages vocaux), synthèse vocale comportementale (les anciens tests TTS ne
+  vérifiaient que l'existence des fonctions)
+
+### Connu, non traité dans cette version
+
+- Nombre de commandes documentées dans `docs/commands.md` et `docs/utilisation.md` ne sont pas
+  implémentées ; ces deux documents restent à réécrire à partir de l'aide réelle
+- Handlers souris/clavier/navigateur : quelques correspondances par sous-chaîne trop larges
+  (« retour », « rechercher », « annuler ») ; `docs/security.md` décrit des contrôles non en place
+- Page de fine-tuning : opérations par lot, export et « Unifier » non fonctionnels
+- Ressources chargées depuis des CDN (icônes, polices) : l'interface est dégradée hors ligne
+- macOS et Linux non vérifiés par la CI
+
+---
+
 ## [Non versionné] - 2026-09
 
 ### Fixed — Chat web utilisable

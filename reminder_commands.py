@@ -117,7 +117,9 @@ def check_reminders():
         print(f"Erreur lors de la vérification des rappels: {e}")
 
     # Planifier la prochaine vérification dans 1 minute
-    threading.Timer(60, check_reminders).start()
+    minuteur = threading.Timer(60, check_reminders)
+    minuteur.daemon = True
+    minuteur.start()
 
 # Garde-fou : CommandProcessor est recréé à chaque redémarrage de la
 # reconnaissance vocale ; sans ce flag, chaque redémarrage lancerait une
@@ -130,7 +132,9 @@ def start_reminder_checker():
     if _reminder_checker_started:
         return
     _reminder_checker_started = True
-    threading.Timer(5, check_reminders).start()
+    minuteur = threading.Timer(5, check_reminders)
+    minuteur.daemon = True
+    minuteur.start()
 
 def executer_commande_rappel(texte):
     """Exécute des commandes de gestion des rappels et de l'agenda"""

@@ -216,6 +216,9 @@ def executer_commande_systeme(texte):
             
             Pour plus d'informations, dites :
             - 'aide développeur' pour les commandes de développement
-            - 'aide productivité' pour les commandes de productivité avancées"""
+            - 'aide productivité' pour les commandes de productivité avancées
+            - 'ouvre le projet <nom>' pour choisir le dossier de travail des commandes de développement"""
     
-    return "Commande non reconnue. Dites 'aide' pour voir les commandes disponibles."
+    # None : la commande n'est pas une commande système, les handlers suivants
+    # (git, rappels, fichiers…) doivent pouvoir l'examiner.
+    return None

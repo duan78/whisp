@@ -13,6 +13,7 @@ function loadSTTSettings() {
         .then(response => response.json())
         .then(data => {
             if (data.success) {
+                defaultSTTSettings = data.default_settings || {};
                 displaySTTSettings(data.settings, data.default_settings);
             } else {
                 showToast('Erreur lors du chargement des paramètres STT: ' + data.error, 'error');
@@ -281,22 +282,31 @@ function updateSingleSetting(param, value) {
     });
 }
 
-// Fonction pour réinitialiser un paramètre STT spécifique
+// Valeurs par défaut des paramètres STT, mémorisées au chargement de la page
+let defaultSTTSettings = {};
+
+// Fonction pour réinitialiser un paramètre STT spécifique.
+// Avant : la route « tout réinitialiser » était appelée pour un seul paramètre,
+// et les autres lignes affichaient alors des valeurs périmées.
 function resetSTTSetting(param) {
-    fetch('/reset_stt_settings', {
-        method: 'POST'
+    const valeurParDefaut = defaultSTTSettings[param];
+    if (valeurParDefaut === undefined) {
+        showToast(`Valeur par défaut inconnue pour "${param}"`, 'error');
+        return;
+    }
+    fetch('/update_stt_setting', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: param, value: valeurParDefaut })
     })
     .then(response => response.json())
     .then(data => {
         if (data.success) {
-            // Mettre à jour uniquement le champ spécifique
             const input = document.getElementById(`stt-${param}`);
-            if (input && data.settings[param] !== undefined) {
-                input.value = data.settings[param];
-                showToast(`Paramètre "${param}" réinitialisé`, 'success');
-            }
+            if (input) input.value = valeurParDefaut;
+            showToast(`Paramètre "${param}" réinitialisé`, 'success');
         } else {
-            showToast('Erreur lors de la réinitialisation du paramètre', 'error');
+            showToast(data.error || 'Erreur lors de la réinitialisation du paramètre', 'error');
         }
     })
     .catch(error => {

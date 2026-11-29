@@ -33,6 +33,15 @@ def save_audio_for_fine_tuning(audio_data, recognized_text, stt_engine, audio_fo
     if not recognized_text or len(recognized_text.strip()) == 0:
         return False  # Ne pas enregistrer si le texte est vide
 
+    # Enregistrement sur option uniquement (réglage STT « record_samples ») :
+    # par défaut, rien de ce qui est dit n'est écrit sur le disque.
+    try:
+        from speech_recognition_module import stt_settings
+        if not stt_settings.get("record_samples", False):
+            return False
+    except Exception:
+        return False
+
     try:
         # Créer le dossier records s'il n'existe pas
         records_dir = os.path.join(os.getcwd(), "records")
@@ -48,7 +57,8 @@ def save_audio_for_fine_tuning(audio_data, recognized_text, stt_engine, audio_fo
         os.makedirs(split_dir, exist_ok=True)
 
         # Générer un nom de fichier unique basé sur l'horodatage
-        timestamp = int(time.time())
+        # Horodatage à la nanoseconde : deux phrases dans la même seconde ne s'écrasent plus
+        timestamp = time.time_ns()
         filename_base = f"{timestamp}_{stt_engine}"
         audio_path = os.path.join(split_dir, f"{filename_base}.{audio_format}")
         text_path = os.path.join(split_dir, f"{filename_base}.txt")

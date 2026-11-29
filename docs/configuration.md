@@ -1,5 +1,19 @@
 # 🔧 Configuration Avancée
 
+> ⚠️ **Document partiellement obsolète — lisez ceci d'abord.**
+>
+> **Les variables d'environnement `STT_ENGINE`, `TTS_ENGINE`, `LANGUAGE`, `WHISPER_MODEL`,
+> `LOG_LEVEL`, etc. décrites ci-dessous ne sont pas lues par l'application.**
+>
+> Seules ces variables sont réellement lues (fichier `.env` ou environnement, voir
+> [`config.example.env`](../config.example.env)) : `WEB_HOST`, `WEB_PORT`, `FLASK_DEBUG`,
+> `OPEN_BROWSER`, `OPENAI_API_KEY`, `MISTRAL_API_KEY`, `MISTRAL_VISION_MODEL`.
+>
+> Tout le reste — moteur et voix de synthèse, vitesse, volume, moteur de reconnaissance et ses
+> seuils, clés API, alias, raccourcis, projet courant — se règle dans la page **Configuration**
+> de l'interface web (`http://localhost:5000/config`) et est enregistré dans `whisp_data.db`.
+> Voir aussi la section **Configuration** du [README](../README.md).
+
 ## 📋 Table des Matières
 
 - [Paramètres Audio](#configuration-audio)

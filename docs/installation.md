@@ -1,5 +1,23 @@
 # Guide d'Installation Complet
 
+> ⚠️ **Document partiellement obsolète — lisez ceci d'abord.**
+>
+> Ce guide contient des instructions qui ne s'appliquent plus. La procédure à jour, vérifiée
+> sur Python 3.10 à 3.14, est la section **Installation Rapide** du [README](../README.md) :
+>
+> ```bash
+> git clone https://github.com/duan78/whisp.git && cd whisp
+> python -m venv venv && venv\Scripts\activate      # source venv/bin/activate sous Linux/macOS
+> pip install -r requirements.txt                    # Vosk, sounddevice, Piper, Edge-TTS inclus
+> python install_vosk_model.py                       # modèle vocal français (~50 Mo)
+> python main.py                                     # depuis la racine du dépôt
+> ```
+>
+> Points à connaître : `pip install -r requirements_optional.txt` n'est **pas** nécessaire ;
+> PyAudio n'est requis que pour les moteurs Google Speech et Whisper (et n'existe pas pour
+> Python 3.13+) ; sous Linux, `sudo apt install libportaudio2` ; Tesseract OCR n'est utile
+> qu'aux commandes de lecture d'écran.
+
 ## 🚀 Installation en 3 étapes simples
 
 ### Prérequis Système

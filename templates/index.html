@@ -219,7 +219,7 @@
                     <div id="status-indicator" class="status-indicator" aria-hidden="true"></div>
                     <span id="status-text" aria-live="polite">En attente...</span>
                 </div>
-                <button id="toggle-button" class="toggle-button" aria-label="Activer/désactiver l'assistant">
+                <button id="toggle-button" class="toggle-button" aria-label="Mettre en pause l'écoute vocale" aria-pressed="false" title="Mettre en pause l'écoute vocale">
                     <i class="fas fa-power-off"></i>
                 </button>
             </div>
@@ -804,6 +804,22 @@
                     </div>
                 </section>
             </div>
+        <!-- Onglet Conversation (chat) : dans <main>, pas dans la modale d'aide -->
+        <div id="conversation" class="tab-content" role="tabpanel" aria-labelledby="conversation-tab">
+            <section class="conversation-section">
+                <!-- Audio Visualizer -->
+                <div class="audio-visualizer-container" role="img" aria-label="Visualisation audio en temps réel">
+                    <canvas id="audio-visualizer" class="audio-visualizer-canvas" aria-hidden="true"></canvas>
+                    <div id="voice-state-indicator" class="voice-state-indicator" data-state="idle">
+                        <span class="voice-state-dot" aria-hidden="true"></span>
+                        <span class="voice-state-label">En attente</span>
+                    </div>
+                </div>
+
+                <!-- Chat Interface Component -->
+                {% include 'components/chat-interface.html' %}
+            </section>
+        </div>
         </main>
 
         {% include 'components/footer.html' %}
@@ -811,7 +827,7 @@
         <!-- Modal d'aide rapide -->
         <div id="help-modal" class="modal" aria-labelledby="help-modal-title" aria-hidden="true" role="dialog">
             <div class="modal-content" aria-modal="true">
-                <span class="close" aria-label="Fermer">&times;</span>
+                <button type="button" class="close" aria-label="Fermer l'aide">&times;</button>
                 <h2 id="help-modal-title"><i class="fas fa-lightbulb"></i> Aide rapide - Commandes essentielles</h2>
                 
                 <h3>Commandes générales</h3>
@@ -869,22 +885,6 @@
                 </ul>
             </div>
 
-            <!-- Nouvelle onglet Conversation -->
-            <div id="conversation" class="tab-content" role="tabpanel" aria-labelledby="conversation-tab">
-                <section class="conversation-section">
-                    <!-- Audio Visualizer -->
-                    <div class="audio-visualizer-container" role="img" aria-label="Visualisation audio en temps réel">
-                        <canvas id="audio-visualizer" class="audio-visualizer-canvas" aria-hidden="true"></canvas>
-                        <div id="voice-state-indicator" class="voice-state-indicator" data-state="idle">
-                            <span class="voice-state-dot" aria-hidden="true"></span>
-                            <span class="voice-state-label">En attente</span>
-                        </div>
-                    </div>
-
-                    <!-- Chat Interface Component -->
-                    {% include 'components/chat-interface.html' %}
-                </section>
-            </div>
         </div>
     </div>
 
@@ -1075,10 +1075,10 @@
                 }
             });
             
-            // Gestion des filtres de logs
+            // Gestion des filtres de logs. Les entrées sont cherchées au moment du clic :
+            // la liste était figée à vide au chargement et le filtre ne masquait rien.
             const filterButtons = document.querySelectorAll('.filter-button');
-            const logEntries = document.querySelectorAll('.log-entry');
-            
+
             filterButtons.forEach(button => {
                 button.addEventListener('click', () => {
                     // Désactiver tous les boutons
@@ -1094,7 +1094,7 @@
                     const filter = button.getAttribute('data-filter');
                     
                     // Filtrer les entrées de logs
-                    logEntries.forEach(entry => {
+                    logsContainer.querySelectorAll('.log-entry').forEach(entry => {
                         if (filter === 'all' || entry.classList.contains(filter)) {
                             entry.style.display = 'block';
                             entry.removeAttribute('aria-hidden');
@@ -1105,8 +1105,7 @@
                     });
                     
                     // Annoncer le changement pour les lecteurs d'écran
-                    const logsContainer = document.getElementById('logs-container');
-                    const visibleCount = Array.from(logEntries).filter(entry => 
+                    const visibleCount = Array.from(logsContainer.querySelectorAll('.log-entry')).filter(entry => 
                         entry.style.display !== 'none').length;
                     
                     // Mettre à jour un attribut aria-live pour annoncer le changement
@@ -1226,6 +1225,7 @@
                     const modal = button.closest('.modal');
                     if (modal) {
                         modal.style.display = 'none';
+                        modal.setAttribute('aria-hidden', 'true');
                     }
                 });
             });
@@ -1370,23 +1370,43 @@
             
             // Gestion du modal d'aide
             if (helpButton && helpModal) {
+                const fermerAide = () => {
+                    helpModal.style.display = 'none';
+                    helpModal.setAttribute('aria-hidden', 'true');
+                    if (helpButton) helpButton.focus();
+                };
                 helpButton.addEventListener('click', (e) => {
                     e.preventDefault();
                     helpModal.style.display = 'block';
+                    helpModal.setAttribute('aria-hidden', 'false');
+                    const boutonFermer = helpModal.querySelector('.close');
+                    if (boutonFermer) boutonFermer.focus();
+                });
+                // Échap ferme l'aide : sans cela, un utilisateur clavier ne pouvait plus en sortir
+                document.addEventListener('keydown', (e) => {
+                    if (e.key === 'Escape' && helpModal.style.display === 'block') {
+                        e.preventDefault();
+                        fermerAide();
+                    }
                 });
             }
             
             // Gestion du bouton d'effacement des logs
             if (clearLogsButton) {
                 clearLogsButton.addEventListener('click', () => {
-                    // Vider le conteneur de logs
+                    // Vider aussi côté serveur et dans la conversation : l'historique
+                    // revenait à chaque chargement de page.
+                    fetch('/clear_logs', { method: 'POST' }).catch(error => console.error('Erreur:', error));
+                    if (window.chatInterface) window.chatInterface.effacerMessages();
                     if (logsContainer) {
-                        logsContainer.innerHTML = `
-                            <div class="logs-empty-state">
-                                <i class="fas fa-clipboard-list"></i>
-                                <p>Le journal d'activité s'affichera ici</p>
-                            </div>
-                        `;
+                        logsContainer.innerHTML = '';
+                        const vide = document.createElement('div');
+                        vide.className = 'logs-empty-state';
+                        vide.innerHTML = '<i class="fas fa-clipboard-list"></i>';
+                        const texte = document.createElement('p');
+                        texte.textContent = "Le journal d'activité s'affichera ici";
+                        vide.appendChild(texte);
+                        logsContainer.appendChild(vide);
                     }
                 });
             }
@@ -1443,7 +1463,7 @@
                     statusText.textContent = 'Actif';
                 } else {
                     statusIndicator.className = 'status-indicator inactive';
-                    statusText.textContent = 'Inactif';
+                    statusText.textContent = data.paused ? 'En pause' : 'Inactif';
                 }
                 
                 // Mettre à jour le bouton de basculement
@@ -1452,8 +1472,9 @@
                     if (icon) {
                         icon.className = isRunning ? 'fas fa-stop' : 'fas fa-play';
                     }
-                    toggleButton.title = isRunning ? 'Arrêter l\'assistant' : 'Démarrer l\'assistant';
-                    toggleButton.setAttribute('aria-label', isRunning ? 'Arrêter l\'assistant' : 'Démarrer l\'assistant');
+                    toggleButton.title = isRunning ? 'Mettre en pause l\'écoute vocale' : 'Reprendre l\'écoute vocale';
+                    toggleButton.setAttribute('aria-label', isRunning ? 'Mettre en pause l\'écoute vocale' : 'Reprendre l\'écoute vocale');
+                    toggleButton.setAttribute('aria-pressed', String(!isRunning));
                 }
                 
                 // Mettre à jour les sélecteurs de moteurs
@@ -1467,46 +1488,49 @@
                     // Ne pas désactiver les sélecteurs, ils doivent rester utilisables
                 }
                 
-                // Ajouter un log
-                addLogEntry({
-                    timestamp: new Date().toLocaleTimeString(),
-                    message: isRunning ? "Assistant vocal démarré" : "Assistant vocal arrêté",
-                    type: 'info'
-                });
             }
             
-            // Fonction pour ajouter une entrée de log
+            // Clés des entrées déjà affichées : le même message arrive par l'historique
+            // initial et par le flux temps réel, et chaque commande était affichée deux fois.
+            const entreesAffichees = new Set();
+
             function addLogEntry(log) {
-                // Vérifier si c'est un doublon (même timestamp et message)
-                if (lastLogTimestamp === log.timestamp && 
-                    logsContainer.lastChild && 
-                    logsContainer.lastChild.querySelector('.log-message').textContent === log.message) {
-                    return;
-                }
-                
-                lastLogTimestamp = log.timestamp;
-                
+                const cle = `${log.timestamp}|${log.message}`;
+                if (entreesAffichees.has(cle)) return;
+                entreesAffichees.add(cle);
+
                 // Supprimer le message d'état vide si présent
                 const emptyState = logsContainer.querySelector('.logs-empty-state');
                 if (emptyState) {
                     emptyState.remove();
                 }
-                
-                // Créer l'élément de log
-                const logEntry = document.createElement('div');
-                logEntry.className = `log-entry ${log.type || 'info'} new-log`;
-                
-                // Ajouter l'icône appropriée
+
+                // Créer l'élément de log. Le message vient du serveur (texte dicté, réponse
+                // d'une IA, texte lu à l'écran) : il est inséré en texte, jamais en HTML.
                 let iconClass = 'fas fa-info-circle';
                 if (log.type === 'command') iconClass = 'fas fa-terminal';
                 if (log.type === 'response') iconClass = 'fas fa-reply';
                 if (log.type === 'error') iconClass = 'fas fa-exclamation-triangle';
-                
-                logEntry.innerHTML = `
-                    <span class="log-timestamp">${log.timestamp}</span>
-                    <span class="log-message"><i class="log-icon ${iconClass}"></i> ${log.message}</span>
-                `;
-                
+
+                const texte = String(log.message).replace(/^(Commande|Réponse)\s*:\s*/, '');
+                const logEntry = document.createElement('div');
+                logEntry.className = `log-entry ${log.type || 'info'} new-log`;
+
+                const horodatage = document.createElement('span');
+                horodatage.className = 'log-timestamp';
+                horodatage.textContent = log.timestamp;
+
+                const message = document.createElement('span');
+                message.className = 'log-message';
+                const icone = document.createElement('i');
+                icone.className = `log-icon ${iconClass}`;
+                icone.setAttribute('aria-hidden', 'true');
+                message.appendChild(icone);
+                message.appendChild(document.createTextNode(` ${texte}`));
+
+                logEntry.appendChild(horodatage);
+                logEntry.appendChild(message);
+
                 // Ajouter au conteneur
                 logsContainer.appendChild(logEntry);
                 
@@ -1515,13 +1539,13 @@
                 
                 // Mettre à jour les dernières commande/réponse si nécessaire
                 if (log.type === 'command' && lastCommand) {
-                    lastCommand.textContent = log.message;
+                    lastCommand.textContent = texte;
                     lastCommand.classList.add('highlight');
                     setTimeout(() => {
                         lastCommand.classList.remove('highlight');
                     }, 2000);
                 } else if (log.type === 'response' && lastResponse) {
-                    lastResponse.textContent = log.message;
+                    lastResponse.textContent = texte;
                     lastResponse.classList.add('highlight');
                     setTimeout(() => {
                         lastResponse.classList.remove('highlight');
@@ -2073,7 +2097,7 @@
                         return response.json();
                     })
                     .then(data => {
-                        sttMetrics = data;
+                        sttMetrics = data.metrics || data;
                         updateSTTMetricsUI();
                         updateComparisonBars();
                     })
@@ -2109,7 +2133,7 @@
                         return response.json();
                     })
                     .then(data => {
-                        updateLogs(data);
+                        updateLogs(data.logs);
                     })
                     .catch(error => {
                         console.error('Erreur:', error);
@@ -2138,39 +2162,28 @@
             evtSource.onmessage = function(event) {
                 try {
                     const data = JSON.parse(event.data);
-                    
+                    const chat = window.chatInterface;
+
                     if (data.type === 'log') {
+                        // Le journal affiche la trame « log » (typée, avec icône) ; la
+                        // conversation est nourrie par les trames « command » / « response »,
+                        // qui portent le texte brut.
                         addLogEntry(data.data);
+                        if (chat && (data.data.type === 'error' || data.data.type === 'warning')) {
+                            chat.addMessage(data.data.message, data.data.type, data.data.timestamp);
+                        }
                     } else if (data.type === 'command') {
-                        addLogEntry({
-                            timestamp: new Date().toLocaleTimeString(),
-                            message: data.data,
-                            type: 'command'
-                        });
+                        if (chat) chat.addMessage(data.data, 'command');
                     } else if (data.type === 'response') {
-                        addLogEntry({
-                            timestamp: new Date().toLocaleTimeString(),
-                            message: data.data,
-                            type: 'response'
-                        });
+                        if (chat) chat.addMessage(data.data, 'response');
                     } else if (data.type === 'status') {
                         updateUI(data.data);
-                        // Mettre à jour l'interface des modèles Coqui si nécessaire
-                        if (typeof updateCoquiModelFromStatus === 'function') {
-                            updateCoquiModelFromStatus(data.data);
-                        }
-                        // Mettre à jour l'interface des modèles Coqui si nécessaire
-                        if (typeof updateCoquiModelFromStatus === 'function') {
-                            updateCoquiModelFromStatus(data.data);
-                        }
                     } else if (data.type === 'metrics') {
                         try {
                             if (data.data) {
                                 sttMetrics = data.data;
                                 updateSTTMetricsUI();
                                 updateComparisonBars();
-                            } else {
-                                console.warn("Données de métriques invalides reçues");
                             }
                         } catch (metricsError) {
                             console.error("Erreur lors de la mise à jour des métriques:", metricsError);
@@ -2180,16 +2193,31 @@
                     console.error("Erreur lors du traitement du message SSE:", error);
                 }
             };
-            
-            evtSource.onerror = function(err) {
-                console.error('Erreur SSE:', err);
-                addLogEntry({
-                    timestamp: new Date().toLocaleTimeString(),
-                    message: "Connexion au serveur perdue. Tentative de reconnexion...",
-                    type: 'error'
-                });
+
+            // À la (re)connexion, recharger l'historique : le serveur ne rejoue pas
+            // les trames émises pendant la déconnexion.
+            evtSource.onopen = function() {
+                fetchLogs();
+                if (window.chatInterface) window.chatInterface.chargerHistorique();
             };
-            
+
+            // La conversation a été effacée depuis le chat : vider aussi le journal
+            window.addEventListener('whisp:logs-cleared', () => {
+                if (logsContainer) logsContainer.innerHTML = '';
+                entreesAffichees.clear();
+            });
+
+            evtSource.onerror = function() {
+                // EventSource se reconnecte seul : ne signaler que la fermeture définitive.
+                if (evtSource.readyState === EventSource.CLOSED) {
+                    addLogEntry({
+                        timestamp: new Date().toLocaleTimeString(),
+                        message: "Connexion au serveur perdue. Rechargez la page.",
+                        type: 'error'
+                    });
+                }
+            };
+
             // Masquer l'indicateur de chargement une fois que tout est prêt
             hideLoadingIndicator();
         });
@@ -2232,11 +2260,13 @@
             
             notification.innerHTML = `
                 <i class="fas fa-${icon}"></i>
-                <span>${message}</span>
+                <span></span>
                 <button class="close-notification" aria-label="Fermer la notification">
                     <i class="fas fa-times"></i>
                 </button>
             `;
+            // Le message peut contenir du texte de l'utilisateur ou du serveur : texte, pas HTML
+            notification.querySelector('span').textContent = message;
             
             // Ajouter la notification au document
             document.body.appendChild(notification);
@@ -2262,14 +2292,12 @@
             }, 5000);
         }
     </script>
-    <script src="{{ url_for('static', filename='js/tts-models.js') }}"></script>
 
     <!-- Modern Design System Scripts -->
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style-modern.css') }}">
     <script src="{{ url_for('static', filename='js/chat-interface.js') }}" defer></script>
     <script src="{{ url_for('static', filename='js/audio-visualizer.js') }}" defer></script>
     <script src="{{ url_for('static', filename='js/accessibility-shortcuts.js') }}" defer></script>
-    <script src="{{ url_for('static', filename='js/config-manager.js') }}" defer></script>
 
     <!-- ARIA Live Regions for accessibility -->
     <div aria-live="assertive" aria-atomic="true" id="announcements" class="sr-only"></div>

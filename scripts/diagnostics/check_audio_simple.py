@@ -1,3 +1,9 @@
+
+import sys
+from pathlib import Path
+
+# Racine du dépôt : permet de lancer le script depuis n'importe quel dossier.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 #!/usr/bin/env python3
 """
 Script de test simple pour verifier les backends audio disponibles

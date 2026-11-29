@@ -11,8 +11,10 @@ import json
 import datetime
 from text_processing import ecrire_texte_avec_accents
 from input_validation import InputValidator, ValidationError
+from error_handler import get_error_handler, ErrorCategory, ErrorSeverity
 
 validator = InputValidator()
+error_handler = get_error_handler()
 
 def executer_commande_web_dev(texte):
     """Exécute des commandes liées au développement web"""

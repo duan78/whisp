@@ -86,7 +86,31 @@ error_handler = get_error_handler()
 # Importations conditionnelles - chargées à la demande
 import speech_recognition as sr
 np = None
-requests = None
+try:
+    import requests
+except ImportError:  # dépendance de base : ne devrait pas se produire
+    requests = None
+
+# Commandes légitimes en un seul mot court : elles ne sont jamais écartées
+# comme « fragments trop courts » par les filtres post-reconnaissance.
+COMMANDES_COURTES = frozenset((
+    "stop", "pause", "play", "ok", "oui", "non", "yes", "no", "suivant", "précédent",
+    "arrête", "arrete", "continue", "valide", "annule", "annuler", "ferme", "ouvre", "active",
+    "aide", "chut", "merci", "silence", "tais-toi", "assez", "entrer", "entrée", "espace",
+    "copie", "copier", "colle", "coller", "coupe", "couper", "rétablis",
+    "sauve", "enregistre", "recherche", "dictée", "dictee", "écris", "note", "clic",
+    "bureau", "accueil", "répète", "repete", "agrandis", "réduis",
+))
+
+def _nouveau_reconnaiseur():
+    """Crée un reconnaisseur avec un délai limite sur les requêtes réseau.
+
+    Sans délai limite, une connexion qui ne répond pas bloquait pour toujours
+    l'unique thread de traitement audio : plus aucune commande n'était traitée.
+    """
+    reconnaiseur = sr.Recognizer()
+    reconnaiseur.operation_timeout = 10
+    return reconnaiseur
 
 # Variables pour les modules optionnels
 VOSK_AVAILABLE = False
@@ -573,7 +597,10 @@ DEFAULT_STT_SETTINGS = {
     "vosk_silence_threshold": 0.04,  # Seuil d'énergie pour détecter le silence (Vosk)
     "vosk_silence_chunks": 15,  # Nombre de chunks silencieux pour terminer l'enregistrement (Vosk)
     "whisper_ct2_silence_threshold": 0.04,  # Seuil d'énergie pour détecter le silence (Whisper CT2)
-    "whisper_ct2_silence_chunks": 4  # Nombre de chunks silencieux pour terminer l'enregistrement (Whisper CT2)
+    "whisper_ct2_silence_chunks": 4,  # Nombre de chunks silencieux pour terminer l'enregistrement (Whisper CT2)
+    # Enregistrer chaque phrase entendue (audio + transcription) dans records/ pour
+    # le fine-tuning. Désactivé par défaut : vie privée et espace disque.
+    "record_samples": False,
 }
 
 # Variables globales pour les paramètres de reconnaissance vocale
@@ -1404,7 +1431,7 @@ def setup_whisper_french_recognition():
     print("Configuration du système de reconnaissance Whisper French...")
     
     # Initialisation du recognizer (pour compatibilité)
-    recognizer = sr.Recognizer()
+    recognizer = _nouveau_reconnaiseur()
     
     try:
         # Vérifier si Whisper CT2 est disponible (car on utilise la même bibliothèque)
@@ -1472,7 +1499,7 @@ def setup_whisper_ct2_recognition():
     print("Configuration du système de reconnaissance Whisper CT2...")
     
     # Initialisation du recognizer (pour compatibilité)
-    recognizer = sr.Recognizer()
+    recognizer = _nouveau_reconnaiseur()
     
     try:
         # Vérifier si Whisper CT2 est disponible
@@ -1551,7 +1578,7 @@ def setup_vosk_recognition():
     print("Configuration du système de reconnaissance Vosk...")
     
     # Initialisation du recognizer (pour compatibilité)
-    recognizer = sr.Recognizer()
+    recognizer = _nouveau_reconnaiseur()
     
     try:
         # Vérifier si Vosk est disponible
@@ -2105,7 +2132,7 @@ def _setup_sounddevice_google_universal(google_engine):
     print("✅ Configuration sounddevice + Google Speech")
 
     # Créer un recognizer SpeechRecognition pour compatibilité
-    recognizer = sr.Recognizer()
+    recognizer = _nouveau_reconnaiseur()
     recognizer.pause_threshold = stt_settings["pause_threshold"]
     recognizer.energy_threshold = stt_settings["energy_threshold"]
     recognizer.dynamic_energy_threshold = True
@@ -2127,7 +2154,7 @@ def _setup_pyaudio_google_universal(google_engine):
     print("✅ Configuration PyAudio + Google Speech")
 
     # Créer un recognizer SpeechRecognition pour compatibilité
-    recognizer = sr.Recognizer()
+    recognizer = _nouveau_reconnaiseur()
     recognizer.pause_threshold = stt_settings["pause_threshold"]
     recognizer.energy_threshold = stt_settings["energy_threshold"]
     recognizer.dynamic_energy_threshold = True
@@ -2273,7 +2300,7 @@ def setup_speechrecognition():
         print("[AVERTISSEMENT] sounddevice non disponible")
 
     # Initialisation du recognizer
-    recognizer = sr.Recognizer()
+    recognizer = _nouveau_reconnaiseur()
 
     # Paramètres de sensibilité ajustés pour une meilleure continuité en dictée
     recognizer.pause_threshold = stt_settings["pause_threshold"]
@@ -2372,8 +2399,10 @@ def process_audio(recognizer, audio, command_processor):
                     show_all=False
                 )
                 
-                # Vérifier si le texte est trop court (probablement incomplet)
-                if len(texte.strip().split()) < 2 and len(texte.strip()) < 5:
+                # Vérifier si le texte est trop court (probablement incomplet),
+                # sauf s'il s'agit d'une commande courte légitime
+                if (len(texte.strip().split()) < 2 and len(texte.strip()) < 5
+                        and texte.strip().lower() not in COMMANDES_COURTES):
                     # Stocker ce fragment pour une possible fusion avec le prochain
                     print(f"Fragment détecté: {texte} (en attente de suite...)")
                     
@@ -2527,7 +2556,7 @@ def callback(recognizer, audio, command_processor):
 def setup_whisper_recognition():
     """Configure et initialise le système de reconnaissance vocale avec OpenAI Whisper API"""
     # Initialisation du recognizer (pour compatibilité)
-    recognizer = sr.Recognizer()
+    recognizer = _nouveau_reconnaiseur()
     
     # Paramètres de sensibilité ajustés pour Whisper
     recognizer.pause_threshold = 0.6  # Plus court pour Whisper
@@ -3835,11 +3864,9 @@ def process_whisper_audio(audio_file_path, command_processor):
             
             # Vérification rapide pour les commandes courtes
             if len(texte.split()) < 2 and len(texte) < 10:
-                commandes_courtes = ["stop", "pause", "play", "ok", "oui", "non", "suivant", "précédent",
-                                    "arrête", "continue", "valide", "annule", "ferme", "ouvre", "active"]
-                
-                if texte.lower() not in commandes_courtes and not any(mot in texte.lower() for mot in 
-                                                                    ["recherche", "cherche", "trouve", "nouvel", "nouveau"]):
+                if (texte.lower() not in COMMANDES_COURTES
+                        and not any(mot in texte.lower() for mot in
+                                    ["recherche", "cherche", "trouve", "nouvel", "nouveau"])):
                     print(f"Réponse trop courte ignorée: '{texte}'")
                     return
             
@@ -3868,9 +3895,6 @@ def process_whisper_audio(audio_file_path, command_processor):
             # Vérifier si c'est une erreur d'authentification
             if response and response.status_code == 401:
                 print("Erreur d'authentification - Vérifiez votre clé API OpenAI")
-                # Vérifier si la clé API est correctement formatée
-                api_key_prefix = api_key[:4] + "..." if len(api_key) > 4 else ""
-                print(f"Préfixe de la clé API: {api_key_prefix}")
                 print("La clé API doit commencer par 'sk-' et avoir une longueur d'environ 51 caractères")
             elif response and response.status_code == 400:
                 print("Erreur de requête - Vérifiez le format de l'audio")
@@ -4340,7 +4364,7 @@ def redemarrer_reconnaissance_vocale(command_processor=None):
     if not _recognizer or not _microphone:
         print("Recréation du recognizer et/ou du microphone manquants")
         try:
-            _recognizer = sr.Recognizer() if not _recognizer else _recognizer
+            _recognizer = _nouveau_reconnaiseur() if not _recognizer else _recognizer
             if not _microphone:
                 # Utiliser le microphone alternative par défaut (compatible ARM64)
                 _microphone = create_microphone_alternative()
@@ -4380,7 +4404,7 @@ def redemarrer_reconnaissance_vocale(command_processor=None):
     
     # Créer un nouveau recognizer pour éviter les problèmes
     try:
-        new_recognizer = sr.Recognizer()
+        new_recognizer = _nouveau_reconnaiseur()
         new_recognizer.pause_threshold = stt_settings["pause_threshold"]
         new_recognizer.energy_threshold = stt_settings["energy_threshold"]
         new_recognizer.dynamic_energy_threshold = True
@@ -4596,7 +4620,7 @@ def redemarrer_reconnaissance_vocale(command_processor=None):
         try:
             print("Tentative de récupération d'urgence...")
             set_stt_engine("speechrecognition")
-            _recognizer = sr.Recognizer()
+            _recognizer = _nouveau_reconnaiseur()
             _microphone = sr.Microphone()
             _stop_listening_func = start_speechrecognition_listening(_recognizer, _microphone, _command_processor)
             

@@ -7,20 +7,26 @@ et localiser des éléments pour le contrôle de la souris
 import os
 import io
 import base64
+import json
 import pyautogui
 import re
+import requests
 from PIL import Image
 import time
-from mistralai import Mistral
 from tts_module import ajouter_texte_a_lire
 import pytesseract
 
-# Configuration du chemin vers Tesseract OCR
-pytesseract.pytesseract.tesseract_cmd = r'C:\Program Files\Tesseract-OCR\tesseract.exe'
+# Chemin de Tesseract OCR sous Windows ; ailleurs (ou si absent), la bibliothèque
+# cherche l'exécutable dans le PATH.
+_TESSERACT_WINDOWS = r'C:\Program Files\Tesseract-OCR\tesseract.exe'
+if os.path.exists(_TESSERACT_WINDOWS):
+    pytesseract.pytesseract.tesseract_cmd = _TESSERACT_WINDOWS
 
-# Configuration de l'API Mistral AI
-MISTRAL_API_KEY = os.environ.get("MISTRAL_API_KEY", "")
-MISTRAL_MODEL = "pixtral-12b-2409"  # Modèle Pixtral pour l'analyse d'images
+# Modèle vision de Mistral. « pixtral-12b-2409 » a été retiré le 31/12/2025 : on
+# utilise un alias maintenu, sans numéro de version. La variable d'environnement
+# MISTRAL_VISION_MODEL permet d'en choisir un autre.
+MISTRAL_API_URL = "https://api.mistral.ai/v1/chat/completions"
+MISTRAL_MODEL = os.environ.get("MISTRAL_VISION_MODEL", "mistral-medium-latest")
 
 def capture_ecran():
     """Capture l'écran actuel et retourne l'image"""
@@ -36,14 +42,13 @@ def encoder_image_base64(image):
     return img_str
 
 def analyser_image_avec_pixtral(image_base64, prompt="Décris ce qui est affiché sur cet écran:"):
-    """Analyse l'image avec l'API Pixtral de Mistral AI"""
-    if not MISTRAL_API_KEY:
-        return "Erreur: Clé API Mistral non configurée. Veuillez définir la variable d'environnement MISTRAL_API_KEY."
+    """Analyse l'image avec un modèle vision de Mistral AI (appel REST direct)"""
+    from config import get_mistral_api_key
+    cle_api = get_mistral_api_key()   # lu au moment de l'appel : la clé peut venir d'être saisie dans l'interface
+    if not cle_api:
+        return "Erreur: Clé API Mistral non configurée. Configurez-la dans la page Configuration de l'interface web."
     
     try:
-        # Initialiser le client Mistral
-        client = Mistral(api_key=MISTRAL_API_KEY)
-        
         # Définir les messages pour le chat
         system_content = ""
         if "localise" in prompt.lower() or "trouve" in prompt.lower() or "coordonnées" in prompt.lower():
@@ -75,16 +80,24 @@ def analyser_image_avec_pixtral(image_base64, prompt="Décris ce qui est affich�
             }
         ]
         
-        # Obtenir la réponse du chat
-        chat_response = client.chat.complete(
-            model=MISTRAL_MODEL,
-            messages=messages
+        reponse = requests.post(
+            MISTRAL_API_URL,
+            headers={"Content-Type": "application/json", "Accept": "application/json",
+                     "Authorization": f"Bearer {cle_api}"},
+            data=json.dumps({"model": MISTRAL_MODEL, "messages": messages, "max_tokens": 800}),
+            timeout=90,
         )
-        
-        # Retourner le contenu de la réponse
-        return chat_response.choices[0].message.content
-    except Exception as e:
-        return f"Erreur lors de l'appel à l'API Mistral: {str(e)}"
+        reponse.raise_for_status()
+        contenu = reponse.json()["choices"][0]["message"]["content"]
+        # Selon la version de l'API, le contenu est une chaîne ou une liste de blocs
+        if isinstance(contenu, list):
+            contenu = " ".join(bloc.get("text", "") for bloc in contenu if isinstance(bloc, dict))
+        return contenu.strip() or "Erreur: réponse vide de l'API Mistral."
+    except requests.exceptions.RequestException as e:
+        return (f"Erreur: impossible de joindre l'API Mistral ({type(e).__name__}). "
+                "Vérifiez votre connexion Internet et votre clé API.")
+    except (KeyError, IndexError, TypeError, ValueError):
+        return "Erreur: réponse inattendue de l'API Mistral."
 
 def decrire_contexte_ecran():
     """Capture et analyse l'écran actuel pour décrire le contexte"""

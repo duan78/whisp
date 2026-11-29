@@ -80,7 +80,7 @@ def executer_commande_productivite(texte):
     # ===== GESTION DES APPLICATIONS DE PRODUCTIVITÉ =====
     if "ouvre word" in texte or "lance word" in texte:
         try:
-            subprocess.Popen(["start", "winword"], shell=True)
+            subprocess.Popen(["cmd", "/c", "start", "", "winword"], shell=False)
             return "Microsoft Word ouvert"
         except (subprocess.SubprocessError, FileNotFoundError, PermissionError, OSError) as e:
             error_handler.log_error(ErrorCategory.PRODUCTIVITY, f"Subprocess error: {e}", ErrorSeverity.MEDIUM)
@@ -88,7 +88,7 @@ def executer_commande_productivite(texte):
             
     elif "ouvre excel" in texte or "lance excel" in texte:
         try:
-            subprocess.Popen(["start", "excel"], shell=True)
+            subprocess.Popen(["cmd", "/c", "start", "", "excel"], shell=False)
             return "Microsoft Excel ouvert"
         except (subprocess.SubprocessError, FileNotFoundError, PermissionError, OSError) as e:
             error_handler.log_error(ErrorCategory.PRODUCTIVITY, f"Subprocess error: {e}", ErrorSeverity.MEDIUM)
@@ -96,7 +96,7 @@ def executer_commande_productivite(texte):
             
     elif "ouvre powerpoint" in texte or "lance powerpoint" in texte:
         try:
-            subprocess.Popen(["start", "powerpnt"], shell=True)
+            subprocess.Popen(["cmd", "/c", "start", "", "powerpnt"], shell=False)
             return "Microsoft PowerPoint ouvert"
         except (subprocess.SubprocessError, FileNotFoundError, PermissionError, OSError) as e:
             error_handler.log_error(ErrorCategory.PRODUCTIVITY, f"Subprocess error: {e}", ErrorSeverity.MEDIUM)
@@ -104,7 +104,7 @@ def executer_commande_productivite(texte):
             
     elif "ouvre outlook" in texte or "lance outlook" in texte:
         try:
-            subprocess.Popen(["start", "outlook"], shell=True)
+            subprocess.Popen(["cmd", "/c", "start", "", "outlook"], shell=False)
             return "Microsoft Outlook ouvert"
         except (subprocess.SubprocessError, FileNotFoundError, PermissionError, OSError) as e:
             error_handler.log_error(ErrorCategory.PRODUCTIVITY, f"Subprocess error: {e}", ErrorSeverity.MEDIUM)
@@ -540,7 +540,7 @@ def executer_commande_productivite(texte):
         time.sleep(1)
         
         # Ouvrir les paramètres d'affichage avancés
-        subprocess.Popen("control desk.cpl", shell=True)
+        subprocess.Popen(["control", "desk.cpl"], shell=False)
         
         return "Mode présentateur activé (affichage étendu). Configurez les écrans dans les paramètres qui s'ouvrent."
         
@@ -683,21 +683,27 @@ def executer_commande_productivite(texte):
     # ===== COMMANDES DE FOCUS ET CONCENTRATION =====
     elif "mode concentration" in texte or "mode focus" in texte:
         if "active" in texte or "démarre" in texte:
-            # Fermer les applications de distraction
-            try:
-                # Fermer le navigateur
-                subprocess.run(["taskkill", "/f", "/im", "chrome.exe"], shell=False, check=False, capture_output=True)
-                subprocess.run(["taskkill", "/f", "/im", "firefox.exe"], shell=False, check=False, capture_output=True)
-                subprocess.run(["taskkill", "/f", "/im", "msedge.exe"], shell=False, check=False, capture_output=True)
+            if "confirme" not in texte:
+                return ("Le mode concentration ferme vos navigateurs et messageries "
+                        "(Chrome, Firefox, Edge, Slack, Teams, Outlook). "
+                        "Dites « confirme mode concentration » pour continuer.")
 
-                # Fermer les applications de messagerie
-                subprocess.run(["taskkill", "/f", "/im", "slack.exe"], shell=False, check=False, capture_output=True)
-                subprocess.run(["taskkill", "/f", "/im", "teams.exe"], shell=False, check=False, capture_output=True)
-                subprocess.run(["taskkill", "/f", "/im", "outlook.exe"], shell=False, check=False, capture_output=True)
-
-                return "Mode concentration activé. Applications de distraction fermées."
-            except Exception as e:
-                return f"Erreur lors de l'activation du mode concentration: {str(e)}"
+            # Fermeture polie (sans /f) : chaque application peut demander d'enregistrer
+            # son travail. Un « taskkill /f » aurait fait perdre le travail non enregistré.
+            applications_distraction = ["chrome.exe", "firefox.exe", "msedge.exe",
+                                        "slack.exe", "teams.exe", "outlook.exe"]
+            fermees = []
+            for executable in applications_distraction:
+                try:
+                    resultat = subprocess.run(["taskkill", "/im", executable], shell=False,
+                                              capture_output=True, text=True)
+                    if resultat.returncode == 0:
+                        fermees.append(executable)
+                except (OSError, subprocess.SubprocessError):
+                    continue
+            if fermees:
+                return ("Mode concentration activé. Demandé la fermeture de : " + ", ".join(fermees) + ".")
+            return "Mode concentration activé. Aucune application de distraction n'était ouverte."
         elif "désactive" in texte or "arrête" in texte:
             return "Mode concentration désactivé"
     

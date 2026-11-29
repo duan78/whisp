@@ -883,7 +883,39 @@
         .config-progress-bar.error {
             background-color: #f56565;
         }
-    </style>
+    
+        /* Notifications brèves (paramètres STT) : sans ces règles, le toast était
+           créé hors champ et l'enregistrement semblait ne rien faire. */
+        .toast {
+            position: fixed;
+            bottom: 24px;
+            right: 24px;
+            z-index: 2000;
+            max-width: 360px;
+            padding: 12px 18px;
+            border-radius: 8px;
+            background: #323232;
+            color: #fff;
+            font-size: 14px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+            opacity: 0;
+            transform: translateY(10px);
+            transition: opacity 0.3s, transform 0.3s;
+        }
+        .toast.show {
+            opacity: 1;
+            transform: none;
+        }
+        .toast-success { background: #2e7d32; }
+        .toast-error { background: #c62828; }
+        .toast-warning { background: #ef6c00; }
+        .toast-info { background: #1565c0; }
+        .engine-option-indisponible {
+            opacity: 0.55;
+            cursor: not-allowed;
+        }
+
+        </style>
 </head>
 <body role="application">
     <!-- Lien d'évitement pour l'accessibilité -->
@@ -1124,30 +1156,47 @@
                     <p>Sélectionnez le moteur de synthèse vocale à utiliser :</p>
                     
                     <div class="engine-selector" id="tts-engine-selector">
-                        <div class="engine-option" data-engine="pyttsx3">
-                            <h4>Windows TTS (natif)</h4>
-                            <p>Utilise le moteur de synthèse vocale intégré à Windows. Fonctionne hors ligne.</p>
-                            <p><strong>Qualité :</strong> Basique</p>
-                            <p><strong>Connexion Internet :</strong> Non requise</p>
+                        <!-- Cartes générées depuis /get_tts_engines : chaque moteur y est
+                             affiché avec sa disponibilité réelle sur cette machine. -->
+                    </div>
+                </div>
+
+                <div class="config-section">
+                    <h3><i class="fas fa-sliders-h"></i> Voix et réglages</h3>
+                    <div class="config-grid">
+                        <div class="config-card">
+                            <h4><i class="fas fa-assistive-listening-systems"></i> Voix</h4>
+                            <div class="config-card-content">
+                                <select id="tts-voice-select" aria-label="Voix de synthèse vocale" style="width:100%;padding:8px;">
+                                    <option value="">Chargement des voix…</option>
+                                </select>
+                                <label for="tts-rate">Vitesse : <span id="tts-rate-value">1,0×</span></label>
+                                <input type="range" id="tts-rate" min="0.5" max="2" step="0.05" value="1" style="width:100%;">
+                                <label for="tts-volume">Volume : <span id="tts-volume-value">100 %</span></label>
+                                <input type="range" id="tts-volume" min="0" max="1" step="0.05" value="1" style="width:100%;">
+                            </div>
+                            <div class="config-card-footer">
+                                <button class="config-card-button primary" id="tts-test-btn" type="button">
+                                    <i class="fas fa-play"></i> Écouter un test
+                                </button>
+                            </div>
                         </div>
-                        
-                        <div class="engine-option" data-engine="gtts">
-                            <h4>Google TTS</h4>
-                            <p>Utilise l'API Google Text-to-Speech. Voix plus naturelle mais nécessite une connexion Internet.</p>
-                            <p><strong>Qualité :</strong> Bonne</p>
-                            <p><strong>Connexion Internet :</strong> Requise</p>
-                        </div>
-                        
-                        <div class="engine-option" data-engine="coqui">
-                            <h4>CoquiTTS</h4>
-                            <p>Moteur de synthèse vocale haute qualité fonctionnant localement. Voix très naturelle.</p>
-                            <p><strong>Qualité :</strong> Excellente</p>
-                            <p><strong>Connexion Internet :</strong> Non requise</p>
+
+                        <div class="config-card" id="tts-cache-card">
+                            <h4><i class="fas fa-hdd"></i> Cache des sons</h4>
+                            <div class="config-card-content">
+                                <p>Les phrases déjà synthétisées sont conservées pour être répétées instantanément.</p>
+                            </div>
+                            <div class="config-card-footer">
+                                <button class="config-card-button danger" id="clear-tts-cache-btn" type="button">
+                                    <i class="fas fa-trash"></i> Vider le cache
+                                </button>
+                            </div>
                         </div>
                     </div>
                 </div>
-                
-                <div id="coqui-models-container" style="display: none;">
+
+                                <div id="coqui-models-container" style="display: none;">
                     <div class="config-section">
                         <h3><i class="fas fa-microchip"></i> Modèles CoquiTTS disponibles</h3>
                         <div id="coqui-models-list" class="engine-selector">
@@ -1156,33 +1205,6 @@
                     </div>
                 </div>
                 
-                <div class="config-section">
-                    <h3><i class="fas fa-hdd"></i> Cache TTS</h3>
-                    <div class="config-grid">
-                        <div class="config-card" id="tts-cache-card">
-                            <h4><i class="fas fa-database"></i> Statistiques du cache</h4>
-                            <div class="config-card-stats" id="tts-cache-stats">
-                                <div class="config-stat">
-                                    <div class="config-stat-value" id="tts-cache-entries">0</div>
-                                    <div class="config-stat-label">Entrées</div>
-                                </div>
-                                <div class="config-stat">
-                                    <div class="config-stat-value" id="tts-cache-size">0 Mo</div>
-                                    <div class="config-stat-label">Taille</div>
-                                </div>
-                                <div class="config-stat">
-                                    <div class="config-stat-value" id="tts-cache-hit-rate">0%</div>
-                                    <div class="config-stat-label">Taux de succès</div>
-                                </div>
-                            </div>
-                            <div class="config-card-footer">
-                                <button class="config-card-button danger" id="clear-tts-cache-btn">
-                                    <i class="fas fa-trash"></i> Vider le cache
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
             </div>
             
             <!-- Contenu de l'onglet Clés API -->
@@ -1504,32 +1526,26 @@
                 </div>
                 
                 <div class="config-section">
-                    <h3><i class="fas fa-tools"></i> Actions système</h3>
+                    <h3><i class="fas fa-tools"></i> Projet de travail</h3>
                     <div class="config-grid">
                         <div class="config-card">
-                            <h4><i class="fas fa-sync"></i> Redémarrer l'assistant</h4>
+                            <h4><i class="fas fa-folder-open"></i> Projet courant</h4>
                             <div class="config-card-content">
-                                <p>Redémarrez complètement l'assistant vocal.</p>
+                                <p>Dossier dans lequel s'exécutent les commandes de développement (git, pip, npm, génération de fichiers).
+                                Sans projet, ces commandes sont refusées : elles ne s'exécutent jamais dans le dossier de l'assistant.</p>
+                                <p id="current-project-path" aria-live="polite"></p>
                             </div>
                             <div class="config-card-footer">
-                                <button class="config-card-button primary" id="restart-assistant-btn">
-                                    <i class="fas fa-redo"></i> Redémarrer
+                                <input type="text" id="project-path-input" placeholder="Chemin du dossier, ou nom d'un dossier de ~/Projets" aria-label="Chemin du projet" style="flex:1;padding:8px;">
+                                <button class="config-card-button primary" id="set-project-btn" type="button">
+                                    <i class="fas fa-check"></i> Définir
+                                </button>
+                                <button class="config-card-button" id="clear-project-btn" type="button">
+                                    <i class="fas fa-times"></i> Fermer
                                 </button>
                             </div>
                         </div>
-                        
-                        <div class="config-card">
-                            <h4><i class="fas fa-broom"></i> Nettoyer les fichiers temporaires</h4>
-                            <div class="config-card-content">
-                                <p>Supprimez les fichiers temporaires pour libérer de l'espace disque.</p>
-                            </div>
-                            <div class="config-card-footer">
-                                <button class="config-card-button primary" id="clean-temp-files-btn">
-                                    <i class="fas fa-trash"></i> Nettoyer
-                                </button>
-                            </div>
-                        </div>
-                    </div>
+                    </div>                    </div>
                 </div>
             </div>
         </main>
@@ -1558,6 +1574,15 @@
 
     <script src="{{ url_for('static', filename='js/stt_settings.js') }}"></script>
     <script>
+        // Échappement HTML de toute donnée insérée dans le DOM (anti-XSS) : logs, alias,
+        // raccourcis et erreurs contiennent du texte utilisateur ou lu à l'écran.
+        function escHtml(s) {
+            return s === null || s === undefined ? '' :
+                String(s).replace(/[&<>"']/g, c => ({
+                    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+                })[c]);
+        }
+
         // Mettre à jour l'année automatiquement
         document.getElementById('current-year').textContent = new Date().getFullYear();
         
@@ -1666,7 +1691,7 @@
                         tablesHtml += `
                             <div class="config-list-item">
                                 <div class="config-list-item-content">
-                                    <div class="config-list-item-title">${table}</div>
+                                    <div class="config-list-item-title">${escHtml(table)}</div>
                                     <div class="config-list-item-subtitle">${count} entrées</div>
                                 </div>
                             </div>
@@ -1695,7 +1720,8 @@
             const saveMistralKeyBtn = document.getElementById('save-mistral-key');
             const openaiKeyStatus = document.getElementById('openai-key-status');
             const mistralKeyStatus = document.getElementById('mistral-key-status');
-            const darkModeButton = document.getElementById('toggle-dark-mode');
+            // Thème et animations : gérés par le pied de page commun (components/footer.html).
+            // Un second gestionnaire ici basculait deux fois : le thème ne changeait pas.
             const animationsButton = document.getElementById('toggle-animations');
             const configTabs = document.querySelectorAll('.config-tab');
             const configContents = document.querySelectorAll('.config-content');
@@ -1712,6 +1738,106 @@
             
             // Charger toutes les configurations
             loadAllConfig();
+            // Synthèse vocale et projet courant : chargés une fois la page initialisée
+            // (leurs éléments sont déclarés plus bas dans ce script)
+            setTimeout(() => {
+                chargerMoteursTTS();
+                chargerVoixTTS();
+                chargerProjet();
+            }, 0);
+
+            // Redémarrer la reconnaissance vocale (le bouton n'appelait aucun service)
+            const boutonRedemarrageReconnaissance = document.getElementById('restart-recognition-btn');
+            if (boutonRedemarrageReconnaissance) {
+                boutonRedemarrageReconnaissance.addEventListener('click', function() {
+                    this.disabled = true;
+                    fetch('/restart_recognition', { method: 'POST' })
+                        .then(response => response.json())
+                        .then(data => {
+                            if (data.success) showNotification('Reconnaissance vocale redémarrée', 'success');
+                            else showNotification('Erreur : ' + data.error, 'error');
+                        })
+                        .catch(error => {
+                            console.error('Erreur:', error);
+                            showNotification('Erreur de communication avec le serveur', 'error');
+                        })
+                        .finally(() => { this.disabled = false; });
+                });
+            }
+
+            // Ajouter un alias depuis cette page (le bouton n'avait aucun gestionnaire)
+            const boutonAjoutAlias = document.getElementById('add-alias-btn');
+            if (boutonAjoutAlias) {
+                boutonAjoutAlias.addEventListener('click', function() {
+                    const commande = (document.getElementById('command-input').value || '').trim();
+                    const alias = (document.getElementById('alias-input').value || '').trim();
+                    if (!commande || !alias) {
+                        showNotification('Indiquez une commande et un alias', 'warning');
+                        return;
+                    }
+                    fetch('/add_command_alias', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ command: commande, alias: alias })
+                    })
+                        .then(response => response.json())
+                        .then(data => {
+                            showNotification(data.success ? `Alias « ${alias} » ajouté` : 'Erreur : ' + data.error,
+                                data.success ? 'success' : 'error');
+                            if (data.success) {
+                                document.getElementById('command-input').value = '';
+                                document.getElementById('alias-input').value = '';
+                            }
+                        })
+                        .catch(error => {
+                            console.error('Erreur:', error);
+                            showNotification('Erreur de communication avec le serveur', 'error');
+                        });
+                });
+            }
+
+            // ===== Projet courant =====
+            function chargerProjet() {
+                const affichage = document.getElementById('current-project-path');
+                if (!affichage) return;
+                fetch('/get_project')
+                    .then(response => response.json())
+                    .then(data => {
+                        affichage.textContent = data.projet ? `Projet courant : ${data.projet}` : 'Aucun projet ouvert.';
+                    })
+                    .catch(() => {});
+            }
+            const boutonProjet = document.getElementById('set-project-btn');
+            if (boutonProjet) {
+                boutonProjet.addEventListener('click', function() {
+                    const saisie = document.getElementById('project-path-input');
+                    fetch('/set_project', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ path: saisie.value })
+                    })
+                        .then(response => response.json())
+                        .then(data => {
+                            showNotification(data.success ? `Projet courant : ${data.projet}` : 'Erreur : ' + data.error,
+                                data.success ? 'success' : 'error');
+                            if (data.success) saisie.value = '';
+                            chargerProjet();
+                        })
+                        .catch(error => console.error('Erreur:', error));
+                });
+            }
+            const boutonFermerProjet = document.getElementById('clear-project-btn');
+            if (boutonFermerProjet) {
+                boutonFermerProjet.addEventListener('click', function() {
+                    fetch('/clear_project', { method: 'POST' })
+                        .then(response => response.json())
+                        .then(data => {
+                            showNotification(data.message || 'Projet fermé', 'success');
+                            chargerProjet();
+                        })
+                        .catch(error => console.error('Erreur:', error));
+                });
+            }
             
             // Gestionnaire d'événements pour les onglets
             configTabs.forEach(tab => {
@@ -1841,12 +1967,12 @@
                     const message = error.message || 'Erreur inconnue';
                     
                     errorHtml += `<tr>
-                        <td>${timestamp}</td>
-                        <td>${category}</td>
-                        <td><span class="config-badge ${getSeverityClass(severity)}">${severity}</span></td>
-                        <td>${message.substring(0, 50)}${message.length > 50 ? '...' : ''}</td>
+                        <td>${escHtml(timestamp)}</td>
+                        <td>${escHtml(category)}</td>
+                        <td><span class="config-badge ${getSeverityClass(severity)}">${escHtml(severity)}</span></td>
+                        <td>${escHtml(message.substring(0, 50))}${message.length > 50 ? '...' : ''}</td>
                         <td>
-                            <button class="config-card-button" onclick="showErrorDetail('${error.id}')">
+                            <button class="config-card-button" data-error-id="${escHtml(error.id)}" onclick="showErrorDetail(this.dataset.errorId)">
                                 <i class="fas fa-eye"></i>
                             </button>
                         </td>
@@ -1863,20 +1989,20 @@
                     const error = allConfig.errors.find(e => e.id === errorId);
                     if (!error) return;
                     
-                    let detailHtml = `<h4>${error.message}</h4>`;
-                    detailHtml += `<p><strong>ID:</strong> ${error.id}</p>`;
+                    let detailHtml = `<h4>${escHtml(error.message)}</h4>`;
+                    detailHtml += `<p><strong>ID:</strong> ${escHtml(error.id)}</p>`;
                     detailHtml += `<p><strong>Date:</strong> ${new Date(error.timestamp).toLocaleString()}</p>`;
-                    detailHtml += `<p><strong>Catégorie:</strong> ${error.category}</p>`;
-                    detailHtml += `<p><strong>Sévérité:</strong> <span class="config-badge ${getSeverityClass(error.severity)}">${error.severity}</span></p>`;
+                    detailHtml += `<p><strong>Catégorie:</strong> ${escHtml(error.category)}</p>`;
+                    detailHtml += `<p><strong>Sévérité:</strong> <span class="config-badge ${getSeverityClass(error.severity)}">${escHtml(error.severity)}</span></p>`;
                     
                     if (error.traceback) {
                         detailHtml += `<p><strong>Traceback:</strong></p>`;
-                        detailHtml += `<pre>${error.traceback}</pre>`;
+                        detailHtml += `<pre>${escHtml(error.traceback)}</pre>`;
                     }
                     
                     if (error.context) {
                         detailHtml += `<p><strong>Contexte:</strong></p>`;
-                        detailHtml += `<pre>${JSON.stringify(error.context, null, 2)}</pre>`;
+                        detailHtml += `<pre>${escHtml(JSON.stringify(error.context, null, 2))}</pre>`;
                     }
                     
                     errorDetailsContent.innerHTML = detailHtml;
@@ -2014,9 +2140,9 @@
                 logs.slice(0, 10).forEach(log => {
                     const typeClass = getLogTypeClass(log.type);
                     logsHtml += `<tr>
-                        <td>${log.timestamp}</td>
+                        <td>${escHtml(log.timestamp)}</td>
                         <td><span class="config-badge ${typeClass}">${log.type}</span></td>
-                        <td>${log.message}</td>
+                        <td>${escHtml(log.message)}</td>
                     </tr>`;
                 });
                 
@@ -2062,11 +2188,11 @@
                     aliasesHtml += `
                         <div class="config-list-item">
                             <div class="config-list-item-content">
-                                <div class="config-list-item-title">${command}</div>
-                                <div class="config-list-item-subtitle">${aliasList.join(', ')}</div>
+                                <div class="config-list-item-title">${escHtml(command)}</div>
+                                <div class="config-list-item-subtitle">${escHtml(aliasList.join(', '))}</div>
                             </div>
                             <div class="config-list-item-actions">
-                                <button class="config-card-button" onclick="editCommandAliases('${command}')">
+                                <button class="config-card-button" data-command="${escHtml(command)}" onclick="editCommandAliases(this.dataset.command)">
                                     <i class="fas fa-edit"></i>
                                 </button>
                             </div>
@@ -2113,8 +2239,8 @@
                         // Pour chaque commande
                         for (const [cmd, shortcut] of Object.entries(commands)) {
                             shortcutsHtml += `<tr>
-                                <td>${app}</td>
-                                <td>${cmd}</td>
+                                <td>${escHtml(app)}</td>
+                                <td>${escHtml(cmd)}</td>
                                 <td>${formatShortcut(shortcut)}</td>
                             </tr>`;
                         }
@@ -2528,15 +2654,17 @@
                         let actionDisplay = '';
                         switch (actionType) {
                             case 'keyboard':
-                                actionDisplay = `<kbd>${shortcut.action_data.replace(/\+/g, '</kbd> + <kbd>')}</kbd>`;
+                                actionDisplay = `<kbd>${shortcut.action_data.split('+').map(escHtml).join('</kbd> + <kbd>')}</kbd>`;
                                 break;
                             case 'text':
                                 actionDisplay = shortcut.action_data.length > 30 
-                                    ? `${shortcut.action_data.substring(0, 30)}...` 
+                                    ? `${escHtml(shortcut.action_data.substring(0, 30))}...` 
                                     : shortcut.action_data;
                                 break;
                             case 'url':
-                                actionDisplay = `<a href="${shortcut.action_data}" target="_blank">${shortcut.action_data}</a>`;
+                                // Seules les adresses http(s) sont cliquables : « javascript: » s'exécutait dans la page
+                                const raccourciUrl = /^https?:\/\//i.test(shortcut.action_data) ? shortcut.action_data : '#';
+                                actionDisplay = `<a href="${escHtml(raccourciUrl)}" target="_blank" rel="noopener noreferrer">${escHtml(shortcut.action_data)}</a>`;
                                 break;
                             case 'app':
                                 const appName = shortcut.action_data.split('\\').pop().split('/').pop();
@@ -2562,15 +2690,15 @@
                         
                         html += `
                             <tr>
-                                <td>${shortcut.name}</td>
-                                <td>${shortcut.voice_command}</td>
+                                <td>${escHtml(shortcut.name)}</td>
+                                <td>${escHtml(shortcut.voice_command)}</td>
                                 <td>${actionDisplay}</td>
                                 <td>${shortcut.usage_count || 0}</td>
                                 <td>
                                     <button class="config-card-button" onclick="editCustomShortcut(${shortcut.id})">
                                         <i class="fas fa-edit"></i>
                                     </button>
-                                    <button class="config-card-button danger" onclick="deleteCustomShortcut(${shortcut.id}, '${shortcut.name}')">
+                                    <button class="config-card-button danger" data-id="${shortcut.id}" data-name="${escHtml(shortcut.name)}" onclick="deleteCustomShortcut(this.dataset.id, this.dataset.name)">
                                         <i class="fas fa-trash"></i>
                                     </button>
                                 </td>
@@ -2775,25 +2903,25 @@
                 });
             }
             
-            // Gestionnaire d'événements pour les moteurs TTS
+            // Gestionnaire d'événements pour les moteurs TTS (délégation : les cartes sont générées)
             if (ttsEngineSelector) {
-                const ttsOptions = ttsEngineSelector.querySelectorAll('.engine-option');
-                ttsOptions.forEach(option => {
-                    option.addEventListener('click', function() {
-                        const engine = this.getAttribute('data-engine');
-                        changeTTSEngine(engine);
-                        
-                        // Afficher les modèles Coqui si nécessaire
-                        if (engine === 'coqui') {
-                            coquiModelsContainer.style.display = 'block';
-                        } else {
-                            coquiModelsContainer.style.display = 'none';
-                        }
-                    });
+                ttsEngineSelector.addEventListener('click', function(e) {
+                    const option = e.target.closest('.engine-option');
+                    if (!option) return;
+                    const engine = option.dataset.engine;
+                    if (option.getAttribute('aria-disabled') === 'true') {
+                        showNotification(`Moteur indisponible : ${option.dataset.raison || "non installé"}`, 'warning');
+                        return;
+                    }
+                    changeTTSEngine(engine);
+                    // Afficher les modèles Coqui si nécessaire
+                    if (typeof coquiModelsContainer !== 'undefined' && coquiModelsContainer) {
+                        coquiModelsContainer.style.display = (engine === 'coqui') ? 'block' : 'none';
+                    }
                 });
             }
-            
-            // Gestionnaire d'événements pour la visibilité des clés API
+
+                        // Gestionnaire d'événements pour la visibilité des clés API
             if (toggleOpenaiVisibilityBtn) {
                 toggleOpenaiVisibilityBtn.addEventListener('click', function() {
                     togglePasswordVisibility('openai-api-key', 'toggle-openai-visibility');
@@ -2822,46 +2950,8 @@
             }
             
             // Gestion du mode sombre
-            if (darkModeButton) {
-                // Vérifier si le mode sombre est activé
-                if (localStorage.getItem('darkMode') === 'true') {
-                    document.documentElement.classList.add('dark-mode');
-                    darkModeButton.querySelector('i').className = 'fas fa-sun';
-                }
-                
-                darkModeButton.addEventListener('click', function() {
-                    document.documentElement.classList.toggle('dark-mode');
-                    const isDarkMode = document.documentElement.classList.contains('dark-mode');
-                    localStorage.setItem('darkMode', isDarkMode);
-                    
-                    // Changer l'icône
-                    const icon = darkModeButton.querySelector('i');
-                    if (icon) {
-                        icon.className = isDarkMode ? 'fas fa-sun' : 'fas fa-moon';
-                    }
-                });
-            }
             
             // Gestion des animations
-            if (animationsButton) {
-                // Vérifier si les animations sont désactivées
-                if (localStorage.getItem('animationsDisabled') === 'true') {
-                    document.documentElement.classList.add('reduced-motion');
-                    animationsButton.querySelector('i').className = 'fas fa-film-slash';
-                }
-                
-                animationsButton.addEventListener('click', function() {
-                    document.documentElement.classList.toggle('reduced-motion');
-                    const isReduced = document.documentElement.classList.contains('reduced-motion');
-                    localStorage.setItem('animationsDisabled', isReduced);
-                    
-                    // Changer l'icône
-                    const icon = animationsButton.querySelector('i');
-                    if (icon) {
-                        icon.className = isReduced ? 'fas fa-film-slash' : 'fas fa-film';
-                    }
-                });
-            }
             
             // Fonction pour charger les préférences
             function loadPreferences() {
@@ -3125,6 +3215,8 @@
                         showNotification(`Moteur TTS changé pour ${getEngineDisplayName(engine, 'tts')}`, 'success');
                         currentTTSEngine = engine;
                         updateTTSEngineUI(engine);
+                        chargerMoteursTTS();
+                        chargerVoixTTS();
                     } else {
                         showNotification('Erreur: ' + data.error, 'error');
                     }
@@ -3132,6 +3224,125 @@
                 .catch(error => {
                     console.error('Erreur:', error);
                     showNotification('Erreur de communication avec le serveur', 'error');
+                });
+            }
+
+            // ===== Synthèse vocale : moteurs, voix, vitesse, volume, test =====
+            const ttsVoiceSelect = document.getElementById('tts-voice-select');
+            const ttsRate = document.getElementById('tts-rate');
+            const ttsVolume = document.getElementById('tts-volume');
+
+            function chargerMoteursTTS() {
+                // Seuls pyttsx3, gtts et coqui étaient proposés : Piper et Edge-TTS
+                // existaient côté serveur sans être accessibles depuis l'interface.
+                fetch('/get_tts_engines')
+                    .then(response => response.json())
+                    .then(data => {
+                        if (!data.success || !ttsEngineSelector) return;
+                        currentTTSEngine = data.current_engine;
+                        ttsEngineSelector.innerHTML = '';
+                        data.engines.forEach(moteur => {
+                            const carte = document.createElement('div');
+                            carte.className = 'engine-option' + (moteur.disponible ? '' : ' engine-option-indisponible');
+                            carte.dataset.engine = moteur.id;
+                            carte.dataset.raison = moteur.raison || '';
+                            carte.setAttribute('role', 'button');
+                            carte.setAttribute('tabindex', moteur.disponible ? '0' : '-1');
+                            if (!moteur.disponible) carte.setAttribute('aria-disabled', 'true');
+                            const titre = document.createElement('h4');
+                            titre.textContent = moteur.nom;
+                            const description = document.createElement('p');
+                            description.textContent = moteur.description;
+                            const connexion = document.createElement('p');
+                            connexion.innerHTML = '<strong>Connexion Internet :</strong> ';
+                            connexion.appendChild(document.createTextNode(moteur.hors_ligne ? 'Non requise' : 'Requise'));
+                            carte.appendChild(titre);
+                            carte.appendChild(description);
+                            carte.appendChild(connexion);
+                            if (!moteur.disponible) {
+                                const raison = document.createElement('p');
+                                raison.textContent = `Indisponible : ${moteur.raison || "non installé"}`;
+                                carte.appendChild(raison);
+                            }
+                            ttsEngineSelector.appendChild(carte);
+                        });
+                        updateTTSEngineUI(currentTTSEngine);
+                        if (typeof data.rate === 'number' && ttsRate) ttsRate.value = data.rate;
+                        if (typeof data.volume === 'number' && ttsVolume) ttsVolume.value = data.volume;
+                        mettreAJourValeursTTS();
+                    })
+                    .catch(error => console.error('Erreur (moteurs TTS) :', error));
+            }
+
+            function chargerVoixTTS() {
+                if (!ttsVoiceSelect) return;
+                fetch('/get_tts_voices')
+                    .then(response => response.json())
+                    .then(data => {
+                        if (!data.success) return;
+                        ttsVoiceSelect.innerHTML = '';
+                        const voixs = data.voices || [];
+                        ttsVoiceSelect.add(new Option(voixs.length ? 'Voix par défaut' : 'Aucune voix à choisir', '', true, true));
+                        voixs.forEach(voix => ttsVoiceSelect.add(new Option(voix.label || voix.id, voix.id, false, voix.id === data.current)));
+                        ttsVoiceSelect.value = voixs.some(voix => voix.id === data.current) ? data.current : '';
+                        ttsVoiceSelect.disabled = voixs.length === 0;
+                    })
+                    .catch(error => console.error('Erreur (voix TTS) :', error));
+            }
+
+            function mettreAJourValeursTTS() {
+                const vitesse = document.getElementById('tts-rate-value');
+                const volume = document.getElementById('tts-volume-value');
+                if (vitesse && ttsRate) vitesse.textContent = Number(ttsRate.value).toLocaleString('fr-FR', { minimumFractionDigits: 1 }) + '×';
+                if (volume && ttsVolume) volume.textContent = Math.round(Number(ttsVolume.value) * 100) + ' %';
+            }
+
+            function envoyerReglageTTS(route, chargee, messageSucces) {
+                fetch(route, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(chargee)
+                })
+                    .then(response => response.json())
+                    .then(data => {
+                        if (!data.success) showNotification('Erreur : ' + data.error, 'error');
+                        else if (messageSucces) showNotification(messageSucces, 'success');
+                    })
+                    .catch(error => {
+                        console.error('Erreur:', error);
+                        showNotification('Erreur de communication avec le serveur', 'error');
+                    });
+            }
+
+            if (ttsVoiceSelect) {
+                ttsVoiceSelect.addEventListener('change', function() {
+                    if (!this.value) return;
+                    envoyerReglageTTS('/set_tts_voice', { engine: currentTTSEngine, voice: this.value });
+                });
+            }
+            if (ttsRate) {
+                ttsRate.addEventListener('input', mettreAJourValeursTTS);
+                ttsRate.addEventListener('change', function() {
+                    envoyerReglageTTS('/set_tts_rate', { engine: currentTTSEngine, rate: Number(this.value) }, 'Vitesse enregistrée');
+                });
+            }
+            if (ttsVolume) {
+                ttsVolume.addEventListener('input', mettreAJourValeursTTS);
+                ttsVolume.addEventListener('change', function() {
+                    envoyerReglageTTS('/set_tts_volume', { volume: Number(this.value) }, 'Volume enregistré');
+                });
+            }
+            const boutonTestTTS = document.getElementById('tts-test-btn');
+            if (boutonTestTTS) {
+                boutonTestTTS.addEventListener('click', function() {
+                    envoyerReglageTTS('/test_tts', {});
+                });
+            }
+            const boutonCacheTTS = document.getElementById('clear-tts-cache-btn');
+            if (boutonCacheTTS) {
+                // Ce bouton n'avait aucun gestionnaire : le cache ne pouvait pas être vidé
+                boutonCacheTTS.addEventListener('click', function() {
+                    envoyerReglageTTS('/clear_tts_cache', {}, 'Cache des sons vidé');
                 });
             }
             
@@ -3272,9 +3483,13 @@
                     return sttEngines[engine] || engine;
                 } else {
                     const ttsEngines = {
-                        'pyttsx3': 'Windows TTS (natif)',
+                        'piper': 'Piper (hors ligne)',
+                        'edge_tts': 'Edge-TTS (en ligne)',
+                        'pyttsx3': 'Voix système',
                         'gtts': 'Google TTS (en ligne)',
-                        'coqui': 'CoquiTTS (haute qualité)'
+                        'coqui': 'Coqui TTS',
+                        'macos_say': 'macOS « say »',
+                        'espeak': 'espeak'
                     };
                     return ttsEngines[engine] || engine;
                 }

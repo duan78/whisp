@@ -15,19 +15,24 @@ Performance Optimizations:
 """
 
 from flask import Flask, render_template, request, jsonify, Response, stream_with_context, abort
+import ipaddress
 import threading
 import queue
 import time
 import json
 import os
 import sys
+import socket
 import traceback
 import functools
+import webbrowser
+from urllib.parse import urlsplit
 from concurrent.futures import ThreadPoolExecutor
 
 # Core imports (always needed)
 from config import (
     get_running, set_running,
+    get_paused, set_paused,
     get_stt_engine, set_stt_engine,
     get_openai_api_key, set_openai_api_key,
     get_mistral_api_key, set_mistral_api_key
@@ -101,6 +106,70 @@ app.register_blueprint(finetune_bp)
 # /set_api_key restait désactivée et le stockage chiffré inutilisé.
 _init_security()
 
+# ------------------------------------------------------------------------------
+# Durcissement de l'interface web (locale, sans authentification)
+# ------------------------------------------------------------------------------
+# L'API exécute des commandes système : elle ne doit être joignable que depuis
+# cette machine, par l'interface elle-même.
+#   - En-tête Host vérifié : bloque le « DNS rebinding » (une page web malveillante
+#     fait pointer son domaine vers 127.0.0.1 et appelle l'API comme si elle était
+#     de même origine). Un appel direct (curl, script local) passe sans en-tête Host
+#     falsifié.
+#   - X-Frame-Options: DENY : l'interface ne peut pas être encadrée dans un autre
+#     site (clickjacking).
+_hote_liaison = None   # hôte sur lequel le serveur écoute, connu au démarrage
+
+
+def _hote_est_local(nom):
+    if nom == "localhost" or nom.endswith(".localhost"):
+        return True
+    try:
+        return ipaddress.ip_address(nom).is_loopback
+    except ValueError:
+        return False
+
+
+@app.before_request
+def _verifier_en_tete_host():
+    if _hote_liaison is None or not _hote_est_local(_hote_liaison):
+        return   # serveur exposé sur le réseau (choix explicite) : pas de vérification possible
+    if not _hote_est_local(urlsplit(request.host_url).hostname or ""):
+        abort(403)
+
+
+@app.after_request
+def _en_tetes_de_securite(reponse):
+    reponse.headers.setdefault("X-Frame-Options", "DENY")
+    reponse.headers.setdefault("X-Content-Type-Options", "nosniff")
+    reponse.headers.setdefault("Referrer-Policy", "no-referrer")
+    return reponse
+
+
+def _port_libre(hote, port):
+    """True si le port peut être lié (personne n'écoute dessus)."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        if os.name != "nt":
+            # Sous Windows, SO_REUSEADDR autoriserait à se lier à un port déjà écouté
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            sock.bind((hote, port))
+            return True
+        except OSError:
+            return False
+
+
+def _ouvrir_navigateur(url):
+    """Ouvre l'interface dans le navigateur par défaut, une fois que le serveur répond."""
+    import urllib.request
+    for _ in range(100):   # attend au plus 10 s que le serveur réponde
+        try:
+            urllib.request.urlopen(url, timeout=1)
+            break
+        except Exception:
+            time.sleep(0.1)
+    webbrowser.open(url)
+
+
 def start_web_server(host=None, port=None):
     """Démarre le serveur web dans un thread séparé.
 
@@ -108,6 +177,7 @@ def start_web_server(host=None, port=None):
     ne pas exposer l'interface sur le réseau. Pour l'exposer (déconseillé), il
     faut définir explicitement WEB_HOST=0.0.0.0 dans l'environnement.
     """
+    global _hote_liaison
     # Enregistrer l'interface web auprès du gestionnaire d'erreurs
     error_handler = get_error_handler()
     get_error_handler().register_web_interface(sys.modules[__name__])
@@ -120,12 +190,92 @@ def start_web_server(host=None, port=None):
         port = int(os.environ.get('WEB_PORT', '5000'))
     debug = os.environ.get('FLASK_DEBUG', 'False').lower() in ('1', 'true', 'yes')
 
+    # Port déjà occupé (autre instance, autre application) : on essaie les suivants
+    # plutôt que de démarrer sans interface, sans que rien ne le signale.
+    port_demande = port
+    decalage = 0
+    while not _port_libre(host, port + decalage) and decalage < 20:
+        decalage += 1
+    if decalage >= 20:
+        raise OSError(f"Aucun port libre entre {port_demande} et {port_demande + 19}")
+    port += decalage
+    _hote_liaison = host
+
+    # Les requêtes HTTP ne doivent pas noyer la console et le journal
+    import logging
+    logging.getLogger("werkzeug").setLevel(logging.WARNING)
+
     # Démarrer le serveur dans un thread séparé
     threading.Thread(target=lambda: app.run(host=host, port=port, debug=debug, use_reloader=False),
                     daemon=True).start()
 
-    print(f"Interface web disponible à l'adresse http://{host}:{port}")
-    add_log(f"Interface web démarrée sur http://{host}:{port}", "info")
+    url = f"http://{'localhost' if _hote_est_local(host) else host}:{port}"
+    if decalage:
+        print(f"Le port {port_demande} est occupé : interface démarrée sur le port {port}")
+    print(f"Interface web disponible à l'adresse {url}")
+    add_log(f"Interface web démarrée sur {url}", "info")
+
+    # Ouvrir l'interface dans le navigateur (OPEN_BROWSER=0 pour désactiver)
+    if os.environ.get('OPEN_BROWSER', '1').lower() not in ('0', 'false', 'no', 'non'):
+        threading.Thread(target=_ouvrir_navigateur, args=(url,), daemon=True).start()
+    return url
+
+# ==============================================================================
+# INFORMATION GPU (nvidia-smi, en arrière-plan et une seule fois)
+# ==============================================================================
+_info_gpu = {"valeur": None, "lance": False}
+_info_gpu_verrou = threading.Lock()
+
+
+def _calculer_info_gpu():
+    info = {"available": False}
+    try:
+        import subprocess
+        import shutil
+        if shutil.which("nvidia-smi"):
+            resultat = subprocess.run(
+                ["nvidia-smi",
+                 "--query-gpu=name,memory.total,memory.used,memory.free,driver_version,cuda_version",
+                 "--format=csv,noheader,nounits"],
+                capture_output=True, text=True, timeout=10,
+            )
+            if resultat.returncode == 0 and resultat.stdout.strip():
+                champs = resultat.stdout.strip().splitlines()[0].split(",")
+                if len(champs) >= 6:
+                    totale = int(champs[1].strip()) * 1024 * 1024      # Mio -> octets
+                    utilisee = int(champs[2].strip()) * 1024 * 1024
+                    libre = totale - utilisee
+                    info.update({
+                        "available": True,
+                        "name": champs[0].strip(),
+                        "memory_total": totale,
+                        "memory_total_formatted": f"{totale / (1024 ** 3):.2f} GB",
+                        "memory_allocated": utilisee,
+                        "memory_allocated_formatted": f"{utilisee / (1024 ** 3):.2f} GB",
+                        "memory_free": libre,
+                        "memory_free_formatted": f"{libre / (1024 ** 3):.2f} GB",
+                        "memory_usage_percent": int(utilisee / totale * 100) if totale else 0,
+                        "driver_version": champs[4].strip(),
+                        "cuda_version": champs[5].strip(),
+                    })
+    except Exception as e:
+        info["error"] = str(e)
+    _info_gpu["valeur"] = info
+
+
+def _info_gpu_cachee():
+    """Informations GPU, ou None tant que la détection (en arrière-plan) n'est pas finie."""
+    with _info_gpu_verrou:
+        if not _info_gpu["lance"]:
+            _info_gpu["lance"] = True
+            threading.Thread(target=_calculer_info_gpu, daemon=True, name="whisp-info-gpu").start()
+    return _info_gpu["valeur"]
+
+
+@app.get('/get_gpu_info')
+def get_gpu_info_route():
+    return jsonify({"success": True, "gpu": _info_gpu_cachee()})
+
 
 @app.route('/')
 def index():
@@ -329,7 +479,9 @@ def status():
             pass
 
     return jsonify({
-        "running": get_running(),
+        # « running » : écoute active (compris par l'interface comme l'état de l'assistant)
+        "running": not get_paused(),
+        "paused": get_paused(),
         "last_command": assistant_state["last_command"],
         "last_response": assistant_state["last_response"],
         "logs": assistant_state["logs"][-20:],  # Retourner seulement les 20 derniers logs
@@ -340,27 +492,27 @@ def status():
 
 @app.post('/toggle')
 def toggle():
-    """Active ou désactive l'assistant"""
-    current_state = get_running()
-    set_running(not current_state)
-    new_state = get_running()
+    """Suspend ou reprend l'écoute vocale (l'application et l'interface restent actives)."""
+    nouvel_etat = not get_paused()
+    set_paused(nouvel_etat)
     
-    if new_state:
-        add_log("Assistant activé", "info")
+    if nouvel_etat:
+        add_log("Écoute vocale suspendue (pause)", "info")
     else:
-        add_log("Assistant désactivé", "info")
+        add_log("Écoute vocale reprise", "info")
     
     # Envoyer l'état mis à jour via SSE
     status_data = {
-        "running": new_state,
+        "running": not nouvel_etat,
+        "paused": nouvel_etat,
         "last_command": assistant_state["last_command"],
         "last_response": assistant_state["last_response"],
         "stt_engine": get_stt_engine(),
         "tts_engine": obtenir_moteur_tts()
     }
     publish_web_message(json.dumps({"type": "status", "data": status_data}))
-
-    return jsonify({"success": True, "running": new_state})
+    
+    return jsonify({"success": True, "running": not nouvel_etat, "paused": nouvel_etat})
 
 # Référence au processeur de commandes, enregistrée par main.py au démarrage.
 # L'import est différé car command_processor importe lui-même web_interface.
@@ -382,6 +534,15 @@ def get_command_processor():
         from command_processor import CommandProcessor
         _command_processor = CommandProcessor()
     return _command_processor
+
+# Reprise de l'écoute vocale après un changement de moteur STT : fournie par
+# main.py, qui seul connaît le moteur d'écoute en cours.
+_redemarrer_ecoute = None
+
+def set_redemarrage_ecoute(fonction):
+    """Enregistre la fonction de main.py qui relance l'écoute avec un moteur donné"""
+    global _redemarrer_ecoute
+    _redemarrer_ecoute = fonction
 
 def _run_web_command(command):
     """Exécute une commande envoyée depuis l'interface web dans un thread."""
@@ -414,240 +575,111 @@ def clear_logs():
     """Efface l'historique des logs et erreurs affichés dans l'interface"""
     assistant_state["logs"].clear()
     assistant_state["errors"].clear()
-    # Vider la file historique pour ne pas rejouer d'anciens messages
-    while True:
-        try:
-            web_message_queue.get_nowait()
-        except queue.Empty:
-            break
     return jsonify({"success": True})
+
+MOTEURS_STT = ("speechrecognition", "whisper", "vosk", "whisper_ct2", "whisper_french")
+NOMS_MOTEURS_STT = {
+    "speechrecognition": "Google Speech (en ligne, par lot)",
+    "whisper": "OpenAI Whisper API (en ligne)",
+    "vosk": "Vosk (hors ligne, continu)",
+    "whisper_ct2": "Whisper CT2 (hors ligne, continu)",
+    "whisper_french": "Whisper French (hors ligne, optimisé pour le français)",
+}
+
+def _verifier_moteur_stt(moteur):
+    """Message d'erreur si le moteur ne peut pas fonctionner sur cette machine, sinon None.
+    Ne télécharge rien : un modèle manquant est signalé, jamais téléchargé dans la requête."""
+    import importlib.util
+    if moteur != "vosk" and importlib.util.find_spec("pyaudio") is None:
+        return ("Ce moteur nécessite PyAudio, qui n'est pas installé (paquet indisponible pour "
+                "Python 3.13 et plus). Le moteur Vosk fonctionne sans PyAudio.")
+    if moteur == "whisper" and not get_openai_api_key():
+        return "Clé API OpenAI non configurée. Configurez-la dans les paramètres."
+    if moteur in ("vosk", "whisper_ct2", "whisper_french"):
+        try:
+            from speech_recognition_module import VOSK_AVAILABLE, WHISPER_CT2_AVAILABLE
+        except ImportError as e:
+            return f"Composants de reconnaissance vocale indisponibles : {e}"
+        if moteur == "vosk":
+            if not VOSK_AVAILABLE:
+                return "Vosk n'est pas installé (pip install vosk)."
+            if not _modele_vosk_disponible():
+                return "Modèle Vosk introuvable : lancez « python install_vosk_model.py »."
+        elif not WHISPER_CT2_AVAILABLE:
+            return "Whisper CT2 n'est pas installé (pip install faster-whisper ctranslate2)."
+    return None
+
+
+def _modele_vosk_disponible():
+    try:
+        from platform_audio_config import get_vosk_model_path
+        return bool(get_vosk_model_path())
+    except Exception:
+        return False
+
 
 @app.post('/change_stt_engine')
 @app.post('/set_stt_engine')  # Route alternative pour compatibilité
 def change_stt_engine_route():
-    """Change le moteur de reconnaissance vocale"""
-    try:
-        data = request.get_json()
-        engine = data.get('engine')
-        
-        if engine not in ['speechrecognition', 'whisper', 'vosk', 'whisper_ct2', 'whisper_french']:
-            return jsonify({"success": False, "error": "Moteur STT non valide"})
-        
-        # Vérifier si Vosk est disponible
-        if engine == 'vosk':
-            try:
-                from speech_recognition_module import VOSK_AVAILABLE, setup_vosk_model
-                if not VOSK_AVAILABLE:
-                    return jsonify({
-                        "success": False, 
-                        "error": "Vosk n'est pas installé. Veuillez l'installer avec 'pip install vosk'"
-                    })
-                
-                # Vérifier si le modèle Vosk est disponible ou peut être téléchargé
-                add_log("Vérification du modèle Vosk...", "info")
-                model_ready = setup_vosk_model()
-                if not model_ready:
-                    return jsonify({
-                        "success": False,
-                        "error": "Impossible de charger ou télécharger le modèle Vosk. Vérifiez les logs pour plus de détails."
-                    })
-                add_log("Modèle Vosk prêt à l'emploi", "info")
-            except ImportError:
-                return jsonify({
-                    "success": False, 
-                    "error": "Vosk n'est pas installé. Veuillez l'installer avec 'pip install vosk'"
-                })
-        
-        
-        # Vérifier si Whisper CT2 est disponible
-        if engine == 'whisper_ct2':
-            try:
-                from speech_recognition_module import WHISPER_CT2_AVAILABLE, setup_whisper_ct2_model
-                if not WHISPER_CT2_AVAILABLE:
-                    return jsonify({
-                        "success": False, 
-                        "error": "Whisper CT2 n'est pas installé. Veuillez l'installer avec 'pip install ctranslate2 faster-whisper'"
-                    })
-                
-                # Vérifier si le modèle Whisper CT2 est disponible ou peut être téléchargé
-                add_log("Vérification du modèle Whisper CT2...", "info")
-                model_ready = setup_whisper_ct2_model()
-                if not model_ready:
-                    return jsonify({
-                        "success": False,
-                        "error": "Impossible de charger ou télécharger le modèle Whisper CT2. Vérifiez les logs pour plus de détails."
-                    })
-                add_log("Modèle Whisper CT2 prêt à l'emploi", "info")
-            except ImportError:
-                return jsonify({
-                    "success": False, 
-                    "error": "Whisper CT2 n'est pas installé. Veuillez l'installer avec 'pip install ctranslate2 faster-whisper'"
-                })
-                
-        # Vérifier si Whisper French est disponible
-        if engine == 'whisper_french':
-            try:
-                from speech_recognition_module import WHISPER_CT2_AVAILABLE, setup_whisper_french_model
-                if not WHISPER_CT2_AVAILABLE:
-                    return jsonify({
-                        "success": False, 
-                        "error": "Whisper French n'est pas installé. Veuillez l'installer avec 'pip install ctranslate2 faster-whisper huggingface_hub'"
-                    })
-                
-                # Vérifier si le modèle Whisper French est disponible ou peut être téléchargé
-                add_log("Vérification du modèle Whisper French...", "info")
-                model_ready = setup_whisper_french_model()
-                if not model_ready:
-                    return jsonify({
-                        "success": False,
-                        "error": "Impossible de charger ou télécharger le modèle Whisper French. Vérifiez les logs pour plus de détails."
-                    })
-                add_log("Modèle Whisper French prêt à l'emploi", "info")
-            except ImportError:
-                return jsonify({
-                    "success": False, 
-                    "error": "Whisper French n'est pas installé. Veuillez l'installer avec 'pip install ctranslate2 faster-whisper huggingface_hub'"
-                })
-                
-        # Vérifier si Whisper French est disponible
-        if engine == 'whisper_french':
-            try:
-                from speech_recognition_module import WHISPER_CT2_AVAILABLE, setup_whisper_french_model
-                if not WHISPER_CT2_AVAILABLE:
-                    return jsonify({
-                        "success": False, 
-                        "error": "Whisper French n'est pas installé. Veuillez l'installer avec 'pip install ctranslate2 faster-whisper huggingface_hub'"
-                    })
-                
-                # Vérifier si le modèle Whisper French est disponible ou peut être téléchargé
-                add_log("Vérification du modèle Whisper French...", "info")
-                model_ready = setup_whisper_french_model()
-                if not model_ready:
-                    return jsonify({
-                        "success": False,
-                        "error": "Impossible de charger ou télécharger le modèle Whisper French. Vérifiez les logs pour plus de détails."
-                    })
-                add_log("Modèle Whisper French prêt à l'emploi", "info")
-            except ImportError:
-                return jsonify({
-                    "success": False, 
-                    "error": "Whisper French n'est pas installé. Veuillez l'installer avec 'pip install ctranslate2 faster-whisper huggingface_hub'"
-                })
-        
-        # Vérifier si la clé API OpenAI est configurée pour Whisper
-        if engine == 'whisper':
-            api_key = get_openai_api_key()
-            if not api_key:
-                return jsonify({
-                    "success": False,
-                    "error": "Clé API OpenAI non configurée. Veuillez la configurer dans les paramètres."
-                })
-            else:
-                # Vérifier le format de la clé API
-                if not api_key.startswith('sk-') or len(api_key) < 30:
-                    return jsonify({
-                        "success": False,
-                        "error": "Format de clé API OpenAI invalide. La clé doit commencer par 'sk-'."
-                    })
-                add_log(f"Clé API OpenAI valide détectée: {api_key[:4]}...{api_key[-4:]}", "info")
-        
-        # Vérifier si le moteur est déjà celui sélectionné
-        current_engine = get_stt_engine()
-        if current_engine == engine:
-            add_log(f"Le moteur STT est déjà configuré sur {engine}", "info")
-            return jsonify({"success": True, "engine": engine})
-        
-        # Changer le moteur sans arrêter l'assistant
+    """Change le moteur de reconnaissance vocale.
+
+    Le moteur doit être utilisable sur cette machine (dépendances, modèle, clé) :
+    sinon la demande est refusée sans toucher à l'écoute en cours. Si le
+    redémarrage échoue, le moteur précédent est rétabli pour que le réglage
+    sauvegardé corresponde toujours à l'écoute réelle.
+    """
+    moteur = (request.get_json(silent=True) or {}).get('engine')
+    if moteur not in MOTEURS_STT:
+        return jsonify({"success": False, "error": "Moteur STT non valide",
+                        "moteurs": list(MOTEURS_STT)})
+
+    probleme = _verifier_moteur_stt(moteur)
+    if probleme:
+        add_log(f"Moteur STT {moteur} refusé : {probleme}", "warning")
+        return jsonify({"success": False, "error": probleme})
+
+    if get_stt_engine() == moteur:
+        add_log(f"Le moteur STT est déjà configuré sur {NOMS_MOTEURS_STT[moteur]}", "info")
+        return jsonify({"success": True, "engine": moteur})
+
+    moteur_precedent = get_stt_engine()
+    add_log(f"Changement du moteur STT vers {NOMS_MOTEURS_STT[moteur]}…", "info")
+    if not set_stt_engine(moteur):
+        return jsonify({"success": False, "error": f"Échec du changement de moteur STT vers {moteur}"})
+
+    if _redemarrer_ecoute is not None:
+        succes = bool(_redemarrer_ecoute(moteur))
+    else:   # interface utilisée seule (sans main.py) : repli sur le redémarrage interne
         try:
-            # Importer la fonction pour arrêter les threads existants
-            from speech_recognition_module import arreter_threads_reconnaissance
-            
-            # Arrêter d'abord tous les threads de reconnaissance vocale existants
-            add_log("Arrêt des threads de reconnaissance vocale existants...", "info")
-            arreter_threads_reconnaissance()
-            
-            # Changer le moteur STT
-            add_log(f"Changement du moteur STT vers {engine}...", "info")
-            try:
-                success = set_stt_engine(engine)
-            
-                if not success:
-                    add_log(f"Échec du changement de moteur STT vers {engine}", "error")
-                    return jsonify({"success": False, "error": f"Échec du changement de moteur STT vers {engine}"})
-            except Exception as e:
-                add_log(f"Exception lors du changement de moteur STT: {str(e)}", "error")
-                # Continuer malgré l'erreur, car set_stt_engine peut avoir réussi même si une exception est levée
-                # Vérifier si le moteur a bien été changé
-                current_engine = get_stt_engine()
-                if current_engine == engine:
-                    add_log(f"Le moteur STT a été changé avec succès malgré l'erreur", "info")
-                    success = True
-                else:
-                    return jsonify({"success": False, "error": f"Exception: {str(e)}"})
-        except Exception as e:
-            add_log(f"Exception lors du changement de moteur STT: {str(e)}", "error")
-            return jsonify({"success": False, "error": f"Exception: {str(e)}"})
-        
-        # Notifier le changement de moteur
-        if success:
-            engine_names = {
-                "speechrecognition": "SpeechRecognition (par lot)",
-                "nemo": "NVIDIA NeMo (continu)",
-                "whisper": "OpenAI Whisper API (continu)",
-                "vosk": "Vosk (continu, hors ligne)",
-                "sherpa_ncnn": "Sherpa NCNN (continu, hors ligne)",
-                "whisper_ct2": "Whisper CT2 (continu, hors ligne)",
-                "whisper_french": "Whisper French (continu, optimisé pour le français)"
-            }
-            engine_name = engine_names.get(engine, engine)
-            add_log(f"Moteur STT changé pour: {engine_name}", "info")
-            
-            # Importer les fonctions nécessaires en dehors du bloc try
+            from command_processor import CommandProcessor
             from speech_recognition_module import redemarrer_reconnaissance_vocale
-            
-            # Redémarrer la reconnaissance vocale sans arrêter l'assistant
-            try:
-                # Vérifier que le moteur a bien été changé
-                current_engine = get_stt_engine()  # Utilise l'import global en haut du fichier
-                if current_engine != engine:
-                    add_log(f"Erreur: Le moteur n'a pas été correctement changé. Attendu: {engine}, Actuel: {current_engine}", "error")
-                    return jsonify({"success": False, "error": f"Échec du changement de moteur STT. Le moteur actuel est {current_engine}."})
-                
-                # Essayer de récupérer le processeur de commandes
-                try:
-                    # D'abord essayer de l'importer depuis main
-                    try:
-                        import main
-                        if hasattr(main, 'command_processor'):
-                            print("Processeur de commandes trouvé dans main.py")
-                            success = redemarrer_reconnaissance_vocale(main.command_processor)
-                        else:
-                            raise AttributeError("command_processor non trouvé dans main.py")
-                    except (ImportError, AttributeError):
-                        # Ensuite, essayer de créer une nouvelle instance
-                        from command_processor import CommandProcessor
-                        cmd_processor = CommandProcessor()
-                        print("Nouvelle instance de CommandProcessor créée pour le redémarrage")
-                        success = redemarrer_reconnaissance_vocale(cmd_processor)
-                except Exception as e:
-                    print(f"Erreur lors de la récupération du processeur de commandes: {e}")
-                    add_log(f"Tentative de redémarrage sans processeur de commandes", "warning")
-                    # Dernière tentative sans processeur
-                    success = redemarrer_reconnaissance_vocale()
-                if success:
-                    add_log(f"Reconnaissance vocale redémarrée avec le moteur {engine}", "info")
-                else:
-                    add_log(f"Échec du redémarrage de la reconnaissance vocale avec le moteur {engine}", "error")
-                    return jsonify({"success": False, "error": "Échec du redémarrage de la reconnaissance vocale"})
-            except Exception as e:
-                add_log(f"Erreur lors du redémarrage de la reconnaissance vocale: {str(e)}", "error")
-                return jsonify({"success": False, "error": f"Erreur: {str(e)}"})
-            
-            return jsonify({"success": True, "engine": engine})
-        else:
-            return jsonify({"success": False, "error": "Échec du changement de moteur STT"})
-    except Exception as e:
-        return jsonify({"success": False, "error": str(e)})
+            succes = bool(redemarrer_reconnaissance_vocale(get_command_processor() or CommandProcessor()))
+        except Exception as e:
+            add_log(f"Erreur lors du redémarrage de la reconnaissance vocale: {e}", "error")
+            succes = False
+
+    if not succes:
+        set_stt_engine(moteur_precedent)
+        add_log(f"Échec du redémarrage : retour au moteur {NOMS_MOTEURS_STT[moteur_precedent]}", "error")
+        return jsonify({"success": False,
+                        "error": "Échec du redémarrage de la reconnaissance vocale. "
+                                 f"Le moteur précédent ({NOMS_MOTEURS_STT[moteur_precedent]}) a été rétabli."})
+
+    add_log(f"Moteur STT changé pour: {NOMS_MOTEURS_STT[moteur]}", "info")
+    return jsonify({"success": True, "engine": moteur})
+
+
+@app.get('/get_stt_engines')
+def get_stt_engines():
+    """Moteurs STT et leur disponibilité sur cette machine"""
+    moteurs = []
+    for moteur in MOTEURS_STT:
+        probleme = _verifier_moteur_stt(moteur)
+        moteurs.append({"id": moteur, "nom": NOMS_MOTEURS_STT[moteur],
+                        "disponible": probleme is None, "raison": probleme or "",
+                        "actif": moteur == get_stt_engine()})
+    return jsonify({"success": True, "moteurs": moteurs})
+
 
 @app.post('/set_api_key')
 def set_api_key():
@@ -719,9 +751,6 @@ def set_api_key():
                 
                 add_log(f"Clé API Mistral configurée et définie comme variable d'environnement MISTRAL_API_KEY", "info")
                 
-                # Afficher la clé masquée pour le débogage
-                masked_key = f"{api_key[:4]}...{api_key[-4:]}" if len(api_key) > 8 else "****"
-                add_log(f"Clé API Mistral définie: {masked_key}", "info")
                 
                 return jsonify({"success": True})
             else:
@@ -886,151 +915,224 @@ def reset_metrics():
 
 @app.post('/restart_recognition')
 def restart_recognition():
-    """Redémarre la reconnaissance vocale"""
-    try:
-        from speech_recognition_module import redemarrer_reconnaissance_vocale
-        success = redemarrer_reconnaissance_vocale()
-        
-        if success:
-            add_log("Reconnaissance vocale redémarrée avec succès", "info")
-            return jsonify({"success": True})
-        else:
-            add_log("Échec du redémarrage de la reconnaissance vocale", "error")
-            return jsonify({"success": False, "error": "Échec du redémarrage"})
-    except Exception as e:
-        add_log(f"Erreur lors du redémarrage de la reconnaissance vocale: {str(e)}", "error")
-        return jsonify({"success": False, "error": str(e)})
+    """Redémarre la reconnaissance vocale avec le moteur configuré"""
+    moteur = get_stt_engine()
+    if _redemarrer_ecoute is not None:
+        succes = bool(_redemarrer_ecoute(moteur))
+    else:
+        try:
+            from speech_recognition_module import redemarrer_reconnaissance_vocale
+            succes = bool(redemarrer_reconnaissance_vocale(get_command_processor()))
+        except Exception as e:
+            add_log(f"Erreur lors du redémarrage de la reconnaissance vocale: {e}", "error")
+            succes = False
+    if succes:
+        add_log("Reconnaissance vocale redémarrée avec succès", "info")
+        return jsonify({"success": True})
+    add_log("Échec du redémarrage de la reconnaissance vocale", "error")
+    return jsonify({"success": False, "error": "Échec du redémarrage de la reconnaissance vocale"})
+
+
+# ==============================================================================
+# SYNTHÈSE VOCALE : moteurs, voix, vitesse, volume
+# ==============================================================================
 
 @app.get('/get_coqui_models')
 def get_coqui_models_route():
-    """
-    Récupère la liste des modèles Coqui TTS disponibles.
-
-    Performance optimized: Uses caching to avoid repeated model scanning
-    """
+    """Récupère la liste des modèles Coqui TTS disponibles (moteur optionnel)."""
     try:
         from tts_module import get_coqui_models, get_current_coqui_model
-        from cache_manager import tts_cache
-
-        # Check cache first
-        cache_key = 'coqui_models_list'
-        cached_models = tts_cache.get(cache_key)
-
-        if cached_models is not None:
-            current_model = get_current_coqui_model()
-            return jsonify({
-                "success": True,
-                "models": cached_models,
-                "current_model": current_model,
-                "cached": True
-            })
-
-        # Cache miss - fetch models
-        models = get_coqui_models()
-        current_model = get_current_coqui_model()
-
-        # Store in cache for 5 minutes (300 seconds)
-        tts_cache.set(cache_key, models)
-
         return jsonify({
             "success": True,
-            "models": models,
-            "current_model": current_model,
-            "cached": False
+            "models": get_coqui_models(),
+            "current_model": get_current_coqui_model()
         })
     except Exception as e:
         return jsonify({"success": False, "error": str(e)})
 
+
 @app.post('/change_coqui_model')
 def change_coqui_model():
-    """Change le modèle Coqui TTS à utiliser"""
+    """Sélectionne le modèle Coqui TTS ; il est chargé en arrière-plan (jamais dans la requête)."""
     try:
-        data = request.get_json()
-        model_id = data.get('model_id')
-        
-        if not model_id:
+        modele = (request.get_json(silent=True) or {}).get('model_id')
+        if not modele:
             return jsonify({"success": False, "error": "ID de modèle non spécifié"})
-        
-        from tts_module import definir_coqui_model, get_current_coqui_model, get_coqui_model_description, lire_texte
-        
-        # Vérifier si le modèle est déjà celui sélectionné
-        current_model = get_current_coqui_model()
-        if current_model == model_id:
-            add_log(f"Le modèle Coqui TTS est déjà configuré sur {model_id}", "info")
-            return jsonify({"success": True, "model_id": model_id})
-        
-        # Changer le modèle Coqui TTS
-        success = definir_coqui_model(model_id)
-        
-        if success:
-            add_log(f"Modèle Coqui TTS changé pour: {model_id}", "info")
-            
-            # Obtenir la description du modèle pour le feedback vocal
-            model_description = get_coqui_model_description(model_id)
-            
-            # Ajouter un feedback vocal avec le nouveau modèle
-            # Utiliser un thread pour ne pas bloquer la réponse HTTP
-            import threading
-            def announce_model_change():
-                # Attendre un peu pour laisser le temps au modèle de se charger
-                import time
-                time.sleep(1)
-                lire_texte(f"Assistant vocal démarré avec {model_description}")
-            
-            # Démarrer le thread pour le feedback vocal
-            announce_thread = threading.Thread(target=announce_model_change)
-            announce_thread.daemon = True
-            announce_thread.start()
-            
-            return jsonify({"success": True, "model_id": model_id})
-        else:
-            return jsonify({"success": False, "error": f"Échec du changement de modèle Coqui TTS vers {model_id}"})
+
+        from tts_module import definir_coqui_model, get_current_coqui_model
+        if get_current_coqui_model() == modele:
+            return jsonify({"success": True, "model_id": modele})
+        if not definir_coqui_model(modele):
+            return jsonify({"success": False, "error": f"Modèle Coqui TTS inconnu : {modele}"})
+        add_log(f"Modèle Coqui TTS changé pour : {modele}", "info")
+        return jsonify({"success": True, "model_id": modele})
     except Exception as e:
         return jsonify({"success": False, "error": str(e)})
+
+
+@app.get('/get_tts_engines')
+def get_tts_engines_route():
+    """Moteurs de synthèse vocale (disponibilité, réglages courants) pour l'interface."""
+    try:
+        import tts_module
+        moteur_courant = tts_module.obtenir_moteur_tts()
+        return jsonify({
+            "success": True,
+            "engines": tts_module.lister_moteurs_tts(),
+            "current_engine": moteur_courant,
+            "voice": tts_module.obtenir_voix_tts(moteur_courant),
+            "rate": tts_module.obtenir_vitesse_tts(moteur_courant),
+            "volume": tts_module.obtenir_volume_tts(),
+        })
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)})
+
+
+@app.get('/get_tts_voices')
+def get_tts_voices_route():
+    """Voix disponibles pour un moteur TTS (?engine=piper, edge_tts, pyttsx3…)."""
+    try:
+        import tts_module
+        moteur = request.args.get('engine') or tts_module.obtenir_moteur_tts()
+        return jsonify({
+            "success": True,
+            "engine": moteur,
+            "voices": tts_module.lister_voix_tts(moteur),
+            "current": tts_module.obtenir_voix_tts(moteur),
+        })
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)})
+
 
 @app.post('/change_tts_engine')
 @app.post('/set_tts_engine')  # Route alternative pour compatibilité
 def change_tts_engine():
-    """Change le moteur de synthèse vocale"""
+    """Change le moteur de synthèse vocale (tous les moteurs disponibles sont acceptés)."""
     try:
-        data = request.get_json()
-        engine = data.get('engine')
-        
-        if engine not in ['pyttsx3', 'gtts', 'coqui']:
-            return jsonify({"success": False, "error": "Moteur TTS non valide"})
-        
-        # Vérifier si le moteur est déjà celui sélectionné
-        current_engine = obtenir_moteur_tts()
-        if current_engine == engine:
-            add_log(f"Le moteur TTS est déjà configuré sur {engine}", "info")
-            return jsonify({"success": True, "engine": engine})
-        
-        # Changer le moteur TTS
-        success = definir_moteur_tts(engine)
-        
-        if success:
-            engine_names = {
-                "pyttsx3": "Windows TTS (natif)",
-                "gtts": "Google TTS (en ligne)",
-                "coqui": "CoquiTTS (haute qualité)"
-            }
-            engine_name = engine_names.get(engine, engine)
-            add_log(f"Moteur TTS changé pour: {engine_name}", "info")
-            
-            # Annoncer le changement de moteur avec le nouveau moteur
-            from tts_module import lire_texte, coqui_model_name
-            if engine == 'coqui' and coqui_model_name:
-                lire_texte(f"Assistant vocal démarré avec {coqui_model_name}")
-            else:
-                lire_texte(f"Assistant vocal démarré avec {engine_name}")
-                
-            return jsonify({"success": True, "engine": engine})
-        else:
-            return jsonify({"success": False, "error": "Échec du changement de moteur TTS"})
+        moteur = (request.get_json(silent=True) or {}).get('engine')
+        if not moteur:
+            return jsonify({"success": False, "error": "Moteur TTS non spécifié"})
+
+        import tts_module
+        if moteur in tts_module.MOTEURS_TTS and tts_module.obtenir_moteur_tts() == moteur:
+            add_log(f"Le moteur TTS est déjà configuré sur {moteur}", "info")
+            return jsonify({"success": True, "engine": moteur})
+
+        if not tts_module.definir_moteur_tts(moteur):
+            disponible, raison = tts_module.moteur_tts_disponible(moteur)
+            return jsonify({"success": False,
+                            "error": raison or f"Moteur TTS non valide : {moteur}"})
+
+        nom = tts_module.INFOS_MOTEURS[moteur]["nom"]
+        add_log(f"Moteur TTS changé pour : {nom}", "info")
+        # Annoncer le changement via la file de lecture : la requête ne bloque pas
+        tts_module.ajouter_texte_a_lire(f"Voix changée : {nom}.")
+        return jsonify({"success": True, "engine": moteur})
     except Exception as e:
         return jsonify({"success": False, "error": str(e)})
 
-# Routes pour la gestion des préférences utilisateur
+
+@app.post('/set_tts_voice')
+def set_tts_voice_route():
+    """Choisit la voix d'un moteur TTS ({engine, voice})."""
+    try:
+        import tts_module
+        data = request.get_json(silent=True) or {}
+        moteur = data.get('engine') or tts_module.obtenir_moteur_tts()
+        voix = data.get('voice')
+        if not tts_module.definir_voix_tts(moteur, voix):
+            return jsonify({"success": False, "error": f"Voix invalide pour {moteur} : {voix}"})
+        add_log(f"Voix {moteur} : {voix}", "info")
+        return jsonify({"success": True, "engine": moteur, "voice": voix})
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)})
+
+
+@app.post('/set_tts_rate')
+def set_tts_rate_route():
+    """Définit la vitesse de parole ({rate} : facteur, 1.0 = normale)."""
+    try:
+        import tts_module
+        data = request.get_json(silent=True) or {}
+        if not tts_module.definir_vitesse_tts(data.get('rate'), data.get('engine')):
+            return jsonify({"success": False, "error": "Vitesse invalide (facteur entre 0.5 et 2.0)"})
+        return jsonify({"success": True, "rate": tts_module.obtenir_vitesse_tts(data.get('engine'))})
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)})
+
+
+@app.post('/set_tts_volume')
+def set_tts_volume_route():
+    """Définit le volume ({volume} entre 0.0 et 1.0)."""
+    try:
+        import tts_module
+        volume = (request.get_json(silent=True) or {}).get('volume')
+        if not tts_module.definir_volume_tts(volume):
+            return jsonify({"success": False, "error": "Volume invalide (entre 0 et 1)"})
+        return jsonify({"success": True, "volume": tts_module.obtenir_volume_tts()})
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)})
+
+
+@app.post('/test_tts')
+def test_tts_route():
+    """Prononce une phrase de test avec le moteur courant ({text} facultatif)."""
+    try:
+        import tts_module
+        texte = (request.get_json(silent=True) or {}).get('text')
+        if not texte:
+            texte = "Bonjour, je suis Whisp. C'est un test de la synthèse vocale."
+        if not isinstance(texte, str) or len(texte) > 500:
+            return jsonify({"success": False, "error": "Texte de test invalide ou trop long"})
+        tts_module.ajouter_texte_a_lire(texte)
+        return jsonify({"success": True, "engine": tts_module.obtenir_moteur_tts()})
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)})
+
+
+@app.post('/clear_tts_cache')
+def clear_tts_cache_route():
+    """Vide le cache des sons générés (ils seront recréés à la demande)."""
+    try:
+        import tts_module
+        supprimes = tts_module.vider_cache_tts()
+        add_log(f"Cache de synthèse vocale vidé ({supprimes} fichiers)", "info")
+        return jsonify({"success": True, "removed": supprimes})
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)})
+
+
+# ==============================================================================
+# PROJET COURANT (dossier de travail des commandes de développement)
+# ==============================================================================
+
+@app.get('/get_project')
+def get_project_route():
+    """Projet courant, ou None"""
+    from project_management_commands import dossier_projet
+    return jsonify({"success": True, "projet": dossier_projet()})
+
+
+@app.post('/set_project')
+def set_project_route():
+    """Définit le projet courant ({path} : chemin, ou nom d'un dossier de ~/Projets)"""
+    from project_management_commands import definir_projet_courant
+    chemin = (request.get_json(silent=True) or {}).get('path')
+    try:
+        return jsonify({"success": True, "projet": definir_projet_courant(chemin)})
+    except ValueError as e:
+        return jsonify({"success": False, "error": str(e)})
+
+
+@app.post('/clear_project')
+def clear_project_route():
+    """Ferme le projet courant"""
+    from project_management_commands import fermer_projet_courant
+    fermer_projet_courant()
+    add_log("Projet courant fermé", "info")
+    return jsonify({"success": True, "message": "Projet fermé."})
+
+
 @app.get('/get_preferences')
 def get_preferences_route():
     """Récupère les préférences utilisateur"""
@@ -1323,116 +1425,15 @@ def get_all_config():
             except ImportError:
                 pass
             
-            # Ajouter des informations sur le GPU
-            try:
-                # Vérifier si CUDA est disponible via torch
-                gpu_info = {"available": False}
-                
-                # Essayer d'abord avec nvidia-smi (plus fiable pour la détection)
-                try:
-                    import subprocess
-                    # Vérifier si nvidia-smi est disponible
-                    result = subprocess.run(['nvidia-smi', '--query-gpu=name,memory.total,memory.used,memory.free,driver_version,cuda_version', '--format=csv,noheader,nounits'], 
-                                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=False)
-                    
-                    if result.returncode == 0 and result.stdout.strip():
-                        gpu_data = result.stdout.strip().split(',')
-                        gpu_info["available"] = True
-                        gpu_info["name"] = gpu_data[0].strip()
-                        
-                        # Convertir les valeurs de mémoire en octets
-                        memory_total = int(gpu_data[1].strip()) * 1024 * 1024  # MiB to bytes
-                        memory_used = int(gpu_data[2].strip()) * 1024 * 1024
-                        memory_free = int(gpu_data[3].strip()) * 1024 * 1024
-                        
-                        gpu_info["memory_total"] = memory_total
-                        gpu_info["memory_total_formatted"] = f"{memory_total / (1024*1024*1024):.2f} GB"
-                        gpu_info["memory_allocated"] = memory_used
-                        gpu_info["memory_allocated_formatted"] = f"{memory_used / (1024*1024*1024):.2f} GB"
-                        gpu_info["memory_free"] = memory_free
-                        gpu_info["memory_free_formatted"] = f"{memory_free / (1024*1024*1024):.2f} GB"
-                        gpu_info["memory_usage_percent"] = int((memory_used / memory_total) * 100)
-                        
-                        # Informations sur les versions
-                        gpu_info["driver_version"] = gpu_data[4].strip() if len(gpu_data) > 4 else "Inconnu"
-                        gpu_info["cuda_version"] = gpu_data[5].strip() if len(gpu_data) > 5 else "Inconnu"
-                        
-                        print(f"GPU détecté via nvidia-smi: {gpu_info['name']}")
-                except (subprocess.SubprocessError, FileNotFoundError, IndexError) as e:
-                    print(f"Erreur lors de l'exécution de nvidia-smi: {e}")
-                    
-                    # Si nvidia-smi échoue, essayer avec torch
-                    try:
-                        import torch
-                        cuda_available = torch.cuda.is_available()
-                        gpu_info["available"] = cuda_available
-                        
-                        if cuda_available:
-                            gpu_info["count"] = torch.cuda.device_count()
-                            gpu_info["name"] = torch.cuda.get_device_name(0)
-                            gpu_info["cuda_version"] = torch.version.cuda
-                            
-                            # Obtenir la mémoire GPU si disponible
-                            try:
-                                gpu_memory_total = torch.cuda.get_device_properties(0).total_memory
-                                gpu_memory_allocated = torch.cuda.memory_allocated(0)
-                                gpu_memory_reserved = torch.cuda.memory_reserved(0)
-                                gpu_memory_free = gpu_memory_total - gpu_memory_reserved
-                                
-                                gpu_info["memory_total"] = gpu_memory_total
-                                gpu_info["memory_total_formatted"] = f"{gpu_memory_total / (1024*1024*1024):.2f} GB"
-                                gpu_info["memory_allocated"] = gpu_memory_allocated
-                                gpu_info["memory_allocated_formatted"] = f"{gpu_memory_allocated / (1024*1024*1024):.2f} GB"
-                                gpu_info["memory_free"] = gpu_memory_free
-                                gpu_info["memory_free_formatted"] = f"{gpu_memory_free / (1024*1024*1024):.2f} GB"
-                                gpu_info["memory_usage_percent"] = int((gpu_memory_allocated / gpu_memory_total) * 100)
-                                
-                                print(f"GPU détecté via torch: {gpu_info['name']}")
-                            except Exception as e:
-                                print(f"Erreur lors de la récupération des informations de mémoire GPU via torch: {e}")
-                    except ImportError:
-                        print("Torch n'est pas installé, impossible de détecter le GPU via torch")
-                
-                # Essayer avec GPUtil comme méthode de secours
-                if not gpu_info["available"]:
-                    try:
-                        import GPUtil
-                        gpus = GPUtil.getGPUs()
-                        if gpus:
-                            gpu = gpus[0]  # Prendre le premier GPU
-                            gpu_info["available"] = True
-                            gpu_info["name"] = gpu.name
-                            
-                            # Convertir les valeurs de mémoire en octets
-                            memory_total = gpu.memoryTotal * 1024 * 1024  # MiB to bytes
-                            memory_used = gpu.memoryUsed * 1024 * 1024
-                            memory_free = memory_total - memory_used
-                            
-                            gpu_info["memory_total"] = memory_total
-                            gpu_info["memory_total_formatted"] = f"{memory_total / (1024*1024*1024):.2f} GB"
-                            gpu_info["memory_allocated"] = memory_used
-                            gpu_info["memory_allocated_formatted"] = f"{memory_used / (1024*1024*1024):.2f} GB"
-                            gpu_info["memory_free"] = memory_free
-                            gpu_info["memory_free_formatted"] = f"{memory_free / (1024*1024*1024):.2f} GB"
-                            gpu_info["memory_usage_percent"] = int((memory_used / memory_total) * 100)
-                            
-                            print(f"GPU détecté via GPUtil: {gpu_info['name']}")
-                    except (ImportError, Exception) as e:
-                        print(f"Erreur lors de la détection du GPU via GPUtil: {e}")
-                
-                system_info["gpu"] = gpu_info
-            except Exception as e:
-                print(f"Erreur lors de la récupération des informations GPU: {e}")
-                system_info["gpu"] = {"available": False, "error": str(e)}
-                
+            # Détection GPU : lancée une fois en arrière-plan (voir _info_gpu_cachee),
+            # jamais dans la requête : importer torch prend plusieurs secondes.
+            system_info["gpu"] = _info_gpu_cachee()
+
         except Exception as e:
             print(f"Erreur lors de la récupération des informations système: {e}")
-            system_info = {
-                "os": platform.system() if 'platform' in sys.modules else "Inconnu",
-                "os_version": platform.version() if 'platform' in sys.modules else "Inconnu",
-                "python_version": sys.version
-            }
-            
+            system_info = {"os": platform.system(), "os_version": platform.version(),
+                           "python_version": sys.version, "gpu": _info_gpu_cachee()}
+
         # Récupérer les informations sur la base de données
         db_info = {}
         try:
@@ -1471,7 +1472,8 @@ def get_all_config():
             "shortcuts": shortcuts,
             "tasks": tasks,
             "reminders": reminders,
-            "running": get_running(),
+            "running": not get_paused(),
+            "paused": get_paused(),
             "system_info": system_info,
             "db_info": db_info
         }

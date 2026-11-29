@@ -1,5 +1,18 @@
 # 🎙️ Référence des Commandes Vocales
 
+> ⚠️ **Document partiellement obsolète (non vérifié) — lisez ceci d'abord.**
+>
+> Une partie des commandes décrites ci-dessous **n'est pas implémentée** dans le code actuel
+> (météo, musique, e-mail, volume système, convertisseur d'unités, routines…).
+>
+> **La liste réelle** est celle que l'assistant énonce : dites `aide`, `aide développeur` et
+> `aide productivité`, ou consultez la section **Utilisation** du [README](../README.md).
+> Rappels importants :
+> - une phrase qui n'est pas une commande **n'est plus saisie** dans la fenêtre active ;
+> - les commandes `git …`, `installe package …`, `lance les tests`… exigent d'abord
+>   `ouvre le projet <nom>` (elles ne s'exécutent jamais dans le dossier de Whisp) ;
+> - les commandes de développement hors projet courant et `git reset hard` demandent une confirmation.
+
 ## 📋 Table des Matières
 
 - [Commandes Système](#commandes-systeme)

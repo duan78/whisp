@@ -52,35 +52,27 @@ def executer_commande_fenetre(texte):
             print(f"Site web non trouvé dans SITES_POPULAIRES pour: {site_name}")
     
     # ===== NAVIGATION ENTRE APPLICATIONS =====
-    # Patterns pour "va sur X", "ouvre X", "bascule vers X", etc.
-    patterns_navigation = [
-        r"va sur (\w+)",
-        r"va à (\w+)",
-        r"aller sur (\w+)",
-        r"aller à (\w+)",
-        r"ouvre (\w+)",
-        r"ouvrir (\w+)",
-        r"bascule vers (\w+)",
-        r"basculer vers (\w+)",
-        r"passe à (\w+)",
-        r"passer à (\w+)",
-        r"affiche (\w+)",
-        r"afficher (\w+)",
-        r"montre (\w+)",
-        r"montrer (\w+)",
-        r"active (\w+)",
-        r"activer (\w+)"
-    ]
-    
-    for pattern in patterns_navigation:
-        match = re.search(pattern, texte)
-        if match:
-            app_name = match.group(1).strip()
-            
+    # « va sur X », « ouvre X », « bascule vers X »… Le motif est ancré en début de
+    # phrase et capture toute la fin (« ouvre le bloc-notes », pas « ouvre le ») :
+    # en capturant un seul mot, ce bloc interceptait des commandes entières.
+    # Avec un verbe de bascule, une application introuvable est signalée ; avec un
+    # verbe d'ouverture, la main est rendue aux handlers suivants (fichiers, notes…).
+    verbes_bascule = r"va sur|va à|aller sur|aller à|bascule vers|basculer vers|passe à|passer à"
+    verbes_ouverture = r"ouvre|ouvrir|lance|lancer|d[ée]marre|d[ée]marrer|affiche|afficher|montre|montrer|active|activer"
+    match = re.match(
+        rf"^(?:(?P<bascule>{verbes_bascule})|(?P<ouverture>{verbes_ouverture}))\s+(?P<cible>.+)$",
+        texte.strip(),
+    )
+    if match:
+        app_name = match.group("cible").strip().strip(".!?")
+        app_name = re.sub(r"^(?:(?:le|la|les|l|un|une|du|des|mon|ma|mes|au|aux|à)\s+)+", "", app_name,
+                          flags=re.IGNORECASE).strip()
+        demande_ouverture = match.group("ouverture") is not None
+
+        if app_name:
             # Traitement spécial pour certaines applications
             app_name_lower = app_name.lower()
-            
-            # Mappings d'applications courantes (noms communs vers noms de processus)
+
             app_mappings = {
                 "whatsapp": ["whatsapp", "whatsappdesktop", "whatsapp.exe", "whatsapp desktop"],
                 "chrome": ["chrome", "googlechrome", "google chrome"],
@@ -110,16 +102,10 @@ def executer_commande_fenetre(texte):
                     target_app_names.extend(values)
                     target_app_names.append(key)
             
-            # Si aucun mapping trouvé, utiliser le nom original
-            if not target_app_names:
-                target_app_names = [app_name]
-            
             # Vérifier si l'application est ouverte
             apps_ouvertes = obtenir_applications_ouvertes()
-            
-            # Recherche approximative pour trouver l'application la plus proche
             app_trouvee = None
-            
+
             # D'abord, essayer les noms exacts de notre mapping
             for target in target_app_names:
                 for app in apps_ouvertes:
@@ -128,7 +114,7 @@ def executer_commande_fenetre(texte):
                         break
                 if app_trouvee:
                     break
-            
+
             # Si pas trouvé, essayer une correspondance partielle
             if not app_trouvee:
                 for target in target_app_names:
@@ -138,43 +124,20 @@ def executer_commande_fenetre(texte):
                             break
                     if app_trouvee:
                         break
-            
-            # Si toujours pas trouvé, essayer avec le nom original
-            if not app_trouvee and app_name not in target_app_names:
-                for app in apps_ouvertes:
-                    if app_name.lower() in app.lower() or app.lower() in app_name.lower():
-                        app_trouvee = app
-                        break
-            
+
             if app_trouvee:
-                # Essayer d'abord par le titre de la fenêtre
-                resultat = basculer_vers_fenetre(app_trouvee, par_titre=True, par_process=False)
+                # Application déjà ouverte : on se contente de l'activer
+                resultat = basculer_vers_fenetre(app_trouvee, par_titre=True, par_process=False, lancer=False)
                 if not resultat:
-                    # Si ça ne marche pas, essayer par le nom du processus
-                    resultat = basculer_vers_fenetre(app_trouvee, par_titre=False, par_process=True)
-                
+                    resultat = basculer_vers_fenetre(app_trouvee, par_titre=False, par_process=True, lancer=False)
                 if resultat:
                     return f"Navigation vers {app_trouvee} réussie"
-                else:
-                    return f"Impossible de basculer vers {app_trouvee}"
-            else:
-                # Essayer directement avec les noms de notre mapping
-                for target in target_app_names:
-                    # Essayer d'abord par le titre
-                    resultat = basculer_vers_fenetre(target, par_titre=True, par_process=False)
-                    if not resultat:
-                        # Si ça ne marche pas, essayer par le nom du processus
-                        resultat = basculer_vers_fenetre(target, par_titre=False, par_process=True)
-                    
-                    if resultat:
-                        return f"Navigation vers {target} réussie"
-                
-                # Si toujours pas réussi, essayer avec le nom original
-                resultat = basculer_vers_fenetre(app_name)
-                if resultat:
-                    return f"Navigation vers {app_name} réussie"
-                else:
-                    return f"Application ou fenêtre {app_name} non trouvée"
+            elif demande_ouverture:
+                # Application non ouverte : « ouvre X » autorise à la lancer
+                if basculer_vers_fenetre(app_name, lancer=True):
+                    return f"{app_name} ouvert ou activé"
+                return None   # introuvable : un autre handler peut connaître cette commande
+            return f"Application ou fenêtre {app_name} introuvable. Dites « liste les applications » pour voir celles qui sont ouvertes."
     
     # Commande pour lister les applications ouvertes
     if any(cmd in texte for cmd in ["liste les applications", "lister les applications", 

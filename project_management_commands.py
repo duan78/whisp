@@ -9,10 +9,117 @@ import re
 import subprocess
 from text_processing import ecrire_texte_avec_accents
 from input_validation import InputValidator, ValidationError
+from error_handler import get_error_handler, ErrorCategory, ErrorSeverity
 
 validator = InputValidator()
+error_handler = get_error_handler()
 
 from database_manager import ensure_connection
+from config import get_preference, save_preference
+
+# ==============================================================================
+# PROJET COURANT
+# Dossier dans lequel travaillent les commandes de développement (git, pip,
+# npm, génération de fichiers…). Sans projet courant, ces commandes refusent de
+# s'exécuter : jamais dans le dossier de l'assistant lui-même.
+# ==============================================================================
+
+MESSAGE_PAS_DE_PROJET = ("Aucun projet de travail défini. Dites « ouvre le projet <nom> » "
+                         "pour choisir le dossier dans lequel travailler.")
+
+
+def dossier_projets_par_defaut():
+    """Dossier où sont cherchés les projets désignés par leur simple nom."""
+    return os.path.join(os.path.expanduser("~"), "Projets")
+
+
+def dossier_projet():
+    """Chemin absolu du projet courant, ou None s'il n'est pas défini (ou plus valide)."""
+    chemin = get_preference("projet_courant")
+    if not isinstance(chemin, str) or not chemin.strip():
+        return None
+    chemin = os.path.abspath(os.path.expanduser(chemin))
+    return chemin if os.path.isdir(chemin) else None
+
+
+def resoudre_chemin_projet(nom):
+    """Interprète un nom de projet : un chemin (absolu, ou relatif au dossier
+    des projets), ou le nom d'un sous-dossier de ce dernier."""
+    nom = (nom or "").strip().strip("\"'")
+    if not nom:
+        raise ValueError("Nom de projet non spécifié")
+    candidat = os.path.expanduser(nom)
+    if not os.path.isabs(candidat) and not os.path.isdir(candidat):
+        candidat = os.path.join(dossier_projets_par_defaut(), nom)
+    if not os.path.isdir(candidat):
+        raise ValueError(f"Le dossier « {nom} » est introuvable")
+    return os.path.abspath(candidat)
+
+
+def definir_projet_courant(chemin):
+    """Choisit et mémorise le projet courant."""
+    chemin = resoudre_chemin_projet(chemin)
+    save_preference("projet_courant", chemin)
+    return chemin
+
+
+def fermer_projet_courant():
+    """Oublie le projet courant (la préférence est retirée de la base)."""
+    from database_manager import delete_user_preference
+    delete_user_preference("projet_courant")
+
+
+# Mots qui indiquent qu'une commande relève du développement et a donc besoin
+# d'un projet courant pour s'exécuter.
+_MOTIFS_DEVELOPPEMENT = re.compile(
+    r"\bgit\b|\bdocker\b|\bnpm\b|\bpip\b|\bvenv\b|package|environnement virtuel|\bflask\b|\bdjango\b|"
+    r"\breact\b|\bhtml\b|\bcss\b|\bjavascript\b|\bapi rest\b|\bsprint\b|\bt[âa]che\b|documentation|"
+    r"structure de projet|\bsqlite\b|\bmysql\b|\bmongodb\b|\bpsql\b|base de donn[ée]es|les tests|"
+    r"\bblack\b|\bflake8\b|\bpylint\b|\bvs ?code\b|\bpycharm\b|script python",
+    re.IGNORECASE,
+)
+
+
+def commande_de_developpement(texte):
+    """Vrai si le texte ressemble à une commande de développement (git, npm…)."""
+    return bool(_MOTIFS_DEVELOPPEMENT.search(texte or ""))
+
+
+def executer_commande_projet_courant(texte):
+    """« ouvre le projet <nom> », « ferme le projet », « quel est le projet courant ».
+    Retourne None si le texte ne concerne pas le projet courant."""
+    # La casse du texte est conservée : un chemin est sensible à la casse sous
+    # Linux et macOS. Les phrases fixes sont comparées sans tenir compte de la casse.
+    texte_nettoye = (texte or "").strip().strip(".!?")
+    texte_minuscule = texte_nettoye.lower()
+    if not texte_minuscule:
+        return None
+
+    if texte_minuscule in ("ferme le projet", "fermer le projet", "quitte le projet", "quitter le projet",
+                           "clôture le projet", "plus de projet", "termine le projet"):
+        if dossier_projet() is None:
+            return "Aucun projet n'était ouvert."
+        fermer_projet_courant()
+        return "Projet fermé."
+
+    if texte_minuscule in ("quel est le projet", "quel est mon projet", "quel projet", "projet courant",
+                           "mon projet", "sur quel projet je travaille", "quel est le projet courant"):
+        projet = dossier_projet()
+        return f"Projet courant : {projet}" if projet else MESSAGE_PAS_DE_PROJET
+
+    match = re.match(
+        r"(?:ouvre(?:r)?|change(?:r)?\s+(?:de|pour)|travaille(?:r)?\s+(?:dans|sur)|va\s+(?:dans|sur)|"
+        r"d[ée]finis|choisis|s[ée]lectionne)\s+(?:le|mon|dans\s+le)?\s*projet\s+(.+)$",
+        texte_nettoye,
+        re.IGNORECASE,
+    )
+    if match:
+        try:
+            return f"Projet courant : {definir_projet_courant(match.group(1))}"
+        except ValueError as e:
+            return f"{e}. Dites par exemple « ouvre le projet mon-site » ou donnez un chemin complet."
+    return None
+
 
 @ensure_connection
 def load_tasks(conn):

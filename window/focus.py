@@ -4,7 +4,7 @@ from window._common import *  # noqa: F401,F403  (imports partagés + error_hand
 from window.enumeration import obtenir_fenetres_ouvertes
 from window.active_app import get_active_application
 
-def basculer_vers_fenetre(recherche, par_titre=True, par_process=True, exact=False):
+def basculer_vers_fenetre(recherche, par_titre=True, par_process=True, exact=False, lancer=True):
     """
     Bascule vers une fenêtre spécifique en recherchant par titre ou par nom de processus
     
@@ -13,6 +13,7 @@ def basculer_vers_fenetre(recherche, par_titre=True, par_process=True, exact=Fal
         par_titre (bool): Rechercher dans le titre de la fenêtre
         par_process (bool): Rechercher dans le nom du processus
         exact (bool): Correspondance exacte ou partielle
+        lancer (bool): Si la fenêtre est introuvable, tenter d'ouvrir l'application
         
     Returns:
         bool: True si la fenêtre a été trouvée et activée, False sinon
@@ -508,14 +509,22 @@ def basculer_vers_fenetre(recherche, par_titre=True, par_process=True, exact=Fal
                 return False
             
             # Si aucune fenêtre n'est trouvée, essayer d'ouvrir l'application
+            # (uniquement si l'utilisateur a demandé à l'ouvrir : « ouvre X »)
+            if not lancer:
+                print(f"Fenêtre '{recherche}' introuvable, aucune ouverture tentée")
+                return False
             print(f"Aucune fenêtre trouvée pour '{recherche}', tentative d'ouverture")
             
             # Méthode 1: Utiliser WScript.Shell.AppActivate
             try:
                 print(f"Essai de la méthode WScript.Shell.AppActivate pour {recherche}")
-                result = subprocess.run(["powershell", "-Command", 
-                                       f"(New-Object -ComObject WScript.Shell).AppActivate('{recherche}')"],
-                                       capture_output=True, text=True)
+                # Le titre est transmis par variable d'environnement : il ne peut pas
+                # fermer la chaîne PowerShell et injecter une commande.
+                environnement = os.environ.copy()
+                environnement["WHISP_TITRE"] = recherche
+                result = subprocess.run(["powershell", "-NoProfile", "-Command",
+                                         "(New-Object -ComObject WScript.Shell).AppActivate($env:WHISP_TITRE)"],
+                                        capture_output=True, text=True, env=environnement, timeout=15)
                 
                 # Vérifier si la commande a réussi
                 if "True" in result.stdout:
@@ -571,13 +580,10 @@ def basculer_vers_fenetre(recherche, par_titre=True, par_process=True, exact=Fal
             
         elif os_type == 'mac':
             # Méthode macOS
-            script = f'''
-            tell application "{recherche}"
-                activate
-            end tell
-            '''
+            # Le nom passe en argument : il ne peut pas injecter de AppleScript
+            script = "on run argv\n tell application (item 1 of argv) to activate\n end run"
             try:
-                subprocess.run(["osascript", "-e", script], capture_output=True)
+                subprocess.run(["osascript", "-e", script, str(recherche)], capture_output=True, timeout=15)
                 return True
             except (subprocess.SubprocessError, FileNotFoundError, OSError) as e:
                 error_handler.log_error(ErrorCategory.WINDOW_MANAGEMENT, f"Failed to activate macOS app: {e}", ErrorSeverity.LOW)

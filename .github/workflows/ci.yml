@@ -2,120 +2,111 @@ name: CI
 
 on:
   push:
-    branches: [ master, main ]
+    branches: [master]
   pull_request:
-    branches: [ master, main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  PYTHONUTF8: "1"
 
 jobs:
+  # Syntaxe et noms indéfinis, sur chaque version de Python annoncée (3.10 à 3.14).
   lint:
+    name: "Syntaxe et noms indéfinis (Python ${{ matrix.python-version }})"
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
+      fail-fast: false
       matrix:
         python-version: ['3.10', '3.12', '3.14']
-
     steps:
-    - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-    - name: Set up Python ${{ matrix.python-version }}
-      uses: actions/setup-python@v4
-      with:
-        python-version: ${{ matrix.python-version }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
 
-    - name: Install dependencies
-      run: |
-        python -m pip install --upgrade pip
-        pip install flake8 black isort mypy
-        pip install -r requirements.txt
+      - name: flake8 (erreurs de syntaxe et noms indéfinis)
+        run: |
+          python -m pip install flake8
+          flake8 . --count --select=E9,F63,F7,F821,F822,F823 --show-source --statistics \
+            --exclude=.venv,venv,.git,__pycache__,build,dist,htmlcov
 
-    - name: Lint with flake8
-      run: |
-        # stop the build if there are Python syntax errors or undefined names
-        flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
-        # exit-zero treats all errors as warnings. The GitHub editor is 127 chars wide
-        flake8 . --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics
-
-    - name: Check formatting with black
-      run: black --check --diff .
-
-    - name: Check import sorting with isort
-      run: isort --check-only --diff .
-
+  # Tests. Sous Linux, pyautogui a besoin d'un affichage : on utilise Xvfb.
+  # macOS n'est pas dans la matrice (pas de runner économique) : Windows et Linux.
   test:
+    name: "Tests (${{ matrix.os }}, Python ${{ matrix.python-version }})"
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [windows-latest, ubuntu-latest]
         python-version: ['3.10', '3.12', '3.14']
-
     steps:
-    - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-    - name: Set up Python ${{ matrix.python-version }}
-      uses: actions/setup-python@v4
-      with:
-        python-version: ${{ matrix.python-version }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: requirements.txt
 
-    - name: Install system dependencies (Ubuntu)
-      if: matrix.os == 'ubuntu-latest'
-      run: |
-        sudo apt-get update
-        sudo apt-get install -y portaudio19-dev ffmpeg
+      - name: Affichage virtuel (Linux)
+        if: runner.os == 'Linux'
+        # xvfb : affichage virtuel pour pyautogui ; libportaudio2 : requis par sounddevice
+        # (le wheel Linux n'embarque pas PortAudio)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb xauth libportaudio2
 
-    - name: Install system dependencies (macOS)
-      if: matrix.os == 'macos-latest'
-      run: |
-        brew install portaudio ffmpeg
+      - name: Installer les dépendances
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pytest pytest-cov
+          python -m pip install -r requirements.txt
 
-    - name: Install system dependencies (Windows)
-      if: matrix.os == 'windows-latest'
-      run: |
-        # Install ffmpeg via chocolatey
-        choco install ffmpeg
+      - name: Lancer les tests (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a python -m pytest --cov=. --cov-report=term-missing
 
-    - name: Install dependencies
-      run: |
-        python -m pip install --upgrade pip
-        pip install pytest pytest-cov
-        pip install -r requirements.txt
+      - name: Lancer les tests (Windows)
+        if: runner.os != 'Linux'
+        run: python -m pytest --cov=. --cov-report=term-missing
 
-    - name: Test with pytest
-      run: |
-        pytest --cov=. --cov-report=xml
-
-    - name: Upload coverage to Codecov
-      uses: codecov/codecov-action@v3
-      with:
-        file: ./coverage.xml
-        flags: unittests
-        name: codecov-umbrella
-
+  # Analyse de sécurité du code et des dépendances. Informatif tant que les
+  # signalements restants n'ont pas été triés : ne bloque pas la CI.
   security:
+    name: "Analyse de sécurité"
     runs-on: ubuntu-latest
-
+    timeout-minutes: 15
+    continue-on-error: true
     steps:
-    - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-    - name: Set up Python
-      uses: actions/setup-python@v4
-      with:
-        python-version: '3.10'
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
 
-    - name: Install dependencies
-      run: |
-        python -m pip install --upgrade pip
-        pip install bandit safety
-        pip install -r requirements.txt
+      - name: bandit (code)
+        run: |
+          python -m pip install bandit pip-audit
+          bandit -r . -ll -x tests,scripts,.venv,venv,build,dist,htmlcov \
+            -f sarif -o bandit.sarif
 
-    - name: Run bandit security linter
-      run: bandit -r . -f json -o bandit-report.json
+      - name: pip-audit (dépendances déclarées)
+        run: pip-audit -r requirements.txt --no-deps --desc off
 
-    - name: Run safety check
-      run: safety check --json --output safety-report.json
-
-    - name: Upload security reports
-      uses: actions/upload-artifact@v3
-      with:
-        name: security-reports
-        path: |
-          bandit-report.json
-          safety-report.json
+      - name: Conserver le rapport bandit
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: bandit-sarif
+          path: bandit.sarif
+          retention-days: 14

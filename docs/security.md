@@ -1,5 +1,23 @@
 # Sécurité - Whisp Assistant
 
+> ⚠️ **Document partiellement obsolète — lisez ceci d'abord.**
+>
+> Ce document décrit des contrôles qui ne sont **pas tous en place** dans le code actuel.
+> État réel (version 2.2.0) :
+>
+> - l'interface est locale (127.0.0.1), sans authentification ; l'en-tête `Host` est vérifié
+>   (anti DNS rebinding) et la page ne peut pas être encadrée (`X-Frame-Options: DENY`) ;
+> - les clés API sont chiffrées avec Fernet, mais **la clé de chiffrement est stockée à côté**
+>   (`~/.whisp/secure/.key`) : cela protège d'une fuite du seul fichier des clés, pas d'un
+>   accès à votre session. Sous Windows, `chmod 600` ne restreint pas réellement les droits ;
+> - la « whitelist de commandes » (`ALLOWED_COMMANDS`) et `is_command_safe()` existent dans
+>   `input_validation.py` mais **ne sont pas appelés** par la chaîne de commandes ;
+> - `validate_sql_query` (SELECT uniquement) est bien appliqué aux requêtes SQLite prononcées ;
+> - les scripts de raccourcis sont limités à `~/.whisp/scripts` (`.py`, 30 s), sans bac à sable ;
+> - les commandes de développement ne s'exécutent que dans le projet courant.
+>
+> La liste des points restant à traiter figure dans le [CHANGELOG](../CHANGELOG.md) (2.2.0).
+
 ## Vue d'ensemble
 
 Ce document décrit les mesures de sécurité mises en place dans Whisp Assistant v2.1 pour protéger les utilisateurs contre les vulnérabilités courantes.

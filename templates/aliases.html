@@ -499,6 +499,16 @@
     <div id="notifications-container"></div>
 
     <script>
+
+// Échappement HTML de toute donnée insérée dans le DOM (anti-XSS) : noms de
+// commandes et alias sont saisissables par l'utilisateur.
+function escHtml(s) {
+    return s === null || s === undefined ? '' :
+        String(s).replace(/[&<>"']/g, c => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        })[c]);
+}
+
         // Mettre à jour l'année automatiquement
         document.getElementById('current-year').textContent = new Date().getFullYear();
         
@@ -519,7 +529,8 @@
             const confirmMessage = document.getElementById('confirm-message');
             const confirmBtn = document.getElementById('confirm-btn');
             const cancelBtn = document.getElementById('cancel-btn');
-            const darkModeButton = document.getElementById('toggle-dark-mode');
+            // Thème et animations : gérés par le pied de page commun (components/footer.html).
+            // Un second gestionnaire ici basculait deux fois : le thème ne changeait pas.
             const animationsButton = document.getElementById('toggle-animations');
             
             // Charger les alias
@@ -634,46 +645,8 @@
             });
             
             // Gestion du mode sombre
-            if (darkModeButton) {
-                // Vérifier si le mode sombre est activé
-                if (localStorage.getItem('darkMode') === 'true') {
-                    document.documentElement.classList.add('dark-mode');
-                    darkModeButton.querySelector('i').className = 'fas fa-sun';
-                }
-                
-                darkModeButton.addEventListener('click', function() {
-                    document.documentElement.classList.toggle('dark-mode');
-                    const isDarkMode = document.documentElement.classList.contains('dark-mode');
-                    localStorage.setItem('darkMode', isDarkMode);
-                    
-                    // Changer l'icône
-                    const icon = darkModeButton.querySelector('i');
-                    if (icon) {
-                        icon.className = isDarkMode ? 'fas fa-sun' : 'fas fa-moon';
-                    }
-                });
-            }
             
             // Gestion des animations
-            if (animationsButton) {
-                // Vérifier si les animations sont désactivées
-                if (localStorage.getItem('animationsDisabled') === 'true') {
-                    document.documentElement.classList.add('reduced-motion');
-                    animationsButton.querySelector('i').className = 'fas fa-film-slash';
-                }
-                
-                animationsButton.addEventListener('click', function() {
-                    document.documentElement.classList.toggle('reduced-motion');
-                    const isReduced = document.documentElement.classList.contains('reduced-motion');
-                    localStorage.setItem('animationsDisabled', isReduced);
-                    
-                    // Changer l'icône
-                    const icon = animationsButton.querySelector('i');
-                    if (icon) {
-                        icon.className = isReduced ? 'fas fa-film-slash' : 'fas fa-film';
-                    }
-                });
-            }
             
             // Fonction pour charger les alias
             function loadAliases() {
@@ -834,10 +807,13 @@
                     commandHeader.className = 'command-header';
                     
                     // Mettre en surbrillance la commande si elle correspond au filtre
-                    let displayCommand = command;
+                    let displayCommand = escHtml(command);
                     if (filter && matchingCommand) {
-                        const regex = new RegExp(`(${filter})`, 'gi');
-                        displayCommand = command.replace(regex, '<span class="highlight">$1</span>');
+                        // Le filtre est échappé pour l'expression rationnelle : une parenthèse
+                        // ou un crochet faisait lever une erreur et vidait la liste.
+                        const filtreRegex = filter.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                        const regex = new RegExp(`(${filtreRegex})`, 'gi');
+                        displayCommand = displayCommand.replace(regex, '<span class="highlight">$1</span>');
                     }
                     
                     commandHeader.innerHTML = `
@@ -869,10 +845,7 @@
                         const aliasItem = document.createElement('li');
                         aliasItem.className = 'alias-item';
 
-                        // Échappement HTML avant insertion dans le DOM (anti-XSS)
-                        const escHtml = s => String(s).replace(/[&<>"']/g, c => ({
-                            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-                        })[c]);
+                        // escHtml : fonction globale définie en tête de script
                         const escRegex = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
                         // Mettre en surbrillance l'alias s'il correspond au filtre

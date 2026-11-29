@@ -1,264 +1,244 @@
-# 🎤 Whisp Assistant v2.1
+# 🎤 Whisp Assistant
 
 <div align="center">
 
 ![Whisp Assistant Logo](https://img.shields.io/badge/Whisp-Assistant-blue?style=for-the-badge&logo=python)
-![Python Version](https://img.shields.io/badge/python-3.8%2B-green?style=for-the-badge&logo=python)
+![Python Version](https://img.shields.io/badge/python-3.10%20--%203.14-green?style=for-the-badge&logo=python)
 ![License](https://img.shields.io/badge/license-GPL%20v3-blue?style=for-the-badge)
-![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey?style=for-the-badge)
+![Platform](https://img.shields.io/badge/platform-Windows-blue?style=for-the-badge)
 
-**Un assistant vocal personnel intelligent et multiplateforme avec backend audio universel**
+**Un assistant vocal personnel en Python : reconnaissance vocale hors ligne, synthèse vocale neurale et interface web locale.**
 
-[📖 Documentation](#-documentation-complète) • [🚀 Installation](#-installation-rapide) • [💡 Utilisation](#-utilisation) • [🔧 Configuration](#-configuration) • [🤝 Contribuer](#-contribuer)
+[🚀 Installation](#-installation-rapide) • [💡 Utilisation](#-utilisation) • [🔧 Configuration](#-configuration) • [🧪 Tests](#-tests) • [🐛 Dépannage](#-dépannage)
 
 </div>
 
----
+Whisp s'exécute sur votre poste et s'utilise à la voix ou depuis son interface web.
+L'écoute vocale repose sur **Vosk** (hors ligne), la voix sur **Piper** (hors ligne) ou
+**Edge-TTS** (en ligne). Aucune connexion ni clé API n'est nécessaire pour l'usage de base.
 
-## 🎉 Nouveautés v2.1
-
-### 🔒 Sécurité Renforcée
-- **Validation des entrées** améliorée pour prévenir les injections
-- **Tests de sécurité** intégrés et réguliers
-- **Nettoyage des commandes système** avec mode sandbox
-- **Suppression de l'authentification web** inutile (simplification du code)
-
-### 🎛️ Moteurs TTS Modernisés
-- **Edge-TTS** : Moteur online Microsoft de haute qualité (prioritaire)
-- **Piper TTS** : Synthèse offline rapide et de qualité supérieure
-- **pyttsx3** : Fallback offline natif
-- **gTTS** : Google Text-to-Speech (fallback online)
-- **27 tests TTS** pour garantir la fiabilité
-
-### 🎯 Backend Audio Universel v2.0
-- **Détection automatique** du meilleur backend audio disponible
-- **Cross-platform** : Fonctionne sur Windows, macOS, Linux
-- **Offline natif** : Reconnaissance vocale offline avec Vosk
-- **Fallback intelligent** : Bascule automatiquement entre les backends
-- **Diagnostics audio** complets pour le dépannage
-
-### 🤖 IA Intégrée
-- **OpenAI API** : Support complet pour les modèles GPT
-- **Mistral AI** : Alternative open-source performante
-- **Contexte conversationnel** intelligent
-
-**Backend audio prioritaire :**
-1. **Vosk + sounddevice** (offline, recommandé)
-2. **sounddevice + Google Speech** (online)
-3. **PyAudio + Google Speech** (si disponible)
-4. **Web only** (mode dégradé)
+> **Plateforme** : Whisp est développé et testé sous **Windows**. Le code contient des
+> adaptations macOS et Linux, mais elles ne sont pas vérifiées par la CI ni par les
+> mainteneurs actuellement.
 
 ---
 
-## 🌟 Fonctionnalités Principales
+## 🆕 Nouveautés de la version 2.2
 
-### 🎙️ Reconnaissance Vocale Avancée
-- **Backend audio universel** avec détection automatique
-- **faster-whisper** : Version optimisée de Whisper (jusqu'à 4x plus rapide)
-- **Vosk** : Reconnaissance offline native
-- **SpeechRecognition** : Support multi-API (Google, Wit.ai, etc.)
-- **Support multilingue** avec optimisation française
-- **Mode continu** intelligent et adaptatif
-- **Diagnostics audio** intégrés
+La version 2.2 est une remise en état complète (voir le [CHANGELOG](CHANGELOG.md)) :
 
-### 🔊 Synthèse Vocale de Haute Qualité
-- **Edge-TTS** : Moteur online Microsoft (prioritaire)
-- **Piper TTS** : Synthèse offline rapide
-- **pyttsx3** : Système natif (fallback offline)
-- **gTTS** : Google Text-to-Speech (fallback online)
-- **Cache audio** pour réponses rapides
-- **Voices personnalisables** par langue
-- **27 tests TTS** pour fiabilité maximale
+- **La voix fonctionne** : le moteur de synthèse vocale a été réécrit (Piper était un prototype
+  non fonctionnel, la voix système échouait au démarrage) ; les réponses aux commandes vocales
+  sont désormais prononcées ; interruption fiable par « stop » ; choix du moteur, de la voix,
+  de la vitesse et du volume dans l'interface.
+- **La chaîne de commandes est réparée** : 8 modules de commandes (git, rappels, fichiers,
+  tâches…) ne s'exécutaient jamais ; les raccourcis clavier (copier, coller, annuler…) et la
+  dictée sont corrigés.
+- **Sûreté** : les commandes de développement (git, pip, npm…) ne s'exécutent que dans un
+  **projet courant** que vous choisissez — jamais dans le dossier de Whisp ; un texte non
+  reconnu n'est plus saisi dans la fenêtre active ; « mode concentration » et « git reset hard »
+  demandent confirmation.
+- **Sécurité** : vérification de l'en-tête `Host` (anti DNS rebinding), `X-Frame-Options: DENY`,
+  injections HTML (XSS) et injection PowerShell corrigées.
+- **Installation** : dépendances de nouveau installables sur Python 3.10 à 3.14, CI corrigée.
+- **Interface web** : le chat est accessible depuis l'onglet **Conversation** et affiche les
+  réponses ; le bouton de pause suspend l'écoute sans fermer l'application.
 
-### 🖥️ Interface Web Moderne v2.0
-- **Tableau de bord** responsive et élégant
-- **Configuration en temps réel**
-- **Visualisation des métriques** et logs
-- **Chat moderne** avec historique
-- **Accessibilité** améliorée
-- **Mode sombre/clair** automatique
+---
 
-### ⚡ Automatisation & Productivité
-- **Contrôle système** complet par commandes vocales
-- **Automatisation navigateur** et applications
-- **Intégration Git** pour développeurs
-- **Mode dictée** continue pour rédaction
-- **Raccourcis personnalisables** avec base de données SQLite
-- **Validation des entrées** pour sécurité
+## 🌟 Fonctionnalités
 
-### 🤖 Intelligence Artificielle
-- **OpenAI GPT** : Modèles de langage state-of-the-art
-- **Mistral AI** : Alternative open-source performante
-- **Contexte conversationnel** intelligent
-- **Génération de code** et assistance développement
-
-### 🛠️ Outils Intégrés
-- **Gestion de fenêtres** intelligente
-- **Lecteur d'écran** avancé
-- **Traduction automatique**
-- **Analyse de code** et assistance développement
-- **Gestionnaire de rappels**
+- **Reconnaissance vocale hors ligne** (Vosk + sounddevice), continue, sans PyAudio.
+- **Synthèse vocale** : Piper (neurale, hors ligne, par défaut), Edge-TTS (Microsoft, en ligne),
+  voix du système, Google TTS ; repli automatique si un moteur échoue.
+- **Commandes vocales** : applications, fenêtres, clavier et souris, recherche web, dictée
+  continue, traduction, rappels, tâches, fichiers, raccourcis personnalisés.
+- **Assistant IA** (facultatif, clé Mistral) : questions ouvertes, traduction, description de l'écran.
+- **Interface web locale** : chat, journal, métriques STT, réglages, alias, raccourcis, tickets.
+- **Commandes de développement** (git, pip, npm, docker…) exécutées dans un projet de votre choix.
 
 ---
 
 ## 📋 Prérequis
 
-- **Python 3.8+** (3.12+ recommandé pour compatibilité optimale)
-- **Microphone** (pour reconnaissance vocale)
-- **Haut-parleurs/casque** (pour synthèse vocale)
-- **Windows 10+/macOS 10.15+/Linux** (support multiplateforme complet)
+- **Python 3.10 à 3.14** (3.12 ou 3.14 recommandé)
+- **Microphone** (reconnaissance vocale) et **haut-parleurs ou casque** (synthèse vocale)
+- **Windows 10 ou plus** (voir la note sur les autres plateformes ci-dessus)
+- Sous **Linux** uniquement : la bibliothèque PortAudio, non embarquée par le wheel
+  Linux de `sounddevice` (`sudo apt install libportaudio2 xvfb` pour les tests).
+- Facultatif :
+  - **Tesseract OCR** (<https://github.com/UB-Mannheim/tesseract/wiki>) pour les commandes
+    de lecture d'écran ;
+  - **ffmpeg** dans le `PATH` (ou `python install_ffmpeg.py`) si `soundfile` ne peut pas être
+    installé — sert de repli pour décoder les sons des moteurs en ligne ;
+  - **git**, **node/npm**, **docker**… uniquement pour les commandes qui les appellent.
 
 ---
 
 ## 🚀 Installation Rapide
 
-### 1. Cloner le repository
+### 1. Cloner le dépôt
+
 ```bash
 git clone https://github.com/duan78/whisp.git
 cd whisp
 ```
 
 ### 2. Créer un environnement virtuel
+
 ```bash
 python -m venv venv
 
 # Windows
 venv\Scripts\activate
 
-# macOS/Linux
+# macOS / Linux
 source venv/bin/activate
 ```
 
 ### 3. Installer les dépendances
+
 ```bash
-# Installation des dépendances core
 pip install -r requirements.txt
-
-# Installation recommandée pour reconnaissance offline
-pip install sounddevice vosk
-
-# Installation optionnelle (fonctionnalités avancées)
-pip install -r requirements_optional.txt
 ```
 
-### 4. Télécharger un modèle Vosk (pour reconnaissance offline)
+C'est tout : Vosk, sounddevice, Piper, Edge-TTS, la voix du système, Flask… sont inclus.
+Les briques facultatives (Whisper CT2, OpenCV, numba) sont décrites dans
+`requirements_optional.txt`.
+
+### 4. Télécharger le modèle vocal (reconnaissance hors ligne)
+
 ```bash
-# Télécharger depuis: https://alphacephei.com/vosk/models
-# Recommandé: vosk-model-small-fr-0.22 (~50 Mo)
-
-# Extraire dans le dossier models/
-# Votre structure devrait ressembler à:
-# whisp-assistant/
-#   ├── models/
-#   │   └── vosk-model-small-fr-0.22/
-#   │       ├── am/
-#   │       ├── conf/
-#   │       └── ...
-#   └── ...
+python install_vosk_model.py
 ```
 
-### 5. Configurer les clés API (optionnel mais recommandé)
-```bash
-# Copier l'exemple puis éditer (chargé au démarrage de main.py)
-cp config.example.env .env
-# OPENAI_API_KEY=... / MISTRAL_API_KEY=...
-# Ou, stockage chiffré : page Configuration de l'interface web
-```
+Le modèle français `vosk-model-small-fr-0.22` (~50 Mo) est installé dans `models/`.
+Sans modèle, Whisp démarre quand même et reste utilisable depuis l'interface web.
 
-### 6. Lancer l'assistant
+### 5. Lancer l'assistant
+
+Depuis la **racine du dépôt** :
+
 ```bash
 python main.py
 ```
 
-L'interface web sera accessible à **http://localhost:5000**
+L'interface s'ouvre dans votre navigateur à l'adresse **http://localhost:5000** (si le port est
+occupé, Whisp utilise le suivant et l'indique dans la console). Pour ne pas ouvrir le
+navigateur : `OPEN_BROWSER=0 python main.py`.
+
+Au premier démarrage, la voix Piper par défaut (~60 Mo) est téléchargée une seule fois dans
+`~/.whisp/piper_voices`. Sans connexion à ce moment-là, Whisp utilise la voix du système en
+attendant.
+
+Les clés API (facultatives) se saisissent dans la page **Configuration** de l'interface ; elles
+sont stockées chiffrées dans `~/.whisp/secure`.
 
 ---
 
 ## 💡 Utilisation
 
-### Commandes de Base
-- `"Dis aide"` - Afficher l'aide générale
-- `"Écris [texte]"` - Dicter du texte
-- `"Fin de dictée"` - Arrêter la dictée
-- `"Ouvre [application]"` - Lancer une application
-- `"Recherche [terme]"` - Lancer une recherche web
-- `"Quitte l'assistant"` - Arrêter l'assistant
+Parlez après le message « L'assistant vocal est prêt », ou saisissez vos commandes dans
+l'onglet **Conversation** de l'interface web.
 
-### Commandes IA
-- `"Explique-moi [sujet]"` - Explication avec GPT/Mistral
-- `"Résume ce texte"` - Résumer un texte
-- `"Génère du code pour [tâche]"` - Génération de code
-- `"Traduis en [langue]"` - Traduction intelligente
+### Commandes de base
 
-### Pour les Développeurs
-- `"Git status"` - Voir l'état Git
-- `"Git commit [message]"` - Créer un commit
-- `"Git push"` - Pousser les changements
-- `"Ouvre VS Code"` - Lancer l'éditeur
-- `"Décris cet écran"` - Analyse contextuelle
+| À dire | Effet |
+| --- | --- |
+| `aide` | Énonce les commandes disponibles (`aide développeur`, `aide productivité` pour le détail) |
+| `écris` puis `fin de dictée` | Dictée continue : tout ce que vous dites est saisi dans la fenêtre active |
+| `écris <texte>` | Démarre la dictée avec un premier texte |
+| `ouvre <application>` | Ouvre ou active une application (`ouvre le bloc-notes`, `ouvre chrome`) |
+| `va sur <application>` | Active une fenêtre déjà ouverte |
+| `recherche <termes>` | Recherche web |
+| `quelle heure est-il`, `quel jour sommes-nous` | Réponse immédiate, sans IA |
+| `stop` | Interrompt la lecture vocale |
+| `quitte l'assistant` | Ferme Whisp (après confirmation) |
 
-### Mode Dictée
-```bash
-# Démarrer la dictée
-"Écris" ou "Commence la dictée"
+### Commandes IA (clé Mistral nécessaire)
 
-# Arrêter la dictée
-"Fin de dictée" ou "Arrête la dictée"
+`explique-moi <sujet>`, `qu'est-ce que <sujet>`, `traduis en <langue> <texte>`,
+`décris l'écran`.
+
+### Pour les développeurs
+
+Les commandes `git …`, `installe package …`, `lance les tests`, `crée un dossier …`, etc.
+travaillent dans un **projet courant** que vous choisissez d'abord :
+
 ```
+ouvre le projet mon-site            # un dossier de ~/Projets, ou un chemin complet
+git status
+git commit avec message Ma modification
+git push
+```
+
+Sans projet courant, ces commandes répondent comment en choisir un. Elles ne s'exécutent
+**jamais** dans le dossier de Whisp lui-même. `git reset hard` demande une confirmation
+(`confirme git reset hard`).
+
+### Comportements à connaître
+
+- **Pendant que Whisp parle**, le micro ignore ce qu'il entend (pour ne pas se réécouter),
+  sauf `stop`. Attendez la fin de la réponse, ou dites `stop`.
+- **Une phrase qui n'est pas une commande n'est pas saisie** : Whisp répond qu'il n'a pas
+  reconnu la commande. Pour dicter librement, utilisez le mode dictée (`écris`).
+- **Pause** : le bouton de mise en pause de l'interface suspend l'écoute ; Whisp reste ouvert.
+- Les rappels, tâches et notes se créent par la voix (`aide productivité`) ; l'interface web
+  les affiche dans la page Configuration.
 
 ---
 
 ## 🔧 Configuration
 
-### Backend Audio Universel
+Tout se règle dans la page **Configuration** de l'interface web et est enregistré dans la base
+locale `whisp_data.db` (à la racine du dépôt) :
 
-Le système détecte automatiquement le meilleur backend disponible :
+- moteur de synthèse vocale, voix, vitesse, volume, test d'écoute ;
+- moteur de reconnaissance vocale et ses paramètres (seuils, temps de pause) ;
+- clés API (stockage chiffré), alias de commandes, raccourcis vocaux personnalisés ;
+- projet courant, sauvegarde et optimisation de la base.
 
-```python
-# Configuration automatique (recommandé)
-from core.config import set_audio_backend
-set_audio_backend("auto")
+### Variables d'environnement (facultatives)
 
-# Forcer un backend spécifique
-set_audio_backend("vosk_sounddevice")      # Offline (recommandé)
-set_audio_backend("sounddevice_google")     # Online
-set_audio_backend("pyaudio_google")         # Online (si PyAudio installé)
-set_audio_backend("web_only")               # Pas de reconnaissance vocale
-```
-
-### Variables d'Environnement (.env)
-
-Copiez `config.example.env` en `.env` (ou `config.env`). Le fichier est
-chargé automatiquement au démarrage de `python main.py` :
+Copiez `config.example.env` en `.env` ; le fichier est chargé au démarrage de `python main.py`.
 
 ```bash
-# Clés API (optionnelles — sinon utilisez la page Configuration
-# de l'interface web, qui les stocke chiffrées)
-OPENAI_API_KEY=votre-clé-openai
-MISTRAL_API_KEY=votre-clé-mistral
-
-# Interface web
-WEB_PORT=5000
-WEB_HOST=127.0.0.1   # 0.0.0.0 expose sur le réseau (déconseillé)
+WEB_PORT=5000          # port de l'interface (les suivants sont essayés s'il est occupé)
+WEB_HOST=127.0.0.1     # 0.0.0.0 expose l'interface sur le réseau : déconseillé
+OPEN_BROWSER=1         # ouvrir l'interface dans le navigateur au démarrage
 FLASK_DEBUG=False
+OPENAI_API_KEY=        # facultatif : la page Configuration est préférable
+MISTRAL_API_KEY=
 ```
 
-Les moteurs STT/TTS ne se configurent **pas** par variable d'environnement :
-utilisez la page Configuration de l'interface web (persistée dans `whisp_data.db`).
+### Moteurs pris en charge
 
-### Moteurs Disponibles
+**Reconnaissance vocale (STT)**
 
-#### Reconnaissance Vocale (STT)
-- **faster-whisper** : ⭐ **Recommandé** - Version optimisée de Whisper (4x plus rapide)
-- **Vosk + sounddevice** : Reconnaissance offline native
-- **SpeechRecognition** : Support multi-API (Google, Wit.ai, etc.)
-- **Whisper** : Modèles OpenAI haute précision
+| Moteur | Hors ligne | Remarque |
+| --- | --- | --- |
+| Vosk + sounddevice | ✅ | Moteur par défaut, fonctionne sans PyAudio |
+| Google Speech, Whisper (API OpenAI), Whisper CT2, Whisper French | ❌ / ✅ pour CT2 | Nécessitent PyAudio, **indisponible pour Python 3.13+** ; Whisper CT2 : `pip install -r requirements_optional.txt` |
 
-#### Synthèse Vocale (TTS)
-- **Edge-TTS** : ⭐ **Recommandé** - Moteur Microsoft online de haute qualité
-- **Piper** : Synthèse offline rapide et de qualité
-- **pyttsx3** : Système natif (offline)
-- **gTTS** : Google Text-to-Speech (online, fallback)
+**Synthèse vocale (TTS)**
+
+| Moteur | Hors ligne | Remarque |
+| --- | --- | --- |
+| Piper | ✅ | Par défaut ; voix neurale, modèle téléchargé au premier usage |
+| Edge-TTS | ❌ | Voix Microsoft les plus naturelles |
+| Voix système (pyttsx3) | ✅ | Voix intégrée à Windows / espeak |
+| Google TTS | ❌ | Repli en ligne |
+| Coqui TTS | ✅ | Optionnel et très lourd (`pip install "coqui-tts[cpu]"`) |
+
+Si le moteur choisi échoue (coupure réseau, module absent), la phrase est automatiquement
+prise en charge par un moteur disponible.
+
+### Où sont stockées les données ?
+
+- `whisp_data.db` (racine du dépôt) : préférences, alias, raccourcis, rappels, tâches, journal.
+- `~/.whisp/` : journaux (`logs/`), clés API chiffrées (`secure/`), voix Piper (`piper_voices/`),
+  scripts de raccourcis (`scripts/`).
+- `backups/` (racine du dépôt) : sauvegardes de la base créées depuis l'interface.
 
 ---
 
@@ -313,34 +293,28 @@ whisp/
 
 ## 🧪 Tests
 
-### Diagnostic du Backend Audio
+### Tests unitaires et d'intégration
 
 ```bash
-# Test complet du système audio universel
+pytest                      # 226 tests, sans son ni effet sur la machine
+pytest --cov=.              # avec la couverture
+pytest tests/unit/test_command_routing.py   # routage des commandes, projet courant
+pytest tests/unit/test_web_security.py      # interface web : Host, XSS, pause
+pytest tests/unit/test_tts_engines.py       # synthèse vocale
+```
+
+Les tests simulent les moteurs, le clavier et la souris : rien n'est joué, saisi ni écrit
+hors de la base de test.
+
+### Diagnostic audio
+
+```bash
+# Détection des backends, micro, modèle Vosk, backend sélectionné
 python scripts/diagnostics/check_universal_audio.py
-
-# Le script vérifie:
-# - Détection des backends disponibles
-# - Microphone détecté
-# - Modèle Vosk présent
-# - Meilleur backend sélectionné
+python scripts/diagnostics/check_audio_simple.py
 ```
 
-### Tests Unitaires et d'Intégration
-
-```bash
-# Lancer tous les tests (68 tests, 5 skipped)
-pytest
-
-# Tests avec couverture
-pytest --cov=.
-
-# Tests spécifiques
-pytest tests/unit/test_tts_engines.py        # 27 tests TTS
-pytest tests/unit/test_shortcuts_security.py  # Tests de sécurité raccourcis
-pytest tests/unit/test_config.py              # Tests de configuration
-pytest tests/unit/test_input_validation.py    # Tests de validation
-```
+---
 
 ---
 
@@ -356,74 +330,74 @@ pytest tests/unit/test_input_validation.py    # Tests de validation
 
 ### Performance par Backend
 
-| Backend | Latence | Offline | CPU | Qualité |
-|---------|---------|---------|-----|---------|
-| faster-whisper | ~200-400ms | ✅ | 10-20% | ⭐⭐⭐⭐⭐ |
-| Vosk + sounddevice | ~100-200ms | ✅ | 5-15% | ⭐⭐⭐⭐⭐ |
-| Edge-TTS | ~300-500ms | ❌ | 1-5% | ⭐⭐⭐⭐⭐ |
-| Piper | ~100-300ms | ✅ | 5-10% | ⭐⭐⭐⭐ |
-| sounddevice + Google | ~300-500ms | ❌ | 1-5% | ⭐⭐⭐⭐ |
-| SpeechRecognition | ~300-500ms | ❌ | 1-5% | ⭐⭐⭐⭐ |
+Les chiffres dépendent surtout du matériel et du modèle. À titre d'ordre de grandeur, mesurés
+sur un poste de bureau (Windows, Python 3.14) : synthèse Piper **60 à 180 ms** par phrase
+à chaud, chargement du modèle ~1 à 4 s, synthèse Edge-TTS ~0,85 s (avec connexion).
 
 ---
 
-## 🌐 Support Multilingue
+---
 
-- **Français** : Support natif et optimisé (modèle Vosk français)
-- **Anglais** : Support complet
-- **Espagnol, Allemand, Italien** : Support partiel
-- **Extensible** : Ajout facile de nouvelles langues
+## 🌐 Langues
+
+L'interface, les commandes et les modèles par défaut sont en **français**. Les voix Piper et
+Edge-TTS existent dans plusieurs langues (choisissables dans la page Configuration), mais les
+commandes vocales, les réponses et le modèle Vosk installé sont français.
 
 ---
 
 ## 🔒 Sécurité
 
-- **Validation des entrées** pour prévenir injections
-- **Stockage sécurisé** des clés API (encryption avec cryptography)
-- **Mode sandbox** pour commandes système
-- **Tests de sécurité** intégrés et réguliers
-- **Nettoyage des commandes** avant exécution
-- **Suppression de l'authentification web** inutile (réduction de la surface d'attaque)
+Whisp exécute des commandes système à partir de ce qu'il entend ou de ce que vous saisissez.
+L'interface est donc **locale uniquement** (127.0.0.1) et sans authentification :
+
+- l'en-tête `Host` des requêtes est vérifié (bloque le « DNS rebinding ») et la page ne peut
+  pas être encadrée par un autre site (`X-Frame-Options: DENY`) ;
+- ne pas régler `WEB_HOST` sur `0.0.0.0` : tout le réseau aurait accès à l'interface ;
+- les clés API sont chiffrées dans `~/.whisp/secure` (le fichier de clé est à proximité :
+  cela protège d'une lecture distante, pas d'un accès à votre session) ;
+- les commandes de développement ne s'exécutent que dans le projet courant ;
+- les scripts de raccourcis doivent se trouver dans `~/.whisp/scripts` (`.py`, 30 s max) ;
+- « mode concentration », `git reset hard` et la fermeture demandent une confirmation.
 
 ---
 
 ## 🐛 Dépannage
 
-### Problème: "Aucun backend audio n'est disponible"
+### « Microphone non disponible – mode web uniquement »
 
-**Solution:**
+Whisp reste utilisable depuis l'interface et **réessaie le micro toutes les 20 secondes**
+(allumez ou branchez le casque, il sera pris en compte). Vérifiez ensuite :
+
 ```bash
-pip install sounddevice vosk
+python scripts/diagnostics/check_audio_simple.py
 ```
 
-### Problème: "Aucun modèle Vosk trouvé"
+Sous Windows, un casque Bluetooth éteint défini comme micro par défaut provoque souvent
+cette erreur.
 
-**Solution:**
-1. Téléchargez: https://alphacephei.com/vosk/models
-2. Choisissez: vosk-model-small-fr-0.22
-3. Extrayez dans: `models/vosk-model-small-fr-0.22/`
+### « Aucun modèle Vosk trouvé »
 
-### Problème: "faster-whisper non disponible"
-
-**Solution:**
 ```bash
-pip install faster-whisper
+python install_vosk_model.py
 ```
 
-### Problème: "Edge-TTS ne fonctionne pas"
+### Le moteur vocal souhaité est grisé dans la page Configuration
 
-**Solution:**
-```bash
-pip install edge-tts
-```
+La carte indique la raison (module absent, commande manquante). Par exemple pour les moteurs
+Google Speech ou Whisper : ils nécessitent PyAudio, qui n'existe pas pour Python 3.13 et plus —
+utilisez Vosk.
 
-### Problème: "Niveaux audio trop bas"
+### Edge-TTS ne produit aucun son
 
-**Solution:**
-```bash
-# Lancer les diagnostics audio
-python scripts/diagnostics/check_universal_audio.py
-```
+Vérifiez la connexion, puis la version : les versions antérieures à 7.4 sont refusées par le
+service Microsoft (`pip install "edge-tts>=7.4.1"`). Sans réseau, Whisp bascule seul sur Piper
+ou la voix du système.
+
+### La page de configuration est vide ou une action semble sans effet
+
+Ouvrez la console du navigateur (F12) et créez un ticket depuis la page **Bugs** en recopiant
+le message d'erreur.
 
 ---
 

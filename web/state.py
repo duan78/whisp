@@ -72,7 +72,9 @@ def publish_web_message(message):
     Le message est aussi placé dans web_message_queue pour les éventuels
     consommateurs historiques.
     """
-    web_message_queue.put(message)
+    # NB : plus rien n'est écrit dans web_message_queue : aucune file sans
+    # consommateur ne doit croître indéfiniment en mémoire. Les clients SSE reçoivent
+    # chacun leur copie (fan-out ci-dessous).
     with _sse_clients_lock:
         clients = list(_sse_clients)
     for client_queue in clients:
@@ -87,8 +89,12 @@ def publish_web_message(message):
             except (queue.Empty, queue.Full):
                 pass
 
-# Thread pool for concurrent I/O operations
+# Deux pools de threads distincts :
+#  - executor : exécute les commandes envoyées depuis le chat (parfois longues) ;
+#  - executor_interne : lectures internes de l'interface (préférences, journal…),
+#    pour qu'une pile de commandes ne retarde jamais l'affichage d'une page.
 executor = ThreadPoolExecutor(max_workers=4)
+executor_interne = ThreadPoolExecutor(max_workers=2)
 
 def run_async(func, *args, **kwargs):
     """
@@ -109,7 +115,7 @@ def run_async(func, *args, **kwargs):
         >>> future = run_async(db_query, "SELECT * FROM users")
         >>> result = future.result(timeout=5)
     """
-    return executor.submit(func, *args, **kwargs)
+    return executor_interne.submit(func, *args, **kwargs)
 
 # Variable pour stocker l'état de l'assistant
 assistant_state = {

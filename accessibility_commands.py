@@ -289,17 +289,7 @@ def executer_commande_accessibilite(texte):
             texte_a_dicter = texte[len(prefix):]  # Enlever le préfixe
             return dicter_texte(texte_a_dicter)
     
-    # Commandes de navigation par application avec de nombreux synonymes
-    app_match = None
-    for pattern in [
-        r"^ouvre (.+)$", r"^ouvrir (.+)$", r"^lance (.+)$", r"^lancer (.+)$", 
-        r"^démarre (.+)$", r"^démarrer (.+)$", r"^va sur (.+)$", r"^aller sur (.+)$",
-        r"^navigue vers (.+)$", r"^naviguer vers (.+)$", r"^affiche (.+)$", r"^afficher (.+)$"
-    ]:
-        match = re.match(pattern, texte_lower)
-        if match:
-            app_name = match.group(1).strip()
-            app_match = True
-            return basculer_vers_application(app_name)
+    # NB : l'ouverture et le changement d'application (« ouvre X », « va sur X ») sont
+    # gérés par window.commands, avec des motifs ancrés en début de phrase.
     
     return None

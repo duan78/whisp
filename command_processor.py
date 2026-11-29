@@ -2,8 +2,10 @@
 Module de traitement central des commandes pour l'assistant Whisp
 """
 
-import time
+import os
 import re
+import threading
+import time
 import sys
 import traceback
 
@@ -49,6 +51,13 @@ from window_manager import executer_commande_fenetre
 from git_commands import executer_commande_git
 from dev_environment_commands import executer_commande_dev
 from project_management_commands import executer_commande_projet
+from project_management_commands import (
+    executer_commande_projet,
+    executer_commande_projet_courant,
+    commande_de_developpement,
+    dossier_projet,
+    MESSAGE_PAS_DE_PROJET,
+)
 from web_dev_commands import executer_commande_web_dev
 from database_commands import executer_commande_database
 from reminder_commands import executer_commande_rappel, start_reminder_checker
@@ -57,7 +66,10 @@ from file_commands import executer_commande_fichier
 from screen_context import decrire_contexte_ecran
 from accessibility_commands import executer_commande_accessibilite
 from analysis_commands import executer_commande_analyse, executer_commande_traduction
-from tts_module import est_commande_arret_tts, interrompre_lecture
+from tts_module import (
+    est_commande_arret_tts, interrompre_lecture, ajouter_texte_a_lire,
+    compteur_file_attente, lecture_en_cours, attendre_fin_lecture,
+)
 from screen_reader import lire_ecran_intelligemment
 from screen_reader_commands import est_commande_lecture_ecran, executer_commande_lecture_ecran
 from shortcuts_database import executer_raccourci_personnalise
@@ -65,6 +77,22 @@ from error_handler import get_error_handler, ErrorCategory, ErrorSeverity, catch
 
 # Obtenir l'instance du gestionnaire d'erreurs
 error_handler = get_error_handler()
+
+# Réponses à ne pas prononcer : la dictée et la saisie de texte ne doivent pas être
+# répétées à voix haute, phrase après phrase.
+REPONSES_SILENCIEUSES = (
+    "Dictée en cours",          # compte rendu de dictée
+    "Texte écrit :",             # texte saisi dans l'application active
+    "Raccourci personnalisé",    # déjà annoncé par le handler
+    "Traitement de la confirmation",
+)
+
+COMMANDE_NON_RECONNUE = ("Commande non reconnue. Dites « aide » pour voir les commandes, "
+                         "ou « écris » pour dicter du texte.")
+
+# Les commandes sont exécutées une à la fois : deux commandes simultanées
+# (voix + web) taperaient leur texte en même temps dans la même fenêtre.
+_verrou_commandes = threading.RLock()
 
 class CommandProcessor:
     """Classe de traitement des commandes vocales"""
@@ -75,16 +103,77 @@ class CommandProcessor:
         start_reminder_checker()
     
     @catch_errors(category=ErrorCategory.COMMAND_PROCESSING, severity=ErrorSeverity.HIGH)
-    def process_command(self, texte):
+    def process_command(self, texte, source="voice"):
         """
-        Traite une commande vocale et retourne le résultat.
+        Traite une commande (vocale ou saisie dans l'interface web) et retourne le résultat.
 
         Args:
-            texte (str): Commande vocale à traiter
+            texte (str): Commande à traiter
+            source (str): "voice" (micro) ou "web" (chat de l'interface)
 
         Returns:
             str or None: Résultat du traitement ou None si aucune réponse
         """
+        if not texte or not str(texte).strip():
+            return None
+        with _verrou_commandes:
+            if source == "voice" and lecture_en_cours() and not est_commande_arret_tts(texte):
+                # L'assistant parle : le micro risque de retranscrire sa propre voix.
+                if web_interface_available:
+                    log_to_web("Commande ignorée : l'assistant était en train de parler "
+                               "(dites « stop » pour l'interrompre).", "warning")
+                return None
+            texte_avant = compteur_file_attente()
+            resultat = self._executer(str(texte).strip(), source)
+            self._prononcer(resultat, source, texte_avant)
+            return resultat
+
+    @staticmethod
+    def _prononcer(resultat, source, compteur_avant):
+        """Prononce la réponse d'une commande vocale, sauf si le handler l'a déjà
+        mise dans la file de lecture, ou si elle n'est qu'un compte rendu silencieux."""
+        if not isinstance(resultat, str) or not resultat.strip():
+            return
+        if compteur_file_attente() != compteur_avant:
+            return   # le handler a déjà annoncé sa réponse
+        if source != "voice":
+            try:
+                from config import get_preference
+                if not get_preference("prononcer_reponses_web", False):
+                    return
+            except Exception:
+                return
+        if resultat.startswith("Mode dictée terminé"):
+            ajouter_texte_a_lire("Mode dictée terminé.")
+            return
+        if resultat.startswith(REPONSES_SILENCIEUSES):
+            return
+        ajouter_texte_a_lire(resultat)
+
+    @staticmethod
+    def _dans_projet(handler):
+        """Exécute un handler de développement dans le dossier du projet courant.
+
+        Git, pip, npm, la génération de fichiers… ne s'exécutent jamais dans le
+        dossier de l'assistant : sans projet courant, seules les commandes qui
+        ressemblent à du développement reçoivent un message d'aide ; les autres
+        textes passent au handler suivant. Le dossier courant est rétabli ensuite
+        (les commandes étant sérialisées, aucune autre commande n'est affectée)."""
+        def enveloppe(texte):
+            projet = dossier_projet()
+            if projet is None:
+                return MESSAGE_PAS_DE_PROJET if commande_de_developpement(texte) else None
+            dossier_avant = os.getcwd()
+            try:
+                os.chdir(projet)
+                return handler(texte)
+            finally:
+                os.chdir(dossier_avant)
+        enveloppe.__name__ = getattr(handler, "__name__", "handler_dans_projet")
+        return enveloppe
+
+    def _executer(self, texte, source="voice"):
+        """Chaîne de traitement d'une commande (appelée sous le verrou, une à la fois)."""
         # Enregistrement de la commande dans l'interface web
         _log_command_to_web(texte)
 
@@ -311,6 +400,8 @@ class CommandProcessor:
             
             # Essayer les différents types de commandes dans l'ordre
             commandes = [
+                # Projet courant (« ouvre le projet X ») en premier : commence par « ouvre »
+                executer_commande_projet_courant,
                 # Priorité aux commandes d'accessibilité pour les personnes à mobilité réduite
                 executer_commande_accessibilite,
                 # Commandes de traduction (prioritaires pour éviter les conflits)
@@ -330,11 +421,12 @@ class CommandProcessor:
                 executer_commande_clavier,
                 executer_commande_systeme,
                 executer_commande_productivite,
-                executer_commande_git,
-                executer_commande_dev,
-                executer_commande_projet,
-                executer_commande_web_dev,
-                executer_commande_database,
+                # Commandes de développement : uniquement dans le dossier du projet courant
+                self._dans_projet(executer_commande_git),
+                self._dans_projet(executer_commande_dev),
+                self._dans_projet(executer_commande_projet),
+                self._dans_projet(executer_commande_web_dev),
+                self._dans_projet(executer_commande_database),
                 executer_commande_rappel,
                 executer_commande_fichier
             ]
@@ -381,31 +473,38 @@ class CommandProcessor:
                     context={"erreurs": erreurs_commandes, "texte": texte}
                 )
             
-            # Si aucune commande n'a été reconnue, tenter d'écrire directement le texte
-            try:
-                # Suppression de la condition sur le nombre de mots pour permettre les mots simples
-                ecrire_texte_avec_accents(texte)
-                resultat = f"Texte écrit : {texte}"
-                # Enregistrer la réponse dans l'interface web si disponible
-                if web_interface_available:
-                    response_to_web(resultat)
-                return resultat
-            except Exception as e:
-                error_msg = f"Erreur lors de l'écriture du texte: {str(e)}"
-                print(error_msg)
-                error_handler.handle_error(
-                    e,
-                    category=ErrorCategory.COMMAND_PROCESSING,
-                    severity=ErrorSeverity.MEDIUM,
-                    context={"action": "écriture directe", "texte": texte}
-                )
-                
-                # Message d'erreur générique en cas d'échec complet
-                error_response = "Désolé, je n'ai pas pu traiter cette commande. Veuillez réessayer."
-                if web_interface_available:
-                    response_to_web(error_response)
-                    log_to_web("Erreur lors du traitement de la commande. Veuillez réessayer.", "error")
-                return error_response
+            # Si aucune commande n'a été reconnue : saisie libre (facultative) ou message d'aide.
+            # Par défaut, un texte inconnu n'est PAS saisi dans la fenêtre active : avec un micro
+            # toujours à l'écoute, une phrase entendue dans la pièce se retrouverait tapée
+            # n'importe où. La saisie libre s'active avec la préférence « saisie_libre ».
+            saisie_libre = False
+            if source == "voice":
+                try:
+                    from config import get_preference
+                    saisie_libre = get_preference("saisie_libre", False) is True
+                except Exception:
+                    saisie_libre = False
+            if saisie_libre:
+                try:
+                    ecrire_texte_avec_accents(texte)
+                    resultat = f"Texte écrit : {texte}"
+                    # Enregistrer la réponse dans l'interface web si disponible
+                    if web_interface_available:
+                        response_to_web(resultat)
+                    return resultat
+                except Exception as e:
+                    error_msg = f"Erreur lors de l'écriture du texte: {str(e)}"
+                    print(error_msg)
+                    error_handler.handle_error(
+                        e,
+                        category=ErrorCategory.COMMAND_PROCESSING,
+                        severity=ErrorSeverity.MEDIUM,
+                        context={"action": "écriture directe", "texte": texte}
+                    )
+
+            if web_interface_available:
+                response_to_web(COMMANDE_NON_RECONNUE)
+            return COMMANDE_NON_RECONNUE
                 
         except Exception as e:
             # Capture des erreurs non gérées

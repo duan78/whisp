@@ -97,7 +97,7 @@ def main():
         # Vérifier que la variable d'environnement est bien définie
         env_key = os.environ.get("MISTRAL_API_KEY", "")
         if env_key:
-            print(f"Variable d'environnement MISTRAL_API_KEY vérifiée: {env_key[:4]}...{env_key[-4:] if len(env_key) > 8 else ''}")
+            print(f"Variable d'environnement MISTRAL_API_KEY vérifiée")
         else:
             print("AVERTISSEMENT: La variable d'environnement MISTRAL_API_KEY n'est pas définie")
     else:

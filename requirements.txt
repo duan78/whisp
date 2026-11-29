@@ -1,84 +1,53 @@
 # ==============================================================================
-# Whisp Assistant - Dépendances Mises à Jour (Version 2.0)
+# Whisp Assistant — dépendances de base
 # ==============================================================================
-# Dernière mise à jour: 2025
-# Ce fichier contient toutes les dépendances nécessaires pour Whisp Assistant
+# Python 3.10 à 3.14. Installation : pip install -r requirements.txt
+#
+# Avec ce seul fichier, l'application démarre et parle :
+#   - reconnaissance vocale hors ligne (Vosk)
+#   - synthèse vocale hors ligne (Piper, voix système) et en ligne (Edge-TTS)
+#   - interface web, commandes système, clavier/souris/fenêtres
+#
+# Les briques lourdes ou facultatives (Whisper, Coqui, OpenCV, numba…)
+# sont dans requirements_optional.txt et dans les extras de pyproject.toml.
 # ==============================================================================
 
-# ------------------------------------------------------------------------------
-# Dépendances de base (Mises à jour critiques)
-# ------------------------------------------------------------------------------
+# --- Automatisation du poste -------------------------------------------------
 pyautogui>=0.9.54
-SpeechRecognition>=3.10.0
-pyttsx3>=2.90
-gTTS>=2.5.0
-edge-tts>=6.1.0
-pygame>=2.5.0
-TTS>=0.22.0
-piper-tts>=1.2.0
-
-# ------------------------------------------------------------------------------
-# Framework web (Flask 3.0 - Mise à jour majeure)
-# ------------------------------------------------------------------------------
-flask>=3.0.0
-flask-cors>=4.0.0
-werkzeug>=3.0.0
-
-# ------------------------------------------------------------------------------
-# Traitement audio et données (NumPy 1.26 - Mise à jour critique)
-# ------------------------------------------------------------------------------
-numpy>=1.26.0
-scipy>=1.11.0
-Pillow>=10.0.0
-
-# L'optimisation JIT Numba est optionnelle (fallback automatique vers les
-# fonctions standards si non installé). Voir requirements_optional.txt.
-
-# ------------------------------------------------------------------------------
-# IA et API
-# ------------------------------------------------------------------------------
-mistralai>=1.9.0
-openai>=1.0.0  # Ajouté pour support OpenAI
-
-# ------------------------------------------------------------------------------
-# OCR et traitement d'images
-# ------------------------------------------------------------------------------
-pytesseract>=0.3.13
-
-# ------------------------------------------------------------------------------
-# Reconnaissance vocale offline
-# ------------------------------------------------------------------------------
-vosk>=0.3.45
-faster-whisper>=1.0.3  # Alternative plus rapide que whisper original
-
-# ------------------------------------------------------------------------------
-# Utilitaires système
-# ------------------------------------------------------------------------------
 keyboard>=0.13.5
-psutil>=5.9.0
+pyperclip>=1.8.0
 plyer>=2.1.0
-pyperclip>=1.8.0  # Importé sans garde par text_processing, file_commands, etc.
+psutil>=5.9.0
+Pillow>=10.0.0
+pytesseract>=0.3.13   # OCR ; le binaire Tesseract n'est requis que pour les commandes d'écran
 
-# ------------------------------------------------------------------------------
-# Sécurité (Ajouté pour la modernisation)
-# ------------------------------------------------------------------------------
-cryptography>=41.0.0  # Pour le chiffrement des clés API
+# --- Reconnaissance vocale ---------------------------------------------------
+vosk>=0.3.45          # moteur hors ligne (par défaut)
+sounddevice>=0.5.0    # micro et lecture audio (PortAudio inclus, sauf sous Linux : apt install libportaudio2)
+SpeechRecognition>=3.10.0
+numpy>=1.26.0
 
-# Les outils de développement (pytest, black, flake8, mypy, ...) sont dans
-# requirements-dev.txt et pyproject.toml [project.optional-dependencies] dev.
+# --- Synthèse vocale ---------------------------------------------------------
+piper-tts>=1.3.0      # voix neurale hors ligne (par défaut), modèle téléchargé au premier usage
+edge-tts>=7.4.1       # voix Microsoft en ligne ; les versions < 7.4 sont refusées par le service
+pyttsx3>=2.90         # voix du système
+gTTS>=2.5.0           # Google TTS, en ligne
+soundfile>=0.12.1     # décodage MP3/FLAC/OGG pour la lecture (sinon repli sur ffmpeg)
 
-# ------------------------------------------------------------------------------
-# Dépendances conditionnelles selon l'OS
-# ------------------------------------------------------------------------------
-# Windows
-pywin32>=228; platform_system == "Windows"
+# --- Interface web et réseau -------------------------------------------------
+flask>=3.0.0
+requests>=2.31.0
+
+# --- Sécurité (stockage chiffré des clés API) --------------------------------
+cryptography>=41.0.0
+
+# --- Windows -----------------------------------------------------------------
+pywin32>=306; platform_system == "Windows"
 mouse>=0.7.1; platform_system == "Windows"
 
-# macOS
-pyobjc>=7.3; platform_system == "Darwin"
-pyobjc-framework-Quartz>=7.3; platform_system == "Darwin"
-pyobjc-framework-Cocoa>=7.3; platform_system == "Darwin"
+# --- macOS -------------------------------------------------------------------
+pyobjc>=10; platform_system == "Darwin"
 
-# Linux
+# --- Linux -------------------------------------------------------------------
 python-xlib>=0.31; platform_system == "Linux"
-ewmh>=0.1.6; platform_system == "Linux"  # Pour window management
+ewmh>=0.1.6; platform_system == "Linux"

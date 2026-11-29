@@ -45,6 +45,7 @@ class WhispConfig:
 
     # État de l'assistant
     running: bool = True
+    paused: bool = False        # écoute vocale suspendue, application toujours active
     mode_dictee: bool = False
     mode_traduction: bool = False
 
@@ -80,6 +81,15 @@ class WhispConfig:
     def set_running(self, state: bool):
         with self._lock:
             self.running = state
+
+    def get_paused(self) -> bool:
+        with self._lock:
+            return self.paused
+
+    def set_paused(self, state: bool):
+        """Suspend ou reprend l'écoute vocale, sans arrêter l'application"""
+        with self._lock:
+            self.paused = state
 
     def get_dictation_mode(self) -> bool:
         with self._lock:
@@ -248,7 +258,7 @@ class WhispConfig:
             # Définir la variable d'environnement
             if key:
                 os.environ["MISTRAL_API_KEY"] = key
-                print(f"Variable d'environnement MISTRAL_API_KEY définie: {key[:4]}...{key[-4:] if len(key) > 8 else ''}")
+                print(f"Variable d'environnement MISTRAL_API_KEY définie")
             elif "MISTRAL_API_KEY" in os.environ:
                 del os.environ["MISTRAL_API_KEY"]
                 print("Variable d'environnement MISTRAL_API_KEY supprimée")
@@ -317,6 +327,14 @@ def set_running(state):
 def get_running():
     """Retourne l'état d'exécution de l'assistant"""
     return get_config().get_running()
+
+def set_paused(state):
+    """Suspend ou reprend l'écoute vocale (l'application et l'interface restent actives)"""
+    get_config().set_paused(state)
+
+def get_paused():
+    """Retourne True si l'écoute vocale est suspendue"""
+    return get_config().get_paused()
 
 def set_dictation_mode(state, initial_text=""):
     """Définit l'état du mode dictée"""
@@ -411,10 +429,10 @@ def verify_api_keys():
     mistral_key = config.get_mistral_api_key()
 
     if openai_key:
-        print(f"Clé API OpenAI détectée: {openai_key[:4]}...{openai_key[-4:] if len(openai_key) > 8 else ''}")
+        print(f"Clé API OpenAI détectée")
 
     if mistral_key:
-        print(f"Clé API Mistral détectée: {mistral_key[:4]}...{mistral_key[-4:] if len(mistral_key) > 8 else ''}")
+        print(f"Clé API Mistral détectée")
 
 # Fonction pour forcer la définition des variables d'environnement
 def force_set_env_variables():
@@ -425,7 +443,7 @@ def force_set_env_variables():
     if openai_key:
         try:
             os.environ["OPENAI_API_KEY"] = openai_key
-            print(f"Variable d'environnement OPENAI_API_KEY forcée: {openai_key[:4]}...{openai_key[-4:] if len(openai_key) > 8 else ''}")
+            print(f"Variable d'environnement OPENAI_API_KEY forcée")
         except Exception as e:
             print(f"Erreur lors de la définition forcée de OPENAI_API_KEY: {e}")
 
@@ -433,7 +451,7 @@ def force_set_env_variables():
     if mistral_key:
         try:
             os.environ["MISTRAL_API_KEY"] = mistral_key
-            print(f"Variable d'environnement MISTRAL_API_KEY forcée: {mistral_key[:4]}...{mistral_key[-4:] if len(mistral_key) > 8 else ''}")
+            print(f"Variable d'environnement MISTRAL_API_KEY forcée")
         except Exception as e:
             print(f"Erreur lors de la définition forcée de MISTRAL_API_KEY: {e}")
 

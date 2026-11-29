@@ -2,6 +2,8 @@
 Module de gestion du mode dictée pour l'assistant Whisp
 """
 
+import re
+
 from config import set_dictation_mode, get_dictation_mode, get_dictated_text, append_dictated_text
 from text_processing import ameliorer_formatage, ecrire_texte_avec_accents
 
@@ -92,6 +94,35 @@ def terminer_dictee(texte_dicte):
     
     return f"Mode dictée terminé. Texte écrit : {texte_final}"
 
+def declencheur_dictation(texte_clean):
+    """Retourne le texte initial à écrire si la commande démarre la dictée, sinon None.
+
+    Le déclencheur doit être le premier mot de la phrase (« note », « écris bonjour ») :
+    par simple sous-chaîne, « Ouvre le bloc-notes » (contient « note ») et
+    « Décris l'écran » (contient « écris ») démarraient la dictée à la place de
+    la commande demandée.
+    """
+    if texte_clean in ("note", "prends une note", "dictée", "mode dictée"):
+        return ""
+    correspondance = re.match(
+        r"^(?:[ée]cris|[ée]crit|[ée]crire|tape|taper|saisis|saisir|dict[ée]e?|note que)\b\s*(.*)$",
+        texte_clean,
+    )
+    if not correspondance:
+        return None
+    # Retirer les tournures naturelles qui précèdent le texte à dicter
+    texte_initial = correspondance.group(1).strip()
+    while True:
+        prefixe = next((p for p in ("s'il te plait", "s'il vous plait", "pour moi", "le texte", "le message",
+                                    "ce qui suit", "ceci", "ça", ":") if texte_initial.startswith(p)), None)
+        if prefixe is None:
+            break
+        texte_initial = texte_initial[len(prefixe):].strip()
+    # « tape entrée » est une commande clavier, pas le début d'une dictée
+    if texte_initial in ("entrée", "entrer", "enter", "return"):
+        return None
+    return texte_initial
+
 def traiter_commande_ecriture(texte):
     """Détecte si une commande d'écriture a été demandée"""
     from command_aliases import is_command_alias, extract_command_parameters
@@ -122,41 +153,19 @@ def traiter_commande_ecriture(texte):
         
         # Activer le mode dictée avec le texte initial
         return activer_mode_dictee(texte_initial)
-    
-    # Conserver la méthode originale pour la compatibilité
-    # Liste des mots déclencheurs possibles
-    declencheurs = ["écris", "écrit", "tape", "saisis", "note", "dictée"]
-    
+
+    # Ignorer les commandes qui ressemblent à des commandes de traduction
+    # (« écris en anglais hello ») : elles sont traitées par le handler de traduction
+    if re.search(r"\b[ée]cris?\s+en\s+|[ée]criture\s+en\s+", texte.lower()):
+        return None
+
     # Nettoyer le texte en enlevant le point final s'il existe
     texte_clean = texte.lower().strip()
     if texte_clean.endswith("."):
         texte_clean = texte_clean[:-1].strip()
-    
-    # Ignorer les commandes qui ressemblent à des commandes de traduction
-    if any(texte_clean.startswith(f"{declencheur} en ") for declencheur in ["écris", "écrit", "écrire", "écriture"]) or \
-       any(f"{declencheur} en " in texte_clean for declencheur in ["écris", "écrit", "écrire", "écriture"]):
-        return None
-    
-    # Vérifier si un des déclencheurs est présent
-    for declencheur in declencheurs:
-        if declencheur in texte_clean:
-            # Extraire le texte initial à écrire (s'il y en a)
-            parties = texte.lower().split(declencheur, 1)
-            texte_initial = ""
-            
-            if len(parties) > 1:
-                texte_initial = parties[1].strip()
-                
-                # Enlever les préfixes courants dans le langage naturel
-                prefixes_a_supprimer = [
-                    "le texte", "le message", "ceci", "ça", "s'il te plait",
-                    "s'il vous plait", "pour moi", "ce qui suit", ":"
-                ]
-                for prefixe in prefixes_a_supprimer:
-                    if texte_initial.startswith(prefixe):
-                        texte_initial = texte_initial[len(prefixe):].strip()
-            
-            # Activer le mode dictée avec le texte initial
-            return activer_mode_dictee(texte_initial)
-    
+
+    texte_initial = declencheur_dictation(texte_clean)
+    if texte_initial is not None:
+        return activer_mode_dictee(texte_initial)
+
     return None  # Aucun déclencheur trouvé

@@ -90,8 +90,11 @@ def install_ffmpeg_macos():
         print("Homebrew n'est pas installé. Installation de Homebrew...")
         try:
             # Installer Homebrew
-            install_cmd = '/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"'
-            subprocess.run(install_cmd, shell=True, check=True)
+            subprocess.run(
+                ["/bin/bash", "-c",
+                 "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"],
+                check=True,
+            )
             
             # Installer ffmpeg
             print("Installation de ffmpeg via Homebrew...")

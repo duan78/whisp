@@ -433,6 +433,14 @@ def load_user_preferences(conn, key=None):
         return prefs_dict
 
 @ensure_connection
+def delete_user_preference(conn, key):
+    """Supprime une préférence utilisateur (les autres restent intactes)"""
+    cursor = conn.cursor()
+    cursor.execute("DELETE FROM user_preferences WHERE key = ?", (key,))
+    conn.commit()
+    return cursor.rowcount > 0
+
+@ensure_connection
 def save_web_log(conn, timestamp, message, type):
     """
     Sauvegarde un log de l'interface web dans la base de données

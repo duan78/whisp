@@ -1,492 +1,254 @@
 """
-Module de commandes Git pour l'assistant Whisp
+Module de commandes Git pour l'assistant Whisp.
+
+Toutes les commandes s'exécutent dans le dossier du « projet courant »
+(préférence `projet_courant`, voir project_management_commands) et jamais dans
+le dossier de l'assistant lui-même. Sans projet courant, la commande est refusée
+avec un message qui explique comment en choisir un.
 """
 
-import subprocess
-import os
-import pyautogui
 import re
-from text_processing import ecrire_texte_avec_accents
+import subprocess
+
 from input_validation import InputValidator, ValidationError
+from project_management_commands import (
+    MESSAGE_PAS_DE_PROJET,
+    dossier_projet,
+    dossier_projets_par_defaut,
+)
 
 validator = InputValidator()
 
+TIMEOUT_GIT_S = 120
+TIMEOUT_RESEAU_S = 300
 
-def validate_git_url(url: str) -> bool:
-    """Validate that a Git URL is legitimate and safe"""
-    # Check for allowed URL patterns
-    allowed_patterns = [
-        r'^https?://[\w\-\.]+(:\d+)?/[\w\-/\.]+\.git$',  # HTTP(S)
-        r'^https?://[\w\-\.]+(:\d+)?/[\w\-/\.]+$',       # HTTP(S) without .git
-        r'^git@[\w\-\.]+:[\w\-/\.]+\.git$',              # SSH
-        r'^git@[\w\-\.]+:[\w\-/\.]+$',                   # SSH without .git
+
+def validate_git_url(url):
+    """Valide qu'une URL de dépôt Git est légitime et sûre"""
+    motifs = [
+        r'^https?://[\w\-\.]+(:\d+)?/[\w\-/\.]+\.git$',   # HTTP(S)
+        r'^https?://[\w\-\.]+(:\d+)?/[\w\-/\.]+$',        # HTTP(S) sans .git
+        r'^git@[\w\-\.]+:[\w\-/\.]+\.git$',               # SSH
+        r'^git@[\w\-\.]+:[\w\-/\.]+$',                    # SSH sans .git
     ]
-
     url = url.strip()
-
-    for pattern in allowed_patterns:
-        if re.match(pattern, url):
-            return True
-
-    return False
+    return any(re.match(motif, url) for motif in motifs)
 
 
-def validate_branch_name(name: str) -> bool:
-    """Validate Git branch names"""
-    if not name:
+def validate_branch_name(name):
+    """Valide un nom de branche Git (jamais d'option commençant par '-')"""
+    if not name or len(name) > 255:
         return False
-    # Git branch name rules: cannot contain .., ~, ^, :, ?, *, [, space, or start/end with /
-    if re.search(r'[\.\.\~\^\:\?\*\[ ]|^/|/$', name):
+    # Règles Git : pas de .., ~, ^, :, ?, *, [, espace, ni / en début ou fin
+    if re.search(r'[\.\.\~\^\:\?\*\[ ]|^/|/$', name) or name.startswith("-"):
         return False
-    return len(name) <= 255
+    return True
+
+
+def _git(*args, dossier=None, timeout=TIMEOUT_GIT_S):
+    """Lance `git <args>` dans le projet courant. Retourne (réussite, sortie)."""
+    dossier = dossier or dossier_projet()
+    if dossier is None:
+        return False, MESSAGE_PAS_DE_PROJET
+    try:
+        resultat = subprocess.run(
+            ["git", *args], cwd=dossier, capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=timeout,
+        )
+    except FileNotFoundError:
+        return False, "Git n'est pas installé sur ce système"
+    except subprocess.TimeoutExpired:
+        return False, f"La commande git {' '.join(args[:2])} a dépassé {timeout} secondes et a été abandonnée"
+    except (OSError, subprocess.SubprocessError) as e:
+        return False, f"Erreur système : {e}"
+    return resultat.returncode == 0, (resultat.stdout + resultat.stderr).strip()
+
+
+def _courte(sortie, limite=500):
+    sortie = sortie.strip()
+    if len(sortie) > limite:
+        sortie = sortie[:limite].rstrip() + "\n…"
+    return sortie or "(aucune sortie)"
 
 
 def executer_commande_git(texte):
-    """Exécute des commandes Git en fonction du texte transcrit"""
+    """Exécute des commandes Git en fonction du texte transcrit.
+    Retourne None si le texte n'est pas une commande Git."""
     try:
         validator.validate_command(texte)
     except ValidationError as e:
         return f"Erreur de validation: {str(e)}"
 
-    texte = texte.lower()
-    
-    # ===== COMMANDES GIT DE BASE =====
-    if "git status" in texte:
-        try:
-            result = subprocess.run(["git", "status"], capture_output=True, text=True)
-            return f"Statut Git :\n{result.stdout[:500]}..."  # Limiter la sortie
-        except subprocess.SubprocessError:
-            return "Erreur lors de l'exécution de git status"
-        except FileNotFoundError:
-            return "Git n'est pas installé sur ce système"
-        except PermissionError:
-            return "Permission refusée lors de l'accès au dépôt Git"
-        except OSError as e:
-            return f"Erreur système: {str(e)}"
-    
-    elif "git init" in texte:
-        try:
-            subprocess.run(["git", "init"], check=True, capture_output=True)
-            return "Dépôt Git initialisé"
-        except subprocess.SubprocessError:
-            return "Erreur lors de l'initialisation du dépôt Git"
-        except FileNotFoundError:
-            return "Git n'est pas installé sur ce système"
-        except PermissionError:
-            return "Permission refusée lors de l'initialisation du dépôt"
-        except OSError as e:
-            return f"Erreur système: {str(e)}"
-    
-    elif "git clone" in texte:
-        # Extraire l'URL du dépôt
-        match = re.search(r"git clone\s+(https?://\S+|git@\S+)", texte)
-        if match:
-            repo_url = match.group(1)
-            if not validate_git_url(repo_url):
-                return "URL Git non autorisée ou invalide"
-            try:
-                subprocess.run(["git", "clone", repo_url], check=True, capture_output=True)
-                return f"Dépôt cloné depuis {repo_url}"
-            except subprocess.SubprocessError as e:
-                return f"Erreur lors du clonage: {str(e)}"
-            except FileNotFoundError:
-                return "Git n'est pas installé sur ce système"
-            except PermissionError:
-                return "Permission refusée lors du clonage du dépôt"
-            except OSError as e:
-                return f"Erreur système: {str(e)}"
-        else:
-            return "URL du dépôt non spécifiée"
-    
-    # ===== COMMANDES DE STAGING ET COMMIT =====
-    elif "git add" in texte:
-        if "git add tout" in texte or "git add all" in texte:
-            try:
-                subprocess.run(["git", "add", "."], check=True, capture_output=True)
-                return "Tous les fichiers ajoutés au staging"
-            except subprocess.SubprocessError:
-                return "Erreur lors de l'ajout des fichiers"
-            except FileNotFoundError:
-                return "Git n'est pas installé sur ce système"
-            except PermissionError:
-                return "Permission refusée lors de l'ajout des fichiers"
-            except OSError as e:
-                return f"Erreur système: {str(e)}"
-        else:
-            # Extraire le nom du fichier
-            match = re.search(r"git add\s+(\S+)", texte)
-            if match:
-                file_name = match.group(1)
-                try:
-                    subprocess.run(["git", "add", file_name], check=True, capture_output=True)
-                    return f"Fichier {file_name} ajouté au staging"
-                except subprocess.SubprocessError:
-                    return f"Erreur lors de l'ajout de {file_name}"
-                except FileNotFoundError:
-                    return "Git n'est pas installé sur ce système"
-                except PermissionError:
-                    return f"Permission refusée lors de l'ajout de {file_name}"
-                except OSError as e:
-                    return f"Erreur système: {str(e)}"
-            else:
-                return "Nom de fichier non spécifié"
-    
-    elif "git commit" in texte:
-        # Extraire le message de commit
-        match = re.search(r"git commit\s+(?:avec message|message)?\s*[:\"]?(.+?)[\"]?$", texte)
-        if match:
-            commit_msg = match.group(1).strip()
-            try:
-                subprocess.run(["git", "commit", "-m", commit_msg], check=True, capture_output=True)
-                return f"Commit effectué avec le message : {commit_msg}"
-            except subprocess.SubprocessError:
-                return "Erreur lors du commit"
-            except FileNotFoundError:
-                return "Git n'est pas installé sur ce système"
-            except PermissionError:
-                return "Permission refusée lors du commit"
-            except OSError as e:
-                return f"Erreur système: {str(e)}"
-        else:
-            # Si pas de message spécifié, ouvrir l'éditeur de commit
-            try:
-                subprocess.run(["git", "commit"], check=True, capture_output=True)
-                return "Éditeur de commit ouvert"
-            except subprocess.SubprocessError:
-                return "Erreur lors de l'ouverture de l'éditeur de commit"
-            except FileNotFoundError:
-                return "Git n'est pas installé sur ce système"
-            except PermissionError:
-                return "Permission refusée lors de l'ouverture de l'éditeur de commit"
-            except OSError as e:
-                return f"Erreur système: {str(e)}"
-    
-    # ===== COMMANDES DE SYNCHRONISATION =====
-    elif "git pull" in texte:
-        try:
-            result = subprocess.run(["git", "pull"], capture_output=True, text=True, check=True)
-            return f"Pull effectué :\n{result.stdout[:500]}..."
-        except subprocess.SubprocessError:
-            return "Erreur lors du pull"
-        except FileNotFoundError:
-            return "Git n'est pas installé sur ce système"
-        except PermissionError:
-            return "Permission refusée lors du pull"
-        except OSError as e:
-            return f"Erreur système: {str(e)}"
-    
-    elif "git push" in texte:
-        try:
-            result = subprocess.run(["git", "push"], capture_output=True, text=True, check=True)
-            return f"Push effectué :\n{result.stdout[:500]}..."
-        except subprocess.SubprocessError:
-            return "Erreur lors du push"
-        except FileNotFoundError:
-            return "Git n'est pas installé sur ce système"
-        except PermissionError:
-            return "Permission refusée lors du push"
-        except OSError as e:
-            return f"Erreur système: {str(e)}"
-    
-    # ===== COMMANDES DE BRANCHES =====
-    elif "git branch" in texte:
-        if "crée" in texte or "nouvelle" in texte or "créer" in texte:
-            # Extraire le nom de la branche
-            match = re.search(r"branch\s+(?:nommée|appelée)?\s*[:\"]?(.+?)[\"]?$", texte)
-            if match:
-                branch_name = match.group(1).strip()
-                if not validate_branch_name(branch_name):
-                    return "Nom de branche invalide ou non autorisé"
-                try:
-                    subprocess.run(["git", "branch", branch_name], check=True, capture_output=True)
-                    return f"Branche {branch_name} créée"
-                except subprocess.SubprocessError:
-                    return f"Erreur lors de la création de la branche {branch_name}"
-                except FileNotFoundError:
-                    return "Git n'est pas installé sur ce système"
-                except PermissionError:
-                    return f"Permission refusée lors de la création de la branche {branch_name}"
-                except OSError as e:
-                    return f"Erreur système: {str(e)}"
-            else:
-                return "Nom de branche non spécifié"
-        elif "liste" in texte or "affiche" in texte:
-            try:
-                result = subprocess.run(["git", "branch"], capture_output=True, text=True, check=True)
-                return f"Branches :\n{result.stdout}"
-            except subprocess.SubprocessError:
-                return "Erreur lors de l'affichage des branches"
-            except FileNotFoundError:
-                return "Git n'est pas installé sur ce système"
-            except PermissionError:
-                return "Permission refusée lors de l'accès aux branches"
-            except OSError as e:
-                return f"Erreur système: {str(e)}"
-        else:
-            try:
-                result = subprocess.run(["git", "branch"], capture_output=True, text=True, check=True)
-                return f"Branches :\n{result.stdout}"
-            except subprocess.SubprocessError:
-                return "Erreur lors de l'affichage des branches"
-            except FileNotFoundError:
-                return "Git n'est pas installé sur ce système"
-            except PermissionError:
-                return "Permission refusée lors de l'accès aux branches"
-            except OSError as e:
-                return f"Erreur système: {str(e)}"
-    
-    elif "git checkout" in texte or "git basculer" in texte or "git changer de branche" in texte:
-        # Extraire le nom de la branche
-        match = re.search(r"(?:checkout|basculer|changer de branche)\s+(?:vers|sur)?\s*[:\"]?(.+?)[\"]?$", texte)
-        if match:
-            branch_name = match.group(1).strip()
-            if not validate_branch_name(branch_name):
-                return "Nom de branche invalide ou non autorisé"
-            try:
-                subprocess.run(["git", "checkout", branch_name], check=True, capture_output=True)
-                return f"Basculé sur la branche {branch_name}"
-            except subprocess.SubprocessError:
-                return f"Erreur lors du basculement sur {branch_name}"
-            except FileNotFoundError:
-                return "Git n'est pas installé sur ce système"
-            except PermissionError:
-                return f"Permission refusée lors du basculement sur {branch_name}"
-            except OSError as e:
-                return f"Erreur système: {str(e)}"
-        else:
-            return "Nom de branche non spécifié"
-    
-    # ===== COMMANDES DE DIFF ET LOG =====
-    elif "git diff" in texte:
-        try:
-            result = subprocess.run(["git", "diff"], capture_output=True, text=True, check=True)
-            return f"Différences :\n{result.stdout[:500]}..."
-        except subprocess.SubprocessError:
-            return "Erreur lors de l'affichage des différences"
-        except FileNotFoundError:
-            return "Git n'est pas installé sur ce système"
-        except PermissionError:
-            return "Permission refusée lors de l'accès aux différences"
-        except OSError as e:
-            return f"Erreur système: {str(e)}"
-    
-    elif "git log" in texte:
-        try:
-            if "court" in texte or "résumé" in texte:
-                result = subprocess.run(["git", "log", "--oneline", "--graph", "--decorate", "-n", "10"],
-                                      capture_output=True, text=True, check=True)
-            else:
-                result = subprocess.run(["git", "log", "-n", "5"], capture_output=True, text=True, check=True)
-            return f"Historique des commits :\n{result.stdout[:800]}..."
-        except subprocess.SubprocessError:
-            return "Erreur lors de l'affichage de l'historique"
-        except FileNotFoundError:
-            return "Git n'est pas installé sur ce système"
-        except PermissionError:
-            return "Permission refusée lors de l'accès à l'historique"
-        except OSError as e:
-            return f"Erreur système: {str(e)}"
-    
-    # ===== COMMANDES DE STASH =====
-    elif "git stash" in texte:
-        if "sauvegarder" in texte or "créer" in texte:
-            try:
-                subprocess.run(["git", "stash", "push"], check=True, capture_output=True)
-                return "Modifications mises de côté"
-            except subprocess.SubprocessError:
-                return "Erreur lors de la mise de côté des modifications"
-            except FileNotFoundError:
-                return "Git n'est pas installé sur ce système"
-            except PermissionError:
-                return "Permission refusée lors de la mise de côté des modifications"
-            except OSError as e:
-                return f"Erreur système: {str(e)}"
-        elif "appliquer" in texte:
-            try:
-                subprocess.run(["git", "stash", "apply"], check=True, capture_output=True)
-                return "Modifications réappliquées"
-            except subprocess.SubprocessError:
-                return "Erreur lors de la réapplication des modifications"
-            except FileNotFoundError:
-                return "Git n'est pas installé sur ce système"
-            except PermissionError:
-                return "Permission refusée lors de la réapplication des modifications"
-            except OSError as e:
-                return f"Erreur système: {str(e)}"
-        elif "liste" in texte:
-            try:
-                result = subprocess.run(["git", "stash", "list"], capture_output=True, text=True, check=True)
-                return f"Liste des stash :\n{result.stdout}"
-            except subprocess.SubprocessError:
-                return "Erreur lors de l'affichage de la liste des stash"
-            except FileNotFoundError:
-                return "Git n'est pas installé sur ce système"
-            except PermissionError:
-                return "Permission refusée lors de l'accès à la liste des stash"
-            except OSError as e:
-                return f"Erreur système: {str(e)}"
-        else:
-            try:
-                subprocess.run(["git", "stash"], check=True, capture_output=True)
-                return "Modifications mises de côté"
-            except subprocess.SubprocessError:
-                return "Erreur lors de la mise de côté des modifications"
-            except FileNotFoundError:
-                return "Git n'est pas installé sur ce système"
-            except PermissionError:
-                return "Permission refusée lors de la mise de côté des modifications"
-            except OSError as e:
-                return f"Erreur système: {str(e)}"
-    
-    # ===== COMMANDES AVANCÉES =====
-    elif "git reset" in texte:
-        if "hard" in texte:
-            try:
-                subprocess.run(["git", "reset", "--hard", "HEAD"], check=True, capture_output=True)
-                return "Reset hard effectué"
-            except subprocess.SubprocessError:
-                return "Erreur lors du reset hard"
-            except FileNotFoundError:
-                return "Git n'est pas installé sur ce système"
-            except PermissionError:
-                return "Permission refusée lors du reset hard"
-            except OSError as e:
-                return f"Erreur système: {str(e)}"
-        elif "soft" in texte:
-            try:
-                subprocess.run(["git", "reset", "--soft", "HEAD~1"], check=True, capture_output=True)
-                return "Reset soft effectué (annulation du dernier commit)"
-            except subprocess.SubprocessError:
-                return "Erreur lors du reset soft"
-            except FileNotFoundError:
-                return "Git n'est pas installé sur ce système"
-            except PermissionError:
-                return "Permission refusée lors du reset soft"
-            except OSError as e:
-                return f"Erreur système: {str(e)}"
-        else:
-            try:
-                subprocess.run(["git", "reset"], check=True, capture_output=True)
-                return "Reset effectué"
-            except subprocess.SubprocessError:
-                return "Erreur lors du reset"
-            except FileNotFoundError:
-                return "Git n'est pas installé sur ce système"
-            except PermissionError:
-                return "Permission refusée lors du reset"
-            except OSError as e:
-                return f"Erreur système: {str(e)}"
-    
-    elif "git merge" in texte:
-        # Extraire le nom de la branche
-        match = re.search(r"merge\s+(?:avec|de)?\s*[:\"]?(.+?)[\"]?$", texte)
-        if match:
-            branch_name = match.group(1).strip()
-            if not validate_branch_name(branch_name):
-                return "Nom de branche invalide ou non autorisé"
-            try:
-                subprocess.run(["git", "merge", branch_name], check=True, capture_output=True)
-                return f"Fusion avec la branche {branch_name} effectuée"
-            except subprocess.SubprocessError:
-                return f"Erreur lors de la fusion avec {branch_name}"
-            except FileNotFoundError:
-                return "Git n'est pas installé sur ce système"
-            except PermissionError:
-                return f"Permission refusée lors de la fusion avec {branch_name}"
-            except OSError as e:
-                return f"Erreur système: {str(e)}"
-        else:
-            return "Nom de branche non spécifié"
-    
-    # ===== COMMANDES DE CONFIGURATION =====
-    elif "git config" in texte:
-        if "nom utilisateur" in texte or "username" in texte:
-            # Extraire le nom d'utilisateur
-            match = re.search(r"(?:nom utilisateur|username)\s+(?:à|comme|en)?\s*[:\"]?(.+?)[\"]?$", texte)
-            if match:
-                username = match.group(1).strip()
-                try:
-                    subprocess.run(["git", "config", "user.name", username], check=True, capture_output=True)
-                    return f"Nom d'utilisateur Git configuré : {username}"
-                except subprocess.SubprocessError:
-                    return "Erreur lors de la configuration du nom d'utilisateur"
-                except FileNotFoundError:
-                    return "Git n'est pas installé sur ce système"
-                except PermissionError:
-                    return "Permission refusée lors de la configuration du nom d'utilisateur"
-                except OSError as e:
-                    return f"Erreur système: {str(e)}"
-            else:
-                return "Nom d'utilisateur non spécifié"
+    # Le message d'un commit doit garder sa casse d'origine
+    texte_original = texte.strip()
+    texte = texte_original.lower()
 
-        elif "email" in texte:
-            # Extraire l'email
-            match = re.search(r"email\s+(?:à|comme|en)?\s*[:\"]?(.+?)[\"]?$", texte)
-            if match:
-                email = match.group(1).strip()
-                try:
-                    subprocess.run(["git", "config", "user.email", email], check=True, capture_output=True)
-                    return f"Email Git configuré : {email}"
-                except subprocess.SubprocessError:
-                    return "Erreur lors de la configuration de l'email"
-                except FileNotFoundError:
-                    return "Git n'est pas installé sur ce système"
-                except PermissionError:
-                    return "Permission refusée lors de la configuration de l'email"
-                except OSError as e:
-                    return f"Erreur système: {str(e)}"
-            else:
-                return "Email non spécifié"
+    def branche(motif):
+        """Extrait et valide un nom de branche/fichier ; (nom, erreur)."""
+        correspondance = re.search(motif, texte_original, re.IGNORECASE)
+        if not correspondance:
+            return None, "Nom non spécifié"
+        nom = correspondance.group(1).strip().strip('"\'')
+        if not validate_branch_name(nom):
+            return None, f"Nom invalide ou non autorisé : {nom}"
+        return nom, None
 
-        elif "affiche" in texte or "montre" in texte:
-            try:
-                result = subprocess.run(["git", "config", "--list"], capture_output=True, text=True, check=True)
-                return f"Configuration Git :\n{result.stdout[:500]}..."
-            except subprocess.SubprocessError:
-                return "Erreur lors de l'affichage de la configuration"
-            except FileNotFoundError:
-                return "Git n'est pas installé sur ce système"
-            except PermissionError:
-                return "Permission refusée lors de l'accès à la configuration"
-            except OSError as e:
-                return f"Erreur système: {str(e)}"
-    
-    # ===== COMMANDES PERSONNALISÉES =====
-    elif "crée commit conventionnel" in texte or "commit conventionnel" in texte:
-        # Format: type(scope): description
+    # ===== COMMIT CONVENTIONNEL (avant « git commit », dont il contient la phrase) =====
+    if "commit conventionnel" in texte:
         types = ["feat", "fix", "docs", "style", "refactor", "perf", "test", "build", "ci", "chore", "revert"]
-
-        # Déterminer le type
-        type_commit = "feat"  # Par défaut
-        for t in types:
-            if t in texte:
-                type_commit = t
-                break
-
-        # Extraire le scope si présent
-        scope = ""
-        match_scope = re.search(r"scope\s+(?:est|:|comme)?\s*[:\"]?(.+?)[\"]?(?:\s|$)", texte)
-        if match_scope:
-            scope = f"({match_scope.group(1).strip()})"
-
-        # Extraire la description
-        match_desc = re.search(r"(?:description|message)\s+(?:est|:|comme)?\s*[:\"]?(.+?)[\"]?$", texte)
-        if match_desc:
-            description = match_desc.group(1).strip()
-            commit_msg = f"{type_commit}{scope}: {description}"
-
-            try:
-                subprocess.run(["git", "commit", "-m", commit_msg], check=True, capture_output=True)
-                return f"Commit conventionnel effectué : {commit_msg}"
-            except subprocess.SubprocessError:
-                return "Erreur lors du commit conventionnel"
-            except FileNotFoundError:
-                return "Git n'est pas installé sur ce système"
-            except PermissionError:
-                return "Permission refusée lors du commit conventionnel"
-            except OSError as e:
-                return f"Erreur système: {str(e)}"
-        else:
+        type_commit = next((t for t in types if re.search(rf"\b{t}\b", texte)), "chore")
+        scope = re.search(r"\bscope\s+(?:est|:|comme)?\s*[:\"]?(.+?)[\"]?(?:\s|$)", texte_original, re.IGNORECASE)
+        description = re.search(r"(?:description|message)\s+(?:est|:|comme)?\s*[:\"]?(.+?)[\"]?$",
+                                texte_original, re.IGNORECASE)
+        if not description:
             return "Description du commit non spécifiée"
-    
+        message = f"{type_commit}({scope.group(1).strip() if scope else 'general'}): {description.group(1).strip()}"
+        ok, sortie = _git("commit", "-m", message)
+        if not ok:
+            return f"Commit conventionnel impossible : {_courte(sortie, 200)}"
+        return f"Commit conventionnel effectué : {message}"
+
+    # ===== COMMANDES DE BASE =====
+    if "git status" in texte:
+        ok, sortie = _git("status")
+        return f"Statut Git :\n{_courte(sortie)}" if ok else f"git status a échoué : {_courte(sortie, 200)}"
+
+    if "git init" in texte:
+        ok, sortie = _git("init")
+        return "Dépôt Git initialisé" if ok else f"git init a échoué : {_courte(sortie, 200)}"
+
+    if "git clone" in texte:
+        correspondance = re.search(r"git clone\s+(https?://\S+|git@\S+)", texte)
+        if not correspondance:
+            return "URL du dépôt non spécifiée"
+        url = correspondance.group(1)
+        if not validate_git_url(url):
+            return "URL Git non autorisée ou invalide"
+        # Un clone crée un nouveau projet : dans le projet courant, ou dans le dossier des projets
+        dossier = dossier_projet() or dossier_projets_par_defaut()
+        ok, sortie = _git("clone", url, dossier=dossier, timeout=TIMEOUT_RESEAU_S)
+        if not ok:
+            return f"Erreur lors du clonage : {_courte(sortie, 200)}"
+        return f"Dépôt cloné depuis {url} dans {dossier}"
+
+    # ===== STAGING ET COMMIT =====
+    if "git add" in texte:
+        if "tout" in texte or "all" in texte:
+            ok, sortie = _git("add", "-A")
+            return "Tous les fichiers ajoutés au staging" if ok else f"Ajout impossible : {_courte(sortie, 200)}"
+        nom, erreur = branche(r"git add\s+(\S+)")
+        if erreur:
+            return erreur
+        ok, sortie = _git("add", "--", nom)
+        return f"Fichier {nom} ajouté au staging" if ok else f"Ajout de {nom} impossible : {_courte(sortie, 200)}"
+
+    if "git commit" in texte:
+        correspondance = re.search(r"git commit\s+(?:avec message|avec le message|message)?\s*[:\"]?(.+?)[\"]?$",
+                                   texte_original, re.IGNORECASE)
+        if not correspondance or not correspondance.group(1).strip():
+            # Sans message, git ouvrirait un éditeur et bloquerait l'assistant
+            return "Précisez le message : dites « git commit avec message … »"
+        message = correspondance.group(1).strip()
+        ok, sortie = _git("commit", "-m", message)
+        if not ok:
+            return f"Commit impossible : {_courte(sortie, 200)}"
+        return f"Commit effectué avec le message : {message}"
+
+    # ===== SYNCHRONISATION =====
+    if "git pull" in texte:
+        ok, sortie = _git("pull", timeout=TIMEOUT_RESEAU_S)
+        return f"Pull effectué :\n{_courte(sortie)}" if ok else f"Pull impossible : {_courte(sortie, 200)}"
+
+    if "git push" in texte:
+        ok, sortie = _git("push", timeout=TIMEOUT_RESEAU_S)
+        return f"Push effectué :\n{_courte(sortie)}" if ok else f"Push impossible : {_courte(sortie, 200)}"
+
+    # ===== BRANCHES =====
+    if "git branch" in texte:
+        if any(mot in texte for mot in ("crée", "créer", "nouvelle", "nouveau")):
+            nom, erreur = branche(r"branch\s+(?:nomm[ée]e|appel[ée]e)?\s*[:\"]?(.+?)[\"]?$")
+            if erreur:
+                return erreur
+            ok, sortie = _git("branch", nom)
+            return f"Branche {nom} créée" if ok else f"Création de la branche {nom} impossible : {_courte(sortie, 200)}"
+        tout = "tout" in texte or "all" in texte
+        ok, sortie = _git("branch", *(["-a"] if tout else []))
+        return f"Branches :\n{_courte(sortie)}" if ok else f"Affichage des branches impossible : {_courte(sortie, 200)}"
+
+    if "git checkout" in texte or "git basculer" in texte or "git changer de branche" in texte:
+        nom, erreur = branche(r"(?:checkout|basculer|changer de branche)\s+(?:vers|sur)?\s*[:\"]?(.+?)[\"]?$")
+        if erreur:
+            return erreur
+        ok, sortie = _git("checkout", nom)
+        return f"Basculé sur la branche {nom}" if ok else f"Basculement sur {nom} impossible : {_courte(sortie, 200)}"
+
+    if "git merge" in texte:
+        nom, erreur = branche(r"merge\s+(?:avec|de)?\s*[:\"]?(.+?)[\"]?$")
+        if erreur:
+            return erreur
+        ok, sortie = _git("merge", "--no-edit", nom)
+        return f"Fusion avec la branche {nom} effectuée" if ok else f"Fusion avec {nom} impossible : {_courte(sortie, 200)}"
+
+    # ===== DIFF, LOG =====
+    if "git diff" in texte:
+        ok, sortie = _git("diff")
+        return f"Différences :\n{_courte(sortie)}" if ok else f"git diff a échoué : {_courte(sortie, 200)}"
+
+    if "git log" in texte:
+        arguments = ["log", "--oneline", "--graph", "--decorate", "-n", "10"] if ("court" in texte or "résumé" in texte) \
+            else ["log", "-n", "5"]
+        ok, sortie = _git(*arguments)
+        return f"Historique des commits :\n{_courte(sortie, 800)}" if ok else f"git log a échoué : {_courte(sortie, 200)}"
+
+    # ===== STASH =====
+    if "git stash" in texte:
+        if any(mot in texte for mot in ("sauvegarder", "créer", "mettre")):
+            ok, sortie = _git("stash", "push")
+            return "Modifications mises de côté" if ok else f"Stash impossible : {_courte(sortie, 200)}"
+        if "appliquer" in texte:
+            ok, sortie = _git("stash", "apply")
+            return "Modifications réappliquées" if ok else f"Réapplication impossible : {_courte(sortie, 200)}"
+        if any(mot in texte for mot in ("liste", "affiche", "montre")):
+            ok, sortie = _git("stash", "list")
+            return f"Liste des stash :\n{_courte(sortie)}" if ok else f"Stash : {_courte(sortie, 200)}"
+        ok, sortie = _git("stash")
+        return "Modifications mises de côté" if ok else f"Stash impossible : {_courte(sortie, 200)}"
+
+    # ===== RESET =====
+    if "git reset" in texte:
+        if "hard" in texte:
+            # Détruit toutes les modifications non commitées : confirmation explicite requise
+            if "confirme" not in texte:
+                return ("« git reset hard » supprime définitivement toutes les modifications non commitées. "
+                        "Dites « confirme git reset hard » pour l'exécuter.")
+            ok, sortie = _git("reset", "--hard", "HEAD")
+            return "Reset hard effectué" if ok else f"Reset hard impossible : {_courte(sortie, 200)}"
+        if "soft" in texte:
+            ok, sortie = _git("reset", "--soft", "HEAD~1")
+            return "Reset soft effectué (dernier commit annulé, modifications conservées)" if ok \
+                else f"Reset soft impossible : {_courte(sortie, 200)}"
+        ok, sortie = _git("reset")
+        return "Reset effectué (fichiers retirés du staging)" if ok else f"Reset impossible : {_courte(sortie, 200)}"
+
+    # ===== CONFIGURATION (dépositaire du projet courant uniquement) =====
+    if "git config" in texte:
+        if "nom utilisateur" in texte or "username" in texte:
+            correspondance = re.search(r"(?:nom utilisateur|username)\s+(?:à|comme|en)?\s*[:\"]?(.+?)[\"]?$",
+                                       texte_original, re.IGNORECASE)
+            if not correspondance:
+                return "Nom d'utilisateur non spécifié"
+            nom = correspondance.group(1).strip()
+            ok, _ = _git("config", "user.name", nom)
+            return f"Nom d'utilisateur Git configuré : {nom}" if ok else "Configuration du nom impossible"
+        if "email" in texte or "courriel" in texte:
+            correspondance = re.search(r"(?:email|courriel)\s+(?:à|comme|en)?\s*[:\"]?(.+?)[\"]?$",
+                                       texte_original, re.IGNORECASE)
+            if not correspondance:
+                return "Email non spécifié"
+            email = correspondance.group(1).strip()
+            ok, _ = _git("config", "user.email", email)
+            return f"Email Git configuré : {email}" if ok else "Configuration de l'email impossible"
+        ok, sortie = _git("config", "--list", "--local")
+        return f"Configuration Git du projet :\n{_courte(sortie)}" if ok else f"git config a échoué : {_courte(sortie, 200)}"
+
     return None  # Commande non reconnue

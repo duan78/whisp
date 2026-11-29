@@ -37,8 +37,8 @@ class TestCommandProcessingIntegration:
     def test_path_traversal_rejection(self):
         """Test qu'une commande avec traversal est rejetée"""
         result = executer_commande_systeme("ouvre ../../../etc/passwd")
-        # Soit la validation le bloque, soit la commande n'est pas reconnue
-        assert "non autorisée" in result.lower() or "non reconnue" in result.lower() or "erreur" in result.lower()
+        # Soit la validation le bloque, soit ce n'est pas une commande système (None)
+        assert result is None or "non autorisée" in result.lower() or "erreur" in result.lower()
 
     def test_command_validation_chain(self):
         """Test la chaîne complète de validation"""

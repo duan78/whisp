@@ -80,21 +80,27 @@ def appeler_api_mistral(prompt):
     }
     
     try:
-        response = requests.post(url, headers=headers, data=json.dumps(data))
+        response = requests.post(url, headers=headers, data=json.dumps(data), timeout=30)
         response.raise_for_status()
         
         result = response.json()
         if "choices" in result and len(result["choices"]) > 0:
-            reponse = result["choices"][0]["message"]["content"].strip()
+            reponse = result["choices"][0]["message"]["content"]
+            # Selon la version de l'API, le contenu est une liste de blocs de texte
+            if isinstance(reponse, list):
+                reponse = " ".join(bloc.get("text", "") for bloc in reponse if isinstance(bloc, dict))
+            reponse = reponse.strip()
             # S'assurer que la réponse se termine par un point
             if reponse and not reponse.endswith(('.', '!', '?')):
                 reponse += '.'
             return reponse
         else:
-            return "Désolé, je n'ai pas pu obtenir une réponse."
+            return "Désolé, je n'ai pas pu obtenir de réponse."
     
     except requests.exceptions.RequestException as e:
-        return f"Erreur lors de la communication avec l'API Mistral: {str(e)}"
+        # Message commençant par « Erreur: » : il n'est ni répété à voix haute ni collé dans un document
+        return (f"Erreur: impossible de joindre l'API Mistral ({type(e).__name__}). "
+                "Vérifiez votre connexion Internet et votre clé API.")
 
 def est_commande_analyse(texte):
     """

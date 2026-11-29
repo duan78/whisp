@@ -240,3 +240,19 @@ model_cache/
 error_logs/
 crash_logs/
 debug.log
+
+# Données utilisateur générées par l'assistant
+notes/
+records/
+capture_*.png
+temp_tts/
+
+# Rapports d'analyse de sécurité
+bandit-report.json
+bandit.sarif
+safety-report.json
+
+# Réglages locaux des assistants de code (listes d'autorisations, chemins personnels)
+.claude/settings.local.json
+.zcode/
+.video_agent/

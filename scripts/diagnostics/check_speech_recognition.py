@@ -4,6 +4,12 @@ Alternative a PyAudio - Fonctionne avec Python 3.14+
 """
 
 import sys
+from pathlib import Path
+
+# Racine du dépôt : permet de lancer le script depuis n'importe quel dossier.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+import sys
 import os
 
 # Ajouter le repertoire parent au path

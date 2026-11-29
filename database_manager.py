@@ -15,6 +15,7 @@ __all__ = [
     'load_config',
     'save_user_preference',
     'load_user_preferences',
+    'delete_user_preference',
     'save_command_aliases',
     'load_command_aliases',
     'add_command_alias',

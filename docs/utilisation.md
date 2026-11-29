@@ -1,5 +1,16 @@
 # 🎤 Guide d'Utilisation de Whisp Assistant
 
+> ⚠️ **Document partiellement obsolète (non vérifié) — lisez ceci d'abord.**
+>
+> Plusieurs éléments de ce guide **ne correspondent pas au code actuel** : variables
+> d'environnement sans effet, commandes non implémentées, page « Historique » inexistante,
+> `command_processor.ajouter_module()` inexistant, redémarrage par `taskkill /f /im python.exe`
+> (qui tuerait **tous** vos programmes Python — ne le faites pas).
+>
+> **La référence à jour** est la section **Utilisation** du [README](../README.md), ainsi que
+> l'aide énoncée par l'assistant : `aide`, `aide développeur`, `aide productivité`.
+> Pour arrêter Whisp proprement : dites `quitte l'assistant`, ou `Ctrl+C` dans sa console.
+
 ## 🚀 Démarrage Rapide
 
 ### Lancement de l'Assistant

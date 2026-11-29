@@ -5,6 +5,7 @@ Point d'entrée principal de l'assistant vocal Whisp
 import time
 import sys
 import os
+import logging
 import warnings
 import threading
 import signal
@@ -53,16 +54,15 @@ try:
     setup_logging(log_to_file=True, log_to_console=True)
 except Exception as _log_err:
     print(f"Configuration du logging impossible, repli sur basicConfig: {_log_err}")
-    import logging
     logging.basicConfig(level=logging.INFO)
 
-# Importer le module de chargement paresseux
-from lazy_loader import lazy_import, background_load
+logger = logging.getLogger("whisp.main")
 
 # Imports essentiels pour le démarrage
 from os_detection import get_os_type
-from config import set_running, get_running
+from config import set_running, get_running, get_paused, get_stt_engine
 from web_interface import start_web_server, log_to_web, command_to_web, response_to_web
+from web_interface import set_command_processor, set_redemarrage_ecoute
 from error_handler import get_error_handler, ErrorCategory, ErrorSeverity
 
 # Importer le processeur de commandes
@@ -71,21 +71,26 @@ from command_processor import CommandProcessor
 # Initialiser le gestionnaire d'erreurs
 error_handler = get_error_handler()
 
-# Importer speech_recognition de manière paresseuse
-sr = lazy_import('speech_recognition')
+# Fonction d'arrêt des threads de reconnaissance (remplacée dès que le module est chargé)
+arreter_threads_reconnaissance = lambda: None
 
-# Précharger certains modules en arrière-plan pendant que l'interface démarre
-background_threads = []
+# Processeur de commandes (créé au démarrage)
+command_processor = None
 
-# Définir une fonction de secours pour arreter_threads_reconnaissance
-def _dummy_arreter_threads():
-    print("Fonction de secours: arrêt des threads de reconnaissance")
+# État de l'écoute vocale. Un seul accès à la fois : l'interface web peut
+# demander pause, reprise ou changement de moteur pendant que le démarrage est
+# encore en cours.
+ecoute_verrou = threading.RLock()
+ecoute = {
+    "moteur": None,          # VoskSTTEngine du moteur universel (écoute sans PyAudio)
+    "stop": None,            # fonction d'arrêt des moteurs hérités
+    "ecoute_demarree": False,
+}
+NOUVELLE_TENTATIVE_S = 20    # micro indisponible : on réessaie régulièrement (casque allumé après coup)
+_echec_ecoute_signale = False # l'échec de l'écoute n'est signalé dans le journal qu'une fois
 
-# Variable globale pour stocker la fonction
-arreter_threads_reconnaissance = _dummy_arreter_threads
-
-# Fonction pour charger le module de reconnaissance vocale à la demande
 def load_speech_recognition_module():
+    """Charge le module de reconnaissance vocale à la demande"""
     global arreter_threads_reconnaissance
     
     try:
@@ -115,307 +120,249 @@ def load_speech_recognition_module():
             print("Utilisation de fonctions de secours")
             return None, None
 
+def _traiter_texte_reconnu(texte):
+    """Transmet à l'assistant une phrase reconnue par le moteur Vosk"""
+    try:
+        command_processor.process_command(texte, source="voice")
+    except Exception as e:
+        print(f"Erreur lors du traitement de la commande Vosk: {e}")
+        log_to_web(f"Erreur: {e}", "error")
+
+def arreter_ecoute():
+    """Arrête l'écoute vocale en cours (tous moteurs), sans toucher au reste de l'application."""
+    arreter_threads_reconnaissance()
+    if ecoute["stop"] is not None:
+        try:
+            ecoute["stop"](wait_for_stop=False)
+        except Exception as e:
+            logger.debug(f"Arrêt de l'écoute: {e}")
+        ecoute["stop"] = None
+    if ecoute["moteur"] is not None:
+        try:
+            ecoute["moteur"].stop_listening()
+        except Exception as e:
+            logger.debug(f"Arrêt de l'écoute Vosk: {e}")
+    ecoute["ecoute_demarree"] = False
+
+def demarrer_ecoute():
+    """Démarre l'écoute vocale. True si l'assistant écoute.
+
+    Avec Vosk (moteur hors ligne, sans PyAudio), le moteur est conservé pour
+    pouvoir suspendre et reprendre l'écoute sans rouvrir le micro.
+    """
+    with ecoute_verrou:
+        if ecoute["ecoute_demarree"]:
+            return True
+        setup_recognition, start_continuous_listening = load_speech_recognition_module()
+        if setup_recognition is None:
+            log_to_web("Impossible de charger le module de reconnaissance vocale.", "error")
+            return False
+
+        print("Initialisation du système de reconnaissance vocale...")
+        try:
+            recognizer, microphone, stop_listening_fn = setup_recognition()
+        except Exception as e:
+            log_to_web(f"Initialisation de la reconnaissance vocale impossible : {e}", "error")
+            return False
+        if microphone is None:
+            return False
+
+        try:
+            from vosk_sounddevice_stt import VoskSTTEngine
+            est_vosk = isinstance(microphone, VoskSTTEngine)
+        except ImportError:
+            est_vosk = False
+
+        try:
+            if est_vosk:
+                ecoute["moteur"] = microphone
+                microphone.start_listening(callback=_traiter_texte_reconnu)
+                print("✅ Écoute Vosk démarrée")
+            else:
+                if start_continuous_listening is None:
+                    return False
+                ecoute["stop"] = start_continuous_listening(recognizer, microphone, command_processor)
+                if ecoute["stop"] is None:
+                    return False
+        except Exception as e:
+            # Micro absent, occupé ou pilote récalcitrant : l'assistant reste utilisable
+            # depuis l'interface web, et une nouvelle tentative sera faite plus tard.
+            ecoute["moteur"] = None
+            ecoute["stop"] = None
+            logger.debug(f"Écoute vocale indisponible : {e}")
+            global _echec_ecoute_signale
+            if not _echec_ecoute_signale:
+                _echec_ecoute_signale = True
+                log_to_web(f"Écoute vocale indisponible ({str(e)[:200]}) - mode web uniquement. "
+                           "Une nouvelle tentative sera faite automatiquement.", "warning")
+            return False
+        _echec_ecoute_signale = False
+        ecoute["ecoute_demarree"] = True
+        return True
+
+def redemarrer_ecoute(moteur):
+    """Relance l'écoute avec le moteur demandé — appelée par l'interface web après
+    un changement de moteur STT. True si l'écoute a repris."""
+    with ecoute_verrou:
+        arreter_ecoute()
+        if moteur == "vosk":
+            # Le moteur universel Vosk fonctionne sans PyAudio : c'est lui qu'on relance
+            if demarrer_ecoute():
+                return True
+        try:
+            from speech_recognition_module import redemarrer_reconnaissance_vocale
+            return bool(redemarrer_reconnaissance_vocale(command_processor))
+        except Exception as e:
+            log_to_web(f"Redémarrage de la reconnaissance vocale impossible : {e}", "error")
+            return False
+
+def _initialiser_tts():
+    """Initialise la synthèse vocale et salue l'utilisateur (thread de fond)."""
+    try:
+        from tts_module import initialiser_tts, ajouter_texte_a_lire
+        initialiser_tts()
+        ajouter_texte_a_lire("L'assistant vocal est prêt.")
+    except Exception as e:
+        print(f"Erreur lors de l'initialisation du TTS : {e}")
+        error_handler.log_error(ErrorCategory.TTS, f"Error: {e}", ErrorSeverity.MEDIUM)
+
+def _instructions(url, ecoute_ok):
+    """Conseils de démarrage affichés dans la console"""
+    print(f"Assistant vocal prêt. Interface web disponible à l'adresse {url}")
+    if not ecoute_ok:
+        print("Microphone indisponible : l'assistant fonctionne depuis l'interface web.")
+        print("Il réessaiera régulièrement : allumez ou branchez votre micro, ou utilisez le chat.")
+        return
+    print("Parlez maintenant. Dites 'aide' pour connaître les commandes disponibles,")
+    print("'écris' pour commencer la dictée puis 'fin de dictée' pour la terminer,")
+    print("'ouvre le projet <nom>' pour choisir le dossier de travail des commandes de développement,")
+    print("'quitte l'assistant' pour arrêter le programme.")
+
 def assistant_vocal():
     """Fonction principale de l'assistant vocal"""
+    global command_processor
     
-    # Mesurer le temps de démarrage
     start_time = time.time()
-    
-    # Définir l'état initial à running
     set_running(True)
     
     # Démarrer l'interface web en premier pour montrer rapidement quelque chose à l'utilisateur
     print("Démarrage de l'interface web...")
-    start_web_server()
+    url = start_web_server()
     
-    # Journaliser le démarrage
     log_to_web("Assistant vocal en cours d'initialisation...", "info")
-    log_to_web("Interface web disponible à l'adresse http://localhost:5000", "info")
+    log_to_web(f"Interface web disponible à l'adresse {url}", "info")
     
-    # Détecter et afficher le système d'exploitation
     os_type = get_os_type()
     log_to_web(f"Système d'exploitation détecté: {os_type.capitalize()}", "info")
     print(f"Système d'exploitation détecté: {os_type.capitalize()}")
-    
-    # Précharger certains modules en arrière-plan
-    print("Préchargement des modules en arrière-plan...")
-    background_threads.append(background_load('speech_recognition_module'))
-    background_threads.append(background_load('tts_module'))
     
     # Vérifier si ffmpeg est installé (en arrière-plan)
     def check_ffmpeg():
         try:
             import subprocess
-            subprocess.run(["ffmpeg", "-version"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        except (subprocess.CalledProcessError, FileNotFoundError):
+            subprocess.run(["ffmpeg", "-version"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10)
+        except (subprocess.SubprocessError, FileNotFoundError, OSError):
             print("Avertissement: ffmpeg n'est pas installé. Certaines fonctionnalités audio pourraient ne pas fonctionner correctement.")
             print("Exécutez 'python install_ffmpeg.py' pour installer ffmpeg.")
             log_to_web("Avertissement: ffmpeg n'est pas installé. Certaines fonctionnalités audio pourraient ne pas fonctionner correctement.", "warning")
-    
-    # Démarrer la vérification de ffmpeg en arrière-plan
+
     threading.Thread(target=check_ffmpeg, daemon=True).start()
     
-    # Initialisation du processeur de commandes (variable globale)
-    global command_processor
+    # Initialisation du processeur de commandes, partagé avec l'interface web (chat)
     command_processor = CommandProcessor()
-
-    # Rendre le processeur accessible à l'interface web (chat /process_command)
-    from web_interface import set_command_processor
     set_command_processor(command_processor)
+    set_redemarrage_ecoute(redemarrer_ecoute)
+
+    # Synthèse vocale en arrière-plan : elle salue l'utilisateur une fois prête
+    threading.Thread(target=_initialiser_tts, daemon=True).start()
     
-    # Charger le module de reconnaissance vocale à la demande
-    setup_recognition, start_continuous_listening = load_speech_recognition_module()
-    
-    if setup_recognition is None:
-        log_to_web("Erreur critique: Impossible de charger le module de reconnaissance vocale", "error")
-        print("Erreur critique: Impossible de charger le module de reconnaissance vocale")
-        return
-    
-    # Initialisation du recognizer et du microphone avec backend universel
+    # Écoute vocale
     print("Initialisation du système de reconnaissance vocale...")
-    recognizer, microphone, stop_listening_fn = setup_recognition()
-
-    # Vérifier si le microphone est disponible
-    microphone_available = microphone is not None
-
-    if not microphone_available:
-        log_to_web("Microphone non disponible - Mode web uniquement", "warning")
+    ecoute_ok = demarrer_ecoute()
+    derniere_tentative = time.time()
+    if not ecoute_ok:
+        log_to_web("Microphone non disponible - mode web uniquement", "warning")
         print("\n=== MODE DÉGRADÉ ===")
         print("Le microphone n'est pas disponible.")
-        print("L'assistant fonctionne en mode web uniquement.")
-        print("Utilisez l'interface sur http://localhost:5000")
+        print(f"L'assistant fonctionne en mode web uniquement : {url}")
         print("===================\n")
-
-        # Afficher les instructions d'installation si disponibles
         try:
             from platform_audio_config import get_installation_instructions
             print(get_installation_instructions())
         except ImportError:
             print("\nPour activer la reconnaissance vocale, installez sounddevice:")
             print("   pip install sounddevice vosk")
-            print("\nOu téléchargez un modèle Vosk:")
-            print("   https://alphacephei.com/vosk/models")
     else:
-        # Afficher des informations sur le backend utilisé
         try:
             from universal_audio_backend import get_universal_backend
-            backend = get_universal_backend()
-            info = backend.get_backend_info()
-
+            info = get_universal_backend().get_backend_info()
             if info['current_backend']:
-                backend_name = info['current_backend']
-                print(f"\n✅ Backend audio actif: {backend_name}")
+                hors_ligne = next((b.get('offline') for b in info['available_backends']
+                                   if b['name'] == info['current_backend']), None)
+                print(f"\n✅ Backend audio actif: {info['current_backend']}"
+                      + ("  (hors ligne)" if hors_ligne else "  (en ligne)"))
+                log_to_web(f"Backend audio: {info['current_backend']}", "info")
+        except Exception:
+            pass  # information de confort seulement
 
-                # Informer sur offline/online
-                current_backend_info = next(
-                    (b for b in info['available_backends'] if b['name'] == backend_name),
-                    None
-                )
-                if current_backend_info and current_backend_info.get('offline'):
-                    print("   Reconnaissance offline activée (pas besoin de connexion internet)")
-                else:
-                    print("   Reconnaissance online active (connexion internet requise)")
-
-                log_to_web(f"Backend audio: {backend_name}", "info")
-        except ImportError:
-            pass  # Silencieux si le module n'est pas disponible
-
-    # S'assurer que tous les threads précédents sont arrêtés
-    arreter_threads_reconnaissance()
-    
-    # Initialisation du TTS de manière progressive
-    def init_tts():
-        try:
-            # Import à la demande pour réduire le temps de démarrage
-            from tts_module import initialiser_tts, coqui_available, load_coqui_model, lire_texte
-
-            print("Initialisation du moteur TTS...")
-            # initialiser_tts() charge le moteur sauvegardé en base
-            # (edge_tts, piper, pyttsx3, gtts...) ou le meilleur défaut
-            # selon la plateforme — ne pas le remplacer ici.
-            initialiser_tts()
-            
-            # Précharger le modèle CoquiTTS en arrière-plan si disponible
-            if coqui_available:
-                print("Préchargement du modèle CoquiTTS en arrière-plan...")
-                
-                def preload_tts_model():
-                    try:
-                        model, _ = load_coqui_model()
-                        if model is not None:
-                            # Obtenir le nom du modèle directement depuis la fonction
-                            model_name = model.model_name if hasattr(model, 'model_name') else "modèle inconnu"
-                            print(f"Modèle CoquiTTS préchargé avec succès: {model_name}")
-                            log_to_web(f"Modèle CoquiTTS préchargé: {model_name}", "info")
-                        else:
-                            print("Échec du préchargement du modèle CoquiTTS")
-                    except Exception as e:
-                        print(f"Erreur lors du préchargement du modèle CoquiTTS: {e}")
-                
-                # Démarrer le préchargement en arrière-plan
-                threading.Thread(target=preload_tts_model, daemon=True).start()
-            else:
-                print("CoquiTTS non disponible sur ce système")
-                
-            print("Moteur TTS initialisé avec succès")
-            
-            # Tester avec une phrase courte
-            lire_texte("L'assistant vocal est prêt.")
-            
-            return True
-        except Exception as e:
-            print(f"Erreur lors de l'initialisation du TTS : {e}")
-            print("Utilisation d'un moteur TTS de secours")
-            try:
-                # pyttsx3 d'abord (offline), puis edge_tts, puis gTTS
-                from tts_module import definir_moteur_tts
-                for fallback in ('pyttsx3', 'edge_tts', 'gtts'):
-                    if definir_moteur_tts(fallback):
-                        print(f"Moteur TTS de secours: {fallback}")
-                        break
-            except (OSError, RuntimeError, ValueError) as e:
-                error_handler.log_error(ErrorCategory.GENERAL, f"Error: {e}", ErrorSeverity.MEDIUM)
-            return False
-    
-    # Initialiser le TTS en arrière-plan
-    tts_thread = threading.Thread(target=init_tts, daemon=True)
-    tts_thread.start()
-    
-    # Afficher les instructions pendant que le TTS s'initialise
-    if microphone_available:
-        print("Assistant vocal prêt. Parlez maintenant...")
-        print("Interface web disponible à l'adresse http://localhost:5000")
-        print("Dites 'écris' ou 'dictée' pour commencer la dictée, puis 'fin de dictée' pour terminer.")
-        print("Dites 'aide' pour connaître les commandes générales disponibles.")
-        print("Dites 'aide développeur' pour les commandes spécifiques au développement.")
-        print("Dites 'quitte l'assistant' pour arrêter le programme.")
-    else:
-        print("Assistant web prêt (mode sans microphone).")
-        print("Interface web disponible à l'adresse http://localhost:5000")
-        print("Utilisez l'interface web pour interagir avec l'assistant.")
-
-    # Attendre que le TTS soit initialisé avant de démarrer l'écoute
-    tts_thread.join(timeout=5.0)  # Attendre max 5 secondes
-
-    # Démarrage de l'écoute continue en arrière-plan avec traitement asynchrone
-    stop_listening = None
-    if microphone_available:
-        print("Démarrage de l'écoute continue...")
-
-        # Vérifier si c'est un moteur Vosk
-        from vosk_sounddevice_stt import VoskSTTEngine
-        is_vosk_engine = isinstance(microphone, VoskSTTEngine)
-
-        if is_vosk_engine:
-            # Utiliser directement le moteur Vosk
-            try:
-                # Créer un callback pour traiter les résultats
-                def vosk_callback(text):
-                    try:
-                        command_processor.process_command(text)
-                    except Exception as e:
-                        print(f"Erreur lors du traitement de la commande Vosk: {e}")
-                        log_to_web(f"Erreur: {e}", "error")
-
-                microphone.start_listening(callback=vosk_callback)
-                stop_listening = microphone.stop_listening
-                print("✅ Écoute Vosk démarrée")
-            except Exception as e:
-                print(f"Erreur lors du démarrage de l'écoute Vosk: {e}")
-                log_to_web(f"Écoute vocale indisponible ({e}) - mode web uniquement", "warning")
-                stop_listening = None
-        else:
-            # Utiliser le système d'écoute continue classique
-            try:
-                stop_listening = start_continuous_listening(recognizer, microphone, command_processor)
-            except Exception as e:
-                print(f"Erreur lors du démarrage de l'écoute: {e}")
-                log_to_web(f"Erreur lors du démarrage de l'écoute: {e}", "error")
-                stop_listening = None
-    else:
-        print("Écoute vocale désactivée (microphone non disponible)")
-    
-    # Calculer et afficher le temps de démarrage
+    _instructions(url, ecoute_ok)
     startup_time = time.time() - start_time
     print(f"Assistant vocal démarré en {startup_time:.2f} secondes")
     log_to_web(f"Assistant vocal démarré en {startup_time:.2f} secondes", "info")
-    
-    # Configurer un gestionnaire de signal pour CTRL+C
-    import signal
-    
+
+    # Gestionnaire de signal pour CTRL+C : arrêt immédiat
     def signal_handler(sig, frame):
         print("\nInterruption par l'utilisateur - Arrêt immédiat...")
         set_running(False)
-        
-        # Arrêter le TTS immédiatement sans attendre
-        try:
-            from tts_module import arreter_tts_immediatement
-            arreter_tts_immediatement()
-        except Exception:
-            pass
-        
-        # Arrêter l'écoute sans attendre
-        if stop_listening:
-            stop_listening(wait_for_stop=False)
-        
-        # Forcer l'arrêt des threads de reconnaissance vocale
-        try:
-            arreter_threads_reconnaissance()
-        except Exception:
-            pass
-        
-        print("Assistant vocal arrêté.")
-        
-        # Forcer la sortie immédiate du programme
+        _arreter_tout()
         os._exit(0)
-    
-    # Installer le gestionnaire de signal
+
     signal.signal(signal.SIGINT, signal_handler)
     
-    # Maintenir le programme en cours d'exécution
+    # Boucle principale : applique la pause demandée depuis l'interface web et
+    # réessaie le micro s'il manquait au démarrage.
+    pause_appliquee = False
+    while get_running():
+        time.sleep(0.1)
+
+        pause_demandee = get_paused()
+        if pause_demandee != pause_appliquee:
+            with ecoute_verrou:
+                if pause_demandee:
+                    arreter_ecoute()
+                    print("Écoute vocale suspendue (pause).")
+                elif not demarrer_ecoute():
+                    print("Reprise impossible : microphone toujours indisponible.")
+            pause_appliquee = pause_demandee
+
+        if not ecoute["ecoute_demarree"] and not pause_demandee and time.time() - derniere_tentative >= NOUVELLE_TENTATIVE_S:
+            derniere_tentative = time.time()
+            with ecoute_verrou:
+                if demarrer_ecoute():
+                    print("Microphone disponible : écoute vocale démarrée.")
+                    log_to_web("Microphone disponible : écoute vocale démarrée.", "info")
+
+    print("Arrêt demandé")
+    _arreter_tout()
+    print("Assistant vocal arrêté.")
+    # Sortie immédiate et fiable : les threads d'écoute et de synthèse sont des threads daemon
+    os._exit(0)
+
+
+def _arreter_tout():
+    """Arrête l'écoute, la synthèse vocale et ce qui reste en cours."""
+    set_running(False)
+    with ecoute_verrou:
+        try:
+            arreter_ecoute()
+        except Exception as e:
+            print(f"Erreur lors de l'arrêt de l'écoute: {e}")
     try:
-        if microphone_available and stop_listening is not None:
-            print("Assistant vocal en écoute continue. Utilisez Ctrl+C pour quitter.")
-        elif microphone_available:
-            print("Écoute vocale indisponible - assistant en mode web uniquement. Utilisez Ctrl+C pour quitter.")
-        else:
-            print("Assistant web en cours d'exécution. Utilisez Ctrl+C pour quitter.")
-        while get_running():
-            time.sleep(0.1)
-            # Vérifier périodiquement si l'état a changé
-            if not get_running():
-                if microphone_available:
-                    print("Arrêt demandé par commande vocale")
-                else:
-                    print("Arrêt demandé")
-                break
-    finally:
-        # Arrêt de l'écoute en arrière-plan
-        set_running(False)
-        
-        # Arrêter le TTS immédiatement
-        try:
-            from tts_module import arreter_tts_immediatement
-            print("Arrêt du moteur TTS...")
-            arreter_tts_immediatement()
-        except Exception as e:
-            print(f"Erreur lors de l'arrêt du TTS : {e}")
-        
-        # Arrêter l'écoute sans attendre
-        if stop_listening:
-            stop_listening(wait_for_stop=False)
-            
-        # Forcer l'arrêt des threads de reconnaissance vocale
-        try:
-            arreter_threads_reconnaissance()
-        except Exception as e:
-            print(f"Erreur lors de l'arrêt des threads: {e}")
-        
-        print("Assistant vocal arrêté.")
-        
-        # Forcer la sortie du programme
-        print("Sortie du programme...")
-        os._exit(0)  # Utiliser os._exit() pour une sortie immédiate et fiable
+        from tts_module import arreter_tts_immediatement
+        arreter_tts_immediatement()
+    except Exception as e:
+        print(f"Erreur lors de l'arrêt du TTS : {e}")
+
 
 if __name__ == "__main__":
     assistant_vocal()

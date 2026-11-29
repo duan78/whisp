@@ -1,3 +1,9 @@
+
+import sys
+from pathlib import Path
+
+# Racine du dépôt : permet de lancer le script depuis n'importe quel dossier.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 #!/usr/bin/env python3
 """
 Script de test pour vérifier les backends audio disponibles
@@ -107,7 +113,7 @@ def test_platform_info():
             else:
                 print(f"   ℹ️  Plateforme Windows {platform.machine()}")
         except (OSError, RuntimeError, AttributeError) as e:
-            error_handler.log_error(ErrorCategory.AUDIO, f"Audio error: {e}", ErrorSeverity.MEDIUM)
+            print(f"   Erreur: {e}")
             pass
 
 def test_installation_recommendations(results: Dict[str, bool]):
