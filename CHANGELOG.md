@@ -137,6 +137,14 @@ dans un navigateur réel, et sous Linux via Docker pour Python 3.10, 3.12 et 3.1
   `mistralai` (inutilisés) ; ajoutés `sounddevice`, `soundfile`, `requests` (utilisés mais
   non déclarés) ; `faster-whisper` devient optionnel
 - `edge-tts>=7.4.1` : les versions antérieures sont refusées par le service Microsoft (403)
+- **L'application ne démarrait pas sans serveur audio** : l'import de `sounddevice` (qui initialise
+  PortAudio) échoue sur une machine Linux sans serveur PulseAudio. Toute erreur d'initialisation
+  est désormais traitée comme « audio indisponible » et Whisp bascule en mode web uniquement
+  (constaté sur les runners CI Ubuntu, corrigé et couvert par 5 tests)
+- Job sécurité de la CI : `bandit` (sévérité moyenne et plus) est bloquant, `pip-audit` reste
+  informatif ; les 13 constatations de `bandit` sont traitées (dont : modèle Whisper French
+  téléchargé à une révision figée, téléchargement du modèle Vosk avec délai limite, champs
+  autorisés filtrés à la construction de la requête SQL de mise à jour d'un ticket)
 - Workflow CI refait (actions à jour, matrix Windows/Linux × 3.10/3.12/3.14, `xvfb`) ;
   40 noms indéfinis (`error_handler` non importé) corrigés
 - Scripts de diagnostic lançables depuis n'importe quel dossier ; 5 scripts de vérification
@@ -148,9 +156,9 @@ dans un navigateur réel, et sous Linux via Docker pour Python 3.10, 3.12 et 3.1
 
 ### Tests
 
-- 226 tests (102 avant) : routage des commandes et projet courant, interface web (Host, XSS,
+- 231 tests (102 avant) : routage des commandes et projet courant, interface web (Host, XSS,
   pause, réglages vocaux), synthèse vocale comportementale (les anciens tests TTS ne
-  vérifiaient que l'existence des fonctions)
+  vérifiaient que l'existence des fonctions), démarrage sans serveur audio
 
 ### Connu, non traité dans cette version
 

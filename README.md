@@ -296,7 +296,7 @@ whisp/
 ### Tests unitaires et d'intégration
 
 ```bash
-pytest                      # 226 tests, sans son ni effet sur la machine
+pytest                      # 231 tests, sans son ni effet sur la machine
 pytest --cov=.              # avec la couverture
 pytest tests/unit/test_command_routing.py   # routage des commandes, projet courant
 pytest tests/unit/test_web_security.py      # interface web : Host, XSS, pause
