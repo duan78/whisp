@@ -5,6 +5,7 @@ Flask Blueprints (and the application module itself) can import the same
 mutable singletons and helper functions.
 """
 
+import atexit
 import queue
 import threading
 import time
@@ -162,16 +163,74 @@ def add_log(message, type="info"):
             context={"source": "web_interface", "function": "add_log"}
         )
 
-    # Enregistrer le log dans la base de données
-    try:
-        # Importer le module de base de données
-        from database_manager import save_web_log
+    # Écrit en base par lots, depuis un fil dédié : chaque ligne faisait une transaction
+    # (avec nettoyage de la table) sur le fil de la commande en cours
+    with _journal_verrou:
+        _journal_entrees.append((timestamp, message, type))
+        presse = len(_journal_entrees) >= _JOURNAL_TAILLE_LOT
+    if presse:
+        _journal_reveil.put("lot")
+    _demarrer_journal()
 
-        # Enregistrer le log dans la base de données
-        save_web_log(timestamp, message, type)
+
+_JOURNAL_TAILLE_LOT = 50
+_journal_entrees = []
+_journal_verrou = threading.Lock()
+_journal_reveil = queue.Queue()
+_journal_verrou_demarrage = threading.Lock()
+_journal_thread = None
+
+
+def vider_journal_web():
+    """Écrit en base les lignes de journal en attente ; retourne le nombre écrit."""
+    with _journal_verrou:
+        entrees = _journal_entrees[:]
+        _journal_entrees.clear()
+    if not entrees:
+        return 0
+    try:
+        from database_manager import save_web_logs
+        save_web_logs(entrees)
+        return len(entrees)
     except Exception as e:
         # Ne pas bloquer l'application si l'enregistrement en base échoue
-        print(f"Erreur lors de l'enregistrement du log en base de données: {e}")
+        print(f"Erreur lors de l'enregistrement des logs en base de données: {e}")
+        return 0
+
+
+def _boucle_journal():
+    """Écrit le journal en base toutes les deux secondes, ou dès qu'un lot est prêt."""
+    while True:
+        try:
+            if _journal_reveil.get(timeout=2.0) is None:
+                return
+        except queue.Empty:
+            pass
+        vider_journal_web()
+
+
+def _demarrer_journal():
+    """Lance le fil d'écriture du journal (une seule fois)."""
+    global _journal_thread
+    with _journal_verrou_demarrage:
+        if _journal_thread is None or not _journal_thread.is_alive():
+            _journal_thread = threading.Thread(target=_boucle_journal, daemon=True, name="whisp-journal-web")
+            _journal_thread.start()
+
+
+def arreter_journal_web():
+    """Arrête le fil d'écriture et écrit ce qui est en attente ; retourne le nombre écrit."""
+    global _journal_thread
+    with _journal_verrou_demarrage:
+        fil, _journal_thread = _journal_thread, None
+    if fil is not None:
+        _journal_reveil.put(None)
+        fil.join(timeout=5)
+    return vider_journal_web()
+
+
+# Les dernières lignes sont écrites à la fermeture de l'application
+atexit.register(arreter_journal_web)
 
 def add_command(command):
     """Enregistre une commande utilisateur"""

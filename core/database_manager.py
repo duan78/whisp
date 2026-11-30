@@ -460,17 +460,31 @@ def save_web_log(conn, timestamp, message, type):
         (timestamp, message, type)
     )
 
-    # Limiter le nombre de logs dans la base de données (garder les 1000 plus récents)
-    cursor.execute('''
-    DELETE FROM web_logs
-    WHERE id NOT IN (
-        SELECT id FROM web_logs
-        ORDER BY id DESC
-        LIMIT 1000
-    )
-    ''')
+    _limiter_web_logs(cursor)
 
     conn.commit()
+
+
+def _limiter_web_logs(cursor):
+    """Garde les 1000 entrées les plus récentes (les identifiants croissent)."""
+    cursor.execute("DELETE FROM web_logs WHERE id <= (SELECT MAX(id) FROM web_logs) - 1000")
+
+
+@ensure_connection
+def save_web_logs(conn, entrees):
+    """Écrit en une transaction des logs de l'interface web.
+
+    Args:
+        conn: Connexion à la base de données
+        entrees: Liste de (timestamp, message, type)
+    """
+    if not entrees:
+        return
+    cursor = conn.cursor()
+    cursor.executemany("INSERT INTO web_logs (timestamp, message, type) VALUES (?, ?, ?)", entrees)
+    _limiter_web_logs(cursor)
+    conn.commit()
+
 
 @ensure_connection
 def get_web_logs(conn, limit=50, type=None):
@@ -521,6 +535,51 @@ def get_web_logs(conn, limit=50, type=None):
         })
 
     return logs
+
+def _limiter_historique(cursor, engine):
+    """Garde les 100 points d'historique les plus récents du moteur."""
+    cursor.execute(
+        """DELETE FROM stt_metrics_history
+           WHERE engine = ? AND id NOT IN (
+               SELECT id FROM stt_metrics_history
+               WHERE engine = ?
+               ORDER BY timestamp DESC
+               LIMIT 100
+           )""",
+        (engine, engine)
+    )
+
+
+@ensure_connection
+def save_stt_metrics(conn, engine, valeurs, historique=None):
+    """Écrit en une transaction les métriques d'un moteur, et un point d'historique le cas
+    échéant.
+
+    Une écriture par métrique, chacune avec sa connexion et sa synchronisation disque,
+    bloquait le fil de la parole après chaque phrase.
+
+    Args:
+        conn: Connexion à la base de données
+        engine: Moteur STT (speechrecognition, whisper, vosk, whisper_ct2)
+        valeurs: Métriques à enregistrer, {clé: valeur}
+        historique: (requêtes, succès, erreurs, latence moyenne, durée audio moyenne,
+            nombre de mots, nombre de caractères), ou None
+    """
+    cursor = conn.cursor()
+    horodatage = datetime.datetime.now().isoformat()
+    cursor.executemany(
+        "INSERT OR REPLACE INTO stt_metrics (engine, metric_key, metric_value, updated_at) VALUES (?, ?, ?, ?)",
+        [(engine, cle, json.dumps(valeur) if isinstance(valeur, (list, dict)) else str(valeur), horodatage)
+         for cle, valeur in valeurs.items()])
+    if historique:
+        cursor.execute(
+            """INSERT INTO stt_metrics_history
+               (engine, timestamp, requests, success, errors, avg_latency, avg_audio_duration, word_count, char_count)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (engine, horodatage) + tuple(historique))
+        _limiter_historique(cursor, engine)
+    conn.commit()
+
 
 @ensure_connection
 def save_stt_metric(conn, engine, metric_key, metric_value):
@@ -643,17 +702,7 @@ def save_stt_metrics_history(conn, engine, requests, success, errors, avg_latenc
          avg_latency, avg_audio_duration, word_count, char_count)
     )
 
-    # Limiter le nombre d'entrées d'historique (garder les 100 plus récentes par moteur)
-    cursor.execute(
-        """DELETE FROM stt_metrics_history
-           WHERE engine = ? AND id NOT IN (
-               SELECT id FROM stt_metrics_history
-               WHERE engine = ?
-               ORDER BY timestamp DESC
-               LIMIT 100
-           )""",
-        (engine, engine)
-    )
+    _limiter_historique(cursor, engine)
 
     conn.commit()
 

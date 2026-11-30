@@ -1933,6 +1933,7 @@ def update_stt_metrics(engine, success=True, latency=0, audio_duration=0, text="
     # Enregistrer la latence
     if latency > 0:
         metrics["latencies"].append(latency)
+        del metrics["latencies"][:-100]     # seules les 100 dernières valeurs servent
         metrics["last_latency"] = latency
         
         # Calculer les statistiques de latence
@@ -1944,6 +1945,7 @@ def update_stt_metrics(engine, success=True, latency=0, audio_duration=0, text="
     # Enregistrer la durée audio
     if audio_duration > 0:
         metrics["audio_durations"].append(audio_duration)
+        del metrics["audio_durations"][:-100]
         metrics["last_audio_duration"] = audio_duration
         
         # Calculer la durée audio moyenne
@@ -1968,7 +1970,7 @@ def update_stt_metrics(engine, success=True, latency=0, audio_duration=0, text="
     # Sauvegarder les métriques dans la base de données
     try:
         # Importer le module de base de données
-        from database_manager import save_stt_metric, save_stt_metrics_history
+        from database_manager import save_stt_metrics
         
         # Sauvegarder les métriques principales dans la base de données
         # Nous ne sauvegardons pas les listes complètes pour des raisons de performance
@@ -1991,22 +1993,15 @@ def update_stt_metrics(engine, success=True, latency=0, audio_duration=0, text="
         if engine == "whisper" and "cost" in metrics:
             metrics_to_save["cost"] = metrics["cost"]
         
-        # Sauvegarder chaque métrique
-        for key, value in metrics_to_save.items():
-            save_stt_metric(engine, key, str(value))
-            
-        # Sauvegarder un point d'historique toutes les 10 requêtes
-        if metrics["requests"] % 10 == 0:
-            save_stt_metrics_history(
-                engine=engine,
-                requests=metrics["requests"],
-                success=metrics["success"],
-                errors=metrics["errors"],
-                avg_latency=metrics["avg_latency"],
-                avg_audio_duration=metrics["avg_audio_duration"],
-                word_count=metrics["word_count"],
-                char_count=metrics["char_count"]
-            )
+        # Une seule transaction : une écriture par métrique (13 par phrase), chacune avec
+        # sa connexion et sa synchronisation disque, bloquait le fil de la parole
+        historique = None
+        if metrics["requests"] % 10 == 0:     # un point d'historique toutes les 10 requêtes
+            historique = (metrics["requests"], metrics["success"], metrics["errors"],
+                          metrics["avg_latency"], metrics["avg_audio_duration"],
+                          metrics["word_count"], metrics["char_count"])
+        threading.Thread(target=save_stt_metrics, args=(engine, metrics_to_save, historique),
+                         daemon=True, name="whisp-metriques-stt").start()
     except Exception as e:
         print(f"Erreur lors de la sauvegarde des métriques dans la base de données: {e}")
         import traceback
