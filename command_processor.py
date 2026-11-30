@@ -62,6 +62,7 @@ from project_management_commands import (
 from web_dev_commands import executer_commande_web_dev
 from database_commands import executer_commande_database
 from reminder_commands import executer_commande_rappel, start_reminder_checker
+from timers import executer_commande as executer_commande_minuteur
 from search_commands import executer_commande_recherche
 from file_commands import executer_commande_fichier
 from screen_context import decrire_contexte_ecran
@@ -455,6 +456,13 @@ class CommandProcessor:
                 executer_commande_accessibilite,
                 # Commandes de traduction (prioritaires pour éviter les conflits)
                 executer_commande_traduction,
+                # Rappels (« rappelle-moi … », « supprime le rappel … ») : en tête, sinon
+                # « définis un rappel … » partait en recherche web et « affiche les
+                # rappels » en navigation entre applications
+                executer_commande_rappel,
+                # Minuteurs, pomodoro, chronomètre : avant la navigation, qui lisait
+                # « lance un pomodoro » comme le lancement d'une application
+                executer_commande_minuteur,
                 # Commandes d'analyse (prioritaires pour éviter les conflits)
                 executer_commande_analyse,
                 # Commandes de navigateur (prioritaires pour les opérations sur les onglets et sites web)
@@ -476,7 +484,6 @@ class CommandProcessor:
                 self._dans_projet(executer_commande_projet),
                 self._dans_projet(executer_commande_web_dev),
                 self._dans_projet(executer_commande_database),
-                executer_commande_rappel,
                 executer_commande_fichier
             ]
             

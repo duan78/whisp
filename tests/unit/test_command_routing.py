@@ -22,11 +22,12 @@ from command_processor import CommandProcessor, COMMANDE_NON_RECONNUE, MESSAGE_P
 
 HANDLERS = [
     "executer_commande_projet_courant", "executer_commande_accessibilite", "executer_commande_traduction",
+    "executer_commande_rappel", "executer_commande_minuteur",
     "executer_commande_analyse", "executer_commande_navigateur", "executer_commande_souris",
     "executer_commande_recherche", "executer_commande_lecture_ecran", "executer_commande_clavier",
     "executer_commande_systeme", "executer_commande_productivite", "executer_commande_git",
     "executer_commande_dev", "executer_commande_projet", "executer_commande_web_dev",
-    "executer_commande_database", "executer_commande_rappel", "executer_commande_fichier",
+    "executer_commande_database", "executer_commande_fichier",
 ]
 
 
@@ -458,3 +459,22 @@ class TestArretDUrgence:
         assert "arrêt d'urgence" in resultat
         processeur._sims["executer_commande_recherche"].assert_not_called()
         processeur._sims["executer_commande_clavier"].assert_not_called()
+
+
+class TestRappelsEtMinuteursEnTete:
+    """« définis un rappel … » partait en recherche web, « lance un pomodoro » en
+    navigation entre applications (lancement d'une application), « combien de temps
+    reste-t-il » au modèle de langage."""
+
+    def test_rappel_avant_la_recherche_web(self, processeur):
+        processeur._sims["executer_commande_rappel"].return_value = "C'est noté : réunion, dans 1 heure."
+        assert processeur._executer("définis un rappel de réunion dans une heure", "web") == \
+            "C'est noté : réunion, dans 1 heure."
+        processeur._sims["executer_commande_recherche"].assert_not_called()
+
+    def test_minuteur_avant_la_navigation_et_le_modele(self, processeur):
+        processeur._sims["executer_commande_minuteur"].return_value = "Pomodoro de 25 minutes démarré."
+        assert processeur._executer("lance un pomodoro", "web") == "Pomodoro de 25 minutes démarré."
+        processeur._fenetre.assert_not_called()
+        processeur._sims["executer_commande_analyse"].assert_not_called()
+        processeur._sims["executer_commande_productivite"].assert_not_called()

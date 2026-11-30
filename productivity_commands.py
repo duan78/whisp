@@ -182,26 +182,8 @@ def executer_commande_productivite(texte):
         return "Présentation terminée"
     
     # ===== COMMANDES DE GESTION DU TEMPS =====
-    elif "démarre un minuteur" in texte or "lance un chronomètre" in texte:
-        # Extraire la durée si spécifiée
-        duree = None
-        mots = texte.split()
-        for i, mot in enumerate(mots):
-            if mot.isdigit() and i < len(mots) - 1:
-                duree = int(mot)
-                unite = mots[i+1]
-                if "minute" in unite:
-                    duree *= 60
-                elif "heure" in unite:
-                    duree *= 3600
-                break
-        
-        if duree:
-            # Utiliser une notification simple après le délai
-            temps_fin = datetime.now().strftime("%H:%M:%S")
-            return f"Minuteur de {duree} secondes démarré. Il se terminera à {temps_fin}"
-        else:
-            return "Durée du minuteur non spécifiée ou non reconnue"
+    # Minuteurs, pomodoros, chronomètre : module timers, appelé en tête de la chaîne de
+    # traitement (command_processor). Ces commandes étaient simulées ici.
     
     elif "quelle est la date" in texte:
         date = datetime.now().strftime("%A %d %B %Y")
@@ -408,21 +390,6 @@ def executer_commande_productivite(texte):
                 error_handler.log_error(ErrorCategory.PRODUCTIVITY, f"Subprocess error: {e}", ErrorSeverity.MEDIUM)
                 return "Erreur lors de l'ouverture du dossier de notes"
     
-    # ===== COMMANDES DE GESTION DU TEMPS AMÉLIORÉES =====
-    elif "démarre un pomodoro" in texte:
-        # Extraire la durée si spécifiée
-        duree = 25  # Durée par défaut en minutes
-        match = re.search(r"de\s+(\d+)\s+minutes", texte)
-        if match:
-            duree = int(match.group(1))
-        
-        # Calculer l'heure de fin
-        now = datetime.now()
-        end_time = now + datetime.timedelta(minutes=duree)
-        end_time_str = end_time.strftime("%H:%M")
-        
-        # Afficher un message
-        return f"Pomodoro de {duree} minutes démarré. Fin à {end_time_str}. Concentrez-vous sur votre tâche !"
         
     # ===== COMMANDES DE PRODUCTIVITÉ MULTIÉCRAN =====
     elif any(cmd in texte for cmd in ["organise les fenêtres sur tous les écrans", "organise en multiécran", 

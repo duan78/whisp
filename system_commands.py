@@ -171,9 +171,10 @@ def executer_commande_systeme(texte):
         elif "productivité" in texte:
             return """Commandes de productivité disponibles :
             
-            - Gestion des rappels :
-              'crée un rappel [description] à [heure]', 'crée un rappel [description] dans [X minutes/heures]',
-              'crée un rappel [description] le [jour] [mois]', 'liste des rappels', 'supprime le rappel [id]'
+            - Rappels (annoncés à voix haute à l'heure choisie) :
+              'rappelle-moi de [faire quelque chose] dans [durée]' (dans 20 minutes, dans une heure et demie),
+              'rappelle-moi de [faire quelque chose] à [heure]' (à 15 h 30, demain à 9 h, le 12 mars),
+              'liste mes rappels', 'supprime le rappel [numéro ou mots de sa description]'
               
             - Prise de notes :
               'note rapide: [contenu]', 'ajoute à mes notes: [contenu]', 'affiche mes notes',
@@ -191,8 +192,9 @@ def executer_commande_systeme(texte):
               'ouvre le fichier [nom]', 'liste les fichiers [dossier]'
               
             - Gestion du temps :
-              'démarre un pomodoro de [X] minutes', 'démarre une pause de [X] minutes',
-              'quelle est la date', 'démarre un minuteur de [X] minutes/heures'
+              'minuteur de [durée]' ou 'minuteur pour [nom] de [durée]', 'annule le minuteur',
+              'combien de temps reste-t-il', 'lance un pomodoro (de [X] minutes)', 'annule le pomodoro',
+              'lance le chronomètre', 'arrête le chronomètre', 'quelle est la date'
               
             - Raccourcis personnalisés :
               'crée un raccourci [nom] pour [commande]', 'exécute le raccourci [nom]'

@@ -121,6 +121,8 @@ QUESTIONS_LOCALES = re.compile(
     r"|d[ée]finis\s+(?:un\s+|le\s+|mon\s+|ma\s+|une\s+)?(?:rappel|t[âa]che|projet|minuteur|chrono)\b"
     r"|qu'est-ce\s+que\s+tu\s+sais\s+faire"
     r"|quelles?\s+sont\s+tes\s+capacit[ée]s"
+    r"|combien\s+de\s+temps\s+reste"     # minuteurs en cours (module timers)
+    r"|o[uù]\s+en\s+est\s+(?:le\s+|mon\s+)?minuteur"
     r")"
 )
 

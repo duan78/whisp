@@ -127,7 +127,7 @@ Changelog = "https://github.com/duan78/whisp/blob/master/CHANGELOG.md"
 # lancée depuis le dépôt.
 [tool.setuptools]
 py-modules = [
-    "accessibility_commands", "analysis_commands", "api_security",
+    "accessibility_commands", "analysis_commands", "analyse_temps", "api_security",
     "audio_optimization", "base_command_module", "browser_commands",
     "bug_tracker", "cache_manager", "command_aliases", "command_optimization",
     "command_processor", "config", "cuda_path_fixer", "database_commands",
@@ -137,7 +137,7 @@ py-modules = [
     "keyboard_commands", "lazy_loader", "logger_config", "main",
     "math_optimization", "mot_declencheur", "mouse_commands", "os_detection",
     "platform_audio_config", "platform_utils", "productivity_commands",
-    "project_management_commands", "reminder_commands", "screen_context",
+    "project_management_commands", "reminder_commands", "timers", "screen_context",
     "screen_reader", "screen_reader_commands", "search_commands",
     "set_mistral_api_key", "shortcuts_database", "speech_recognition_module",
     "stt_engine_factory", "system_commands", "text_processing", "tts_module",

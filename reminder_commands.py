@@ -1,26 +1,48 @@
 """
-Module de gestion des rappels et de l'agenda pour l'assistant Whisp
+Module de gestion des rappels pour l'assistant Whisp.
+
+Un rappel est une phrase et un moment (« rappelle-moi de sortir les poubelles dans
+20 minutes », « rappelle-moi à 15 h 30 d'appeler Paul »). À l'heure dite, il est annoncé
+par tous les canaux disponibles : voix, sonnerie, notification de bureau et journal de
+l'interface web.
 """
 
-import os
-import json
 import datetime
 import re
-import time
 import threading
-import pyautogui
+
 from plyer import notification
+
+from analyse_temps import decrire_duree, decrire_heure, decrire_moment, normaliser, parse_moment
+from database_manager import ensure_connection
 from input_validation import InputValidator, ValidationError
 
 validator = InputValidator()
 
-from database_manager import ensure_connection
+# Sur le texte sans accents ni majuscules (« cree », « definit »…)
+_RE_CREATION = re.compile(
+    r"rappell?e?[ -]?moi"
+    r"|\b(?:cree|creer|ajoute|ajouter|nouveau|nouvelle|definis|definir|programme|programmer"
+    r"|note|noter|pose|poser|mets|mettre)\s+(?:un|une|le|la|mon|ma|du)\s+rappel\b",
+    re.IGNORECASE)
+_RE_LISTE = re.compile(
+    r"\b(?:liste[rz]?\s+(?:des\s+|les\s+|mes\s+)?rappels|affiche[rz]?\s+(?:les\s+|mes\s+)?rappels"
+    r"|montre[rz]?\s+(?:les\s+|mes\s+)?rappels|voi[srz]?\s+(?:les\s+|mes\s+)?rappels"
+    r"|quels?\s+(?:sont\s+)?(?:mes\s+|les\s+)?rappels|mes\s+rappels)\b",
+    re.IGNORECASE)
+_RE_SUPPRESSION = re.compile(
+    r"\b(?:supprime[rz]?|efface[rz]?|enleve[rz]?)\s+(?:(?:les?|la|un|une|mon|ma|mes|tous|toutes|ce|cette)\s+){0,2}rappels?\b",
+    re.IGNORECASE)
+# Mots qui relient la description au moment (« de », « d' », « pour »…)
+_RE_LIAISON_DEBUT = re.compile(r"^(?:(?:de|des|du|pour|à|que|au|et|donc)\s+|(?:d'|l'|qu'))", re.IGNORECASE)
+_RE_LIAISON_FIN = re.compile(r"\s+(?:de|d'|à|pour|le|la|les)$", re.IGNORECASE)
+
 
 @ensure_connection
 def load_reminders(conn):
     """Charge les rappels depuis la base de données"""
     cursor = conn.cursor()
-    
+
     # Créer la table si elle n'existe pas
     cursor.execute('''
     CREATE TABLE IF NOT EXISTS reminders (
@@ -32,11 +54,11 @@ def load_reminders(conn):
     )
     ''')
     conn.commit()
-    
+
     # Charger les rappels
     cursor.execute("SELECT * FROM reminders")
     rows = cursor.fetchall()
-    
+
     reminders_data = {"reminders": []}
     for row in rows:
         reminders_data["reminders"].append({
@@ -46,14 +68,15 @@ def load_reminders(conn):
             "created_at": row["created_at"],
             "completed": bool(row["completed"])
         })
-    
+
     return reminders_data
+
 
 @ensure_connection
 def save_reminders(conn, reminders_data):
     """Enregistre les rappels dans la base de données"""
     cursor = conn.cursor()
-    
+
     # Créer la table si elle n'existe pas
     cursor.execute('''
     CREATE TABLE IF NOT EXISTS reminders (
@@ -64,10 +87,10 @@ def save_reminders(conn, reminders_data):
         completed INTEGER NOT NULL
     )
     ''')
-    
+
     # Supprimer tous les rappels existants
     cursor.execute("DELETE FROM reminders")
-    
+
     # Insérer les nouveaux rappels
     for reminder in reminders_data["reminders"]:
         cursor.execute(
@@ -80,249 +103,207 @@ def save_reminders(conn, reminders_data):
                 1 if reminder["completed"] else 0
             )
         )
-    
+
     conn.commit()
 
-def check_reminders():
-    """Vérifie les rappels et affiche des notifications pour ceux qui sont dus.
 
-    Le corps est protégé : sans cela, une seule exception (notification
-    indisponible, base verrouillée...) tuerait silencieusement la chaîne de
-    vérifications planifiées.
-    """
+# ---------------------------------------------------------------- annonces
+
+def _annoncer(rappel):
+    """Annonce un rappel dû par tous les canaux disponibles ; True si au moins un a
+    fonctionné. Le rappel n'est marqué comme donné que dans ce cas : sinon il sera
+    réessayé à la vérification suivante."""
+    texte = f"Rappel : {rappel['description']}"
+    canaux = 0
     try:
-        reminders_data = load_reminders()
-        current_time = datetime.datetime.now()
-
-        for reminder in reminders_data["reminders"]:
-            if not reminder["completed"]:
-                reminder_time = datetime.datetime.fromisoformat(reminder["time"])
-                if current_time >= reminder_time:
-                    # Afficher une notification
-                    try:
-                        notification.notify(
-                            title="Rappel Whisp",
-                            message=reminder["description"],
-                            timeout=10
-                        )
-                    except Exception as e:
-                        print(f"Impossible d'afficher la notification de rappel: {e}")
-
-                    # Marquer le rappel comme complété
-                    reminder["completed"] = True
-
-        # Enregistrer les modifications
-        save_reminders(reminders_data)
+        from tts_module import ajouter_texte_a_lire, jouer_bip
+        threading.Thread(target=jouer_bip, daemon=True, name="whisp-bip-rappel").start()
+        if ajouter_texte_a_lire(texte):
+            canaux += 1
     except Exception as e:
-        print(f"Erreur lors de la vérification des rappels: {e}")
+        print(f"Rappel : voix indisponible ({e})")
+    try:
+        from web_interface import log_to_web
+        log_to_web(f"⏰ {texte}", "info")
+        canaux += 1
+    except Exception:
+        pass
+    try:
+        notification.notify(title="Rappel Whisp", message=rappel["description"], timeout=10)
+        canaux += 1
+    except Exception as e:
+        print(f"Rappel : notification de bureau indisponible ({e})")
+    return canaux > 0
 
-    # Planifier la prochaine vérification dans 1 minute
-    minuteur = threading.Timer(60, check_reminders)
-    minuteur.daemon = True
-    minuteur.start()
 
-# Garde-fou : CommandProcessor est recréé à chaque redémarrage de la
-# reconnaissance vocale ; sans ce flag, chaque redémarrage lancerait une
-# chaîne de vérification supplémentaire (notifications en double).
-_reminder_checker_started = False
+def verifier_rappels():
+    """Annonce les rappels dont l'heure est venue ; retourne ceux qui ont été annoncés."""
+    maintenant = datetime.datetime.now()
+    rappels_data = load_reminders()
+    annonces = []
+    for rappel in rappels_data["reminders"]:
+        if rappel["completed"]:
+            continue
+        try:
+            du = maintenant >= datetime.datetime.fromisoformat(rappel["time"])
+        except ValueError:
+            print(f"Rappel {rappel['id']} : date illisible ({rappel['time']!r}), il est ignoré")
+            du = False
+        if du and _annoncer(rappel):
+            rappel["completed"] = True
+            annonces.append(rappel)
+    if annonces:
+        save_reminders(rappels_data)
+    return annonces
+
+
+_arret = threading.Event()
+_thread = None
+
+
+def boucle_rappels(intervalle=20):
+    """Vérifie les rappels jusqu'à l'arrêt de l'assistant. La première vérification est
+    immédiate : un rappel manqué pendant un arrêt est annoncé au démarrage."""
+    while True:
+        try:
+            verifier_rappels()
+        except Exception as e:
+            print(f"Erreur lors de la vérification des rappels: {e}")
+        if _arret.wait(intervalle):
+            return
+
 
 def start_reminder_checker():
-    """Démarre le vérificateur de rappels en arrière-plan (une seule fois)"""
-    global _reminder_checker_started
-    if _reminder_checker_started:
+    """Démarre la vérification des rappels en arrière-plan (une seule fois).
+
+    CommandProcessor est recréé à chaque redémarrage de la reconnaissance vocale :
+    sans ce garde-fou, chaque redémarrage lancerait une boucle de plus."""
+    global _thread
+    if _thread is not None and _thread.is_alive():
         return
-    _reminder_checker_started = True
-    minuteur = threading.Timer(5, check_reminders)
-    minuteur.daemon = True
-    minuteur.start()
+    _arret.clear()
+    _thread = threading.Thread(target=boucle_rappels, daemon=True, name="whisp-rappels")
+    _thread.start()
+
+
+def stop_reminder_checker():
+    """Arrête la boucle de vérification (tests, arrêt de l'assistant)."""
+    _arret.set()
+
+
+# ---------------------------------------------------------------- commandes
+
+def _description(avant, apres):
+    """Ce qui reste autour du moment, sans les mots de liaison : « de prendre le
+    médicament » donne « prendre le médicament » ; « de réunion » donne « réunion »."""
+    texte = " ".join(morceau.strip(" ,;:!?\"'«»-") for morceau in (avant, apres)
+                     if morceau.strip(" ,;:!?\"'«»-"))
+    precedent = None
+    while precedent != texte:
+        precedent = texte
+        texte = _RE_LIAISON_FIN.sub("", _RE_LIAISON_DEBUT.sub("", texte)).strip()
+    return texte
+
+
+def creer_rappel(texte, position, texte_d_origine=None):
+    """« rappelle-moi <description> <moment> » : le texte commence au déclencheur,
+    « position » est sa fin. « texte_d_origine » est la même phrase avec sa casse."""
+    reste = texte[position:]
+    moment, debut, fin, libelle = parse_moment(reste)
+    if moment is None:
+        if libelle:
+            return f"Impossible de programmer ce rappel : {libelle}."
+        return ("Quand ? Dites par exemple « rappelle-moi de sortir les poubelles dans 20 minutes » "
+                "ou « rappelle-moi à 15 h 30 d'appeler Paul ».")
+
+    if texte_d_origine is not None and len(texte_d_origine) == len(texte):
+        avant, apres = texte_d_origine[position:position + debut], texte_d_origine[position + fin:]
+    else:
+        avant, apres = reste[:debut], reste[fin:]
+    description = _description(avant, apres)
+
+    # NB : max()+1 et non len()+1 — après des suppressions, len()+1
+    # produirait un id déjà utilisé (IntegrityError à l'insertion)
+    rappels_data = load_reminders()
+    rappels_data["reminders"].append({
+        "id": max((r["id"] for r in rappels_data["reminders"]), default=0) + 1,
+        "description": description or "c'est l'heure",
+        "time": moment.isoformat(),
+        "created_at": datetime.datetime.now().isoformat(),
+        "completed": False
+    })
+    save_reminders(rappels_data)
+    return f"C'est noté : {rappels_data['reminders'][-1]['description']}, {libelle}."
+
+
+def lister_rappels():
+    maintenant = datetime.datetime.now()
+    en_attente = [r for r in load_reminders()["reminders"] if not r["completed"]]
+    if not en_attente:
+        return "Vous n'avez aucun rappel en attente."
+    morceaux = []
+    for rappel in sorted(en_attente, key=lambda r: r["time"]):
+        moment = datetime.datetime.fromisoformat(rappel["time"])
+        reste = moment - maintenant
+        quand = f"dans {decrire_duree(reste)} (à {decrire_heure(moment)})" if reste < datetime.timedelta(hours=2) \
+            else decrire_moment(moment, maintenant)
+        morceaux.append(f"numéro {rappel['id']}, {rappel['description']}, {quand}")
+    return ("Votre rappel : " if len(morceaux) == 1 else "Vos rappels : ") + " ; ".join(morceaux) + "."
+
+
+def supprimer_rappel(texte, position, commande):
+    """Supprime un rappel par son numéro, par des mots de sa description, ou tous
+    (« supprime tous les rappels », « supprime les rappels »). « commande » est la partie
+    de la phrase qui a déclenché la suppression."""
+    reste = texte[position:].strip(" .!?")
+    rappels_data = load_reminders()
+    rappels = rappels_data["reminders"]
+    if not rappels:
+        return "Vous n'avez aucun rappel."
+
+    numero = re.match(r"(\d+)", reste)
+    tout = re.search(r"\b(?:tous|toutes)\b", commande) or ("rappels" in commande and not reste)
+    if numero:
+        cibles = [r for r in rappels if r["id"] == int(numero.group(1))]
+        if not cibles:
+            return f"Aucun rappel numéro {numero.group(1)}. Dites « liste mes rappels » pour les voir."
+    elif tout:
+        cibles = list(rappels)
+    else:
+        # « le rappel de Paul » : on cherche « Paul », pas « de »
+        mots = _RE_LIAISON_DEBUT.sub("", reste).split()
+        if not mots:
+            return "Quel rappel ? Donnez son numéro (« supprime le rappel 3 ») ou des mots de sa description."
+        cibles = [r for r in rappels if all(mot in normaliser(r["description"]) for mot in mots)]
+        if not cibles:
+            return f"Aucun rappel ne correspond à « {reste} »."
+
+    for rappel in cibles:
+        rappels.remove(rappel)
+    save_reminders(rappels_data)
+    if len(cibles) == 1:
+        return f"Rappel supprimé : {cibles[0]['description']}."
+    return f"{len(cibles)} rappels supprimés."
+
 
 def executer_commande_rappel(texte):
-    """Exécute des commandes de gestion des rappels et de l'agenda"""
+    """Exécute une commande de rappel ; None si le texte n'en est pas une."""
     try:
         validator.validate_command(texte)
     except ValidationError as e:
         return f"Erreur de validation: {str(e)}"
 
-    texte = texte.lower()
-    
-    # ===== GESTION DES RAPPELS =====
-    if "crée un rappel" in texte or "ajoute un rappel" in texte or "nouveau rappel" in texte:
-        # Extraire la description du rappel
-        match_desc = re.search(r"rappel\s+(?:pour|de)?\s*[:\"]?(.+?)[\"]?(?:\s+(?:à|pour|dans|le)|$)", texte)
-        if not match_desc:
-            return "Description du rappel non spécifiée"
-        
-        description = match_desc.group(1).strip()
-        
-        # Extraire l'heure du rappel
-        time_str = None
-        reminder_time = None
-        
-        # Chercher une heure spécifique (format HH:MM)
-        match_time = re.search(r"à\s+(\d{1,2})[h:](\d{2})", texte)
-        if match_time:
-            hour = int(match_time.group(1))
-            minute = int(match_time.group(2))
-            
-            # Créer l'heure du rappel
-            now = datetime.datetime.now()
-            reminder_time = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
-            
-            # Si l'heure est déjà passée, ajouter un jour
-            if reminder_time < now:
-                reminder_time += datetime.timedelta(days=1)
-            
-            time_str = reminder_time.strftime("%H:%M")
-        
-        # Chercher un délai relatif (dans X minutes/heures)
-        match_delay = re.search(r"dans\s+(\d+)\s+(minute|heure|jour)s?", texte)
-        if match_delay:
-            amount = int(match_delay.group(1))
-            unit = match_delay.group(2)
-            
-            now = datetime.datetime.now()
-            
-            if unit == "minute":
-                reminder_time = now + datetime.timedelta(minutes=amount)
-                time_str = f"{amount} minute(s)"
-            elif unit == "heure":
-                reminder_time = now + datetime.timedelta(hours=amount)
-                time_str = f"{amount} heure(s)"
-            elif unit == "jour":
-                reminder_time = now + datetime.timedelta(days=amount)
-                time_str = f"{amount} jour(s)"
-        
-        # Chercher une date spécifique
-        match_date = re.search(r"le\s+(\d{1,2})\s+(\w+)(?:\s+à\s+(\d{1,2})[h:](\d{2}))?", texte)
-        if match_date:
-            day = int(match_date.group(1))
-            month_str = match_date.group(2).lower()
-            
-            # Convertir le nom du mois en numéro
-            months = {
-                "janvier": 1, "février": 2, "mars": 3, "avril": 4, "mai": 5, "juin": 6,
-                "juillet": 7, "août": 8, "septembre": 9, "octobre": 10, "novembre": 11, "décembre": 12
-            }
-            
-            if month_str in months:
-                month = months[month_str]
-                
-                # Obtenir l'année actuelle
-                now = datetime.datetime.now()
-                year = now.year
-                
-                # Si le mois est déjà passé, utiliser l'année suivante
-                if month < now.month:
-                    year += 1
-                
-                # Heure par défaut (midi)
-                hour = 12
-                minute = 0
-                
-                # Si une heure est spécifiée
-                if match_date.group(3) and match_date.group(4):
-                    hour = int(match_date.group(3))
-                    minute = int(match_date.group(4))
-                
-                try:
-                    reminder_time = datetime.datetime(year, month, day, hour, minute)
-                    time_str = reminder_time.strftime("%d %B %Y à %H:%M")
-                except ValueError:
-                    return "Date invalide"
-        
-        if not reminder_time:
-            return "Heure du rappel non spécifiée ou non reconnue"
-        
-        # Charger les rappels existants
-        reminders_data = load_reminders()
-        
-        # Créer un nouveau rappel
-        # NB : max()+1 et non len()+1 — après des suppressions, len()+1
-        # produirait un id déjà utilisé (IntegrityError à l'insertion)
-        new_reminder = {
-            "id": max((r["id"] for r in reminders_data["reminders"]), default=0) + 1,
-            "description": description,
-            "time": reminder_time.isoformat(),
-            "created_at": datetime.datetime.now().isoformat(),
-            "completed": False
-        }
-        
-        # Ajouter le rappel
-        reminders_data["reminders"].append(new_reminder)
-        
-        # Enregistrer les rappels
-        save_reminders(reminders_data)
-        
-        return f"Rappel ajouté : {description} pour {time_str}"
-    
-    elif any(cmd in texte for cmd in ["liste des rappels", "affiche les rappels", "montre les rappels",
-                                     "quels sont mes rappels", "quels rappels", "mes rappels"]):
-        # Charger les rappels
-        reminders_data = load_reminders()
-        
-        if not reminders_data["reminders"]:
-            return "Aucun rappel enregistré"
-        
-        # Filtrer par statut si spécifié
-        status_filter = None
-        if "à venir" in texte or "futurs" in texte:
-            status_filter = False
-        elif "passés" in texte or "complétés" in texte:
-            status_filter = True
-        
-        # Construire la liste des rappels
-        reminders_list = []
-        current_time = datetime.datetime.now()
-        
-        for reminder in reminders_data["reminders"]:
-            reminder_time = datetime.datetime.fromisoformat(reminder["time"])
-            is_past = current_time >= reminder_time
-            
-            if status_filter is None or reminder["completed"] == status_filter:
-                status_icon = "✓" if reminder["completed"] else "⏰"
-                time_str = reminder_time.strftime("%d/%m/%Y %H:%M")
-                reminders_list.append(f"{status_icon} {reminder['id']}. {reminder['description']} ({time_str})")
-        
-        if not reminders_list:
-            return f"Aucun rappel {'passé' if status_filter else 'à venir'}"
-        
-        return "Liste des rappels :\n" + "\n".join(reminders_list)
-    
-    elif "supprime le rappel" in texte or "efface le rappel" in texte:
-        # Extraire l'ID du rappel
-        match = re.search(r"rappel\s+(?:numéro|id|identifiant)?\s*[:\"]?(\d+)[\"]?", texte)
-        if match:
-            reminder_id = int(match.group(1))
-            
-            # Charger les rappels
-            reminders_data = load_reminders()
-            
-            # Rechercher le rappel par ID
-            for i, reminder in enumerate(reminders_data["reminders"]):
-                if reminder["id"] == reminder_id:
-                    # Supprimer le rappel
-                    deleted_reminder = reminders_data["reminders"].pop(i)
-                    
-                    # Enregistrer les rappels
-                    save_reminders(reminders_data)
-                    
-                    return f"Rappel {reminder_id} supprimé : {deleted_reminder['description']}"
-            
-            return f"Rappel {reminder_id} non trouvé"
-        else:
-            return "ID de rappel non spécifié"
-    
-    # ===== GESTION DE L'AGENDA =====
-    elif "ajoute un événement" in texte or "nouvel événement" in texte:
-        # Extraire la description de l'événement
-        match_desc = re.search(r"événement\s+(?:pour|de)?\s*[:\"]?(.+?)[\"]?(?:\s+(?:à|pour|dans|le)|$)", texte)
-        if not match_desc:
-            return "Description de l'événement non spécifiée"
-        
-        description = match_desc.group(1).strip()
-        
-        # Extraire la date de l'événement (similaire aux rappels)
-        # Pour simplifier, on utilise le même format que pour les rappels
-        return f"Événement ajouté à l'agenda : {description}"
-    
-    return None  # Commande non reconnue
+    texte_min = texte.lower().strip(" .!?")
+    reperes = normaliser(texte_min)
+    if len(reperes) != len(texte_min):
+        texte_min = reperes   # longueurs différentes (ligatures) : on travaille sur ce texte
+
+    declencheur = _RE_CREATION.search(reperes)
+    if declencheur:
+        return creer_rappel(texte_min, declencheur.end(), texte.strip(" .!?"))
+    if _RE_LISTE.search(reperes):
+        return lister_rappels()
+    declencheur = _RE_SUPPRESSION.search(reperes)
+    if declencheur:
+        return supprimer_rappel(texte_min, declencheur.end(), normaliser(declencheur.group(0)))
+    return None
