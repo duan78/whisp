@@ -1,554 +1,427 @@
 /**
- * Module de gestion par lots pour l'interface finetune
- * Ajoute les fonctionnalités de sélection multiple et actions groupées
+ * Gestion par lots de la page finetune : sélection multiple et actions groupées
+ * (changement de split, sauvegarde des transcriptions, suppression).
+ *
+ * La sélection existe dans toutes les vues : cases ajoutées aux cartes (grille, liste,
+ * compacte) et cases natives du tableau. Les actions appellent les routes
+ * /api/finetune/batch_*. La page fournit window.allSamples, window.displaySamples(),
+ * window.modifiedSamples, window.groupSamplesByTranscription() et
+ * window.retirerEchantillons().
  */
 
-(function() {
+(function () {
     'use strict';
 
-    // État global pour la sélection multiple
-    const batchState = {
-        multiSelectMode: false,
-        selectedSamples: new Set(),
-        modifiedSamples: new Map(),
-        lastSelectedIndex: -1,
-        shiftKeyPressed: false
+    const etat = {
+        modeSelection: false,
+        selection: new Set(),
+        dernierIndex: -1,
+        shiftEnfoncee: false,
+        enSynchronisation: false
     };
 
-    // Cache des éléments DOM fréquemment utilisés
-    const domCache = {
-        bulkBar: null,
-        selectedCount: null,
-        selectAllCheckbox: null,
-        samplesContainer: null
-    };
+    const CHAMPS_TRANSCRIPTION = '.transcription-textarea, .transcription-inline-edit';
+    const CLES_FICHIERS = ['audio_path', 'text_path', 'json_path'];
 
-    /**
-     * Initialise le module de traitement par lots
-     */
-    function initBatchModule() {
-        cacheDOMElements();
-        setupEventListeners();
-        setupKeyboardShortcuts();
+    const element = (id) => document.getElementById(id);
+
+    function echantillon(id) {
+        return (window.allSamples || []).find(sample => sample.id === id);
     }
 
-    /**
-     * Met en cache les éléments DOM fréquemment utilisés
-     */
-    function cacheDOMElements() {
-        domCache.bulkBar = document.getElementById('bulk-selection-bar');
-        domCache.selectedCount = document.getElementById('selected-count');
-        domCache.selectAllCheckbox = document.getElementById('select-all-checkbox');
-        domCache.samplesContainer = document.getElementById('samples-container');
+    function echantillonsSelectionnes() {
+        return Array.from(etat.selection).map(echantillon).filter(Boolean);
     }
 
-    /**
-     * Configure les écouteurs d'événements
-     */
-    function setupEventListeners() {
-        // Toggle mode sélection multiple
-        document.getElementById('enable-multi-select').addEventListener('change', function(e) {
-            toggleMultiSelectMode(e.target.checked);
-        });
-
-        // Sélectionner tout
-        domCache.selectAllCheckbox.addEventListener('change', function(e) {
-            selectAll(e.target.checked);
-        });
-
-        // Actions groupées
-        document.getElementById('bulk-set-train').addEventListener('click', () => bulkChangeSplit('train'));
-        document.getElementById('bulk-set-validation').addEventListener('click', () => bulkChangeSplit('validation'));
-        document.getElementById('bulk-set-test').addEventListener('click', () => bulkChangeSplit('test'));
-        document.getElementById('bulk-save').addEventListener('click', bulkSaveTranscriptions);
-        document.getElementById('bulk-delete').addEventListener('click', bulkDeleteSamples);
-        document.getElementById('clear-selection').addEventListener('click', clearSelection);
-
-        // Détection du shift pour la multi-sélection
-        document.addEventListener('keydown', (e) => {
-            if (e.key === 'Shift') batchState.shiftKeyPressed = true;
-        });
-
-        document.addEventListener('keyup', (e) => {
-            if (e.key === 'Shift') batchState.shiftKeyPressed = false;
-        });
-
-        // Observer les changements dans le conteneur des échantillons
-        const observer = new MutationObserver(() => {
-            if (batchState.multiSelectMode) {
-                addCheckboxesToSamples();
-            }
-        });
-
-        observer.observe(domCache.samplesContainer, {
-            childList: true,
-            subtree: true
-        });
+    /** Cartes ou lignes du tableau actuellement affichées, dans l'ordre. */
+    function elementsAffiches() {
+        return Array.from(document.querySelectorAll('.sample-card, tr[id^="sample-row-"]'));
     }
 
-    /**
-     * Configure les raccourcis clavier
-     */
-    function setupKeyboardShortcuts() {
-        document.addEventListener('keydown', function(e) {
-            // Ignorer si on est dans un champ de texte
-            if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') {
-                return;
-            }
+    function idDe(cible) {
+        return cible.classList.contains('sample-card')
+            ? cible.id.replace('sample-', '')
+            : cible.id.replace('sample-row-', '');
+    }
 
-            // M - Toggle mode multi-sélection
-            if (e.key === 'm' || e.key === 'M') {
-                e.preventDefault();
-                const checkbox = document.getElementById('enable-multi-select');
-                checkbox.checked = !checkbox.checked;
-                toggleMultiSelectMode(checkbox.checked);
-            }
+    function showNotification(message, type = 'info') {
+        if (window.showNotification) {
+            window.showNotification(message, type);
+            return;
+        }
+        // Repli : aucun HTML, le message peut provenir du serveur
+        console[type === 'danger' ? 'error' : 'log'](message);
+    }
 
-            // Ctrl+A - Sélectionner tout
-            if (e.ctrlKey && e.key === 'a') {
-                e.preventDefault();
-                if (batchState.multiSelectMode) {
-                    selectAll(true);
+    // ------------------------------------------------------------ sélection
+
+    function majBarre() {
+        const nombre = etat.selection.size;
+        const affiches = elementsAffiches();
+        const toutSelectionne = affiches.length > 0 && affiches.every(cible => etat.selection.has(idDe(cible)));
+
+        const compteur = element('selected-count');
+        if (compteur) compteur.textContent = nombre;
+        const barre = element('bulk-selection-bar');
+        if (barre) barre.style.display = etat.modeSelection && nombre > 0 ? 'flex' : 'none';
+
+        const tout = element('select-all-checkbox');
+        if (tout) {
+            tout.checked = toutSelectionne;
+            tout.indeterminate = nombre > 0 && !toutSelectionne;
+        }
+        const toutTableau = element('table-select-all');
+        if (toutTableau) {
+            toutTableau.checked = toutSelectionne;
+            toutTableau.indeterminate = tout && tout.indeterminate;
+        }
+    }
+
+    function selectionner(id, choisi, index) {
+        if (choisi) {
+            etat.selection.add(id);
+        } else {
+            etat.selection.delete(id);
+        }
+        if (typeof index === 'number') {
+            etat.dernierIndex = index;
+        }
+        const cible = element(`sample-${id}`) || element(`sample-row-${id}`);
+        if (cible) cible.classList.toggle('selected', choisi);
+        majBarre();
+    }
+
+    function toutSelectionner(choisir) {
+        elementsAffiches().forEach((cible, index) => selectionner(idDe(cible), choisir, index));
+        if (!choisir) {
+            etat.dernierIndex = -1;
+        }
+    }
+
+    function viderSelection() {
+        toutSelectionner(false);
+    }
+
+    function selectionnerPlage(debut, fin) {
+        const premier = Math.min(debut, fin);
+        elementsAffiches().slice(premier, Math.max(debut, fin) + 1)
+            .forEach((cible, rang) => selectionner(idDe(cible), true, premier + rang));
+    }
+
+    /** Ajoute les cases aux cartes et reflète la sélection sur toutes les vues. */
+    function synchroniser() {
+        if (!etat.modeSelection || etat.enSynchronisation) return;
+        etat.enSynchronisation = true;
+        try {
+            document.querySelectorAll('.sample-card').forEach((carte, index) => {
+                const id = idDe(carte);
+                let caseSelection = carte.querySelector('.selection-checkbox input');
+                if (!caseSelection) {
+                    const conteneur = document.createElement('div');
+                    conteneur.className = 'selection-checkbox';
+                    conteneur.innerHTML = `
+                        <label class="custom-checkbox">
+                            <input type="checkbox">
+                            <span class="checkmark"></span>
+                        </label>
+                    `;
+                    caseSelection = conteneur.querySelector('input');
+                    caseSelection.dataset.sampleId = id;
+                    carte.insertBefore(conteneur, carte.firstChild);
                 }
-            }
-
-            // Ctrl+D - Désélectionner tout
-            if (e.ctrlKey && e.key === 'd') {
-                e.preventDefault();
-                if (batchState.multiSelectMode) {
-                    clearSelection();
-                }
-            }
-
-            // Ctrl+S - Sauvegarder toutes les modifications
-            if (e.ctrlKey && e.key === 's') {
-                e.preventDefault();
-                saveAllModifications();
-            }
-
-            // Delete - Supprimer la sélection
-            if (e.key === 'Delete' && batchState.selectedSamples.size > 0) {
-                e.preventDefault();
-                bulkDeleteSamples();
-            }
-
-            // 1, 2, 3 - Changer le split de la sélection
-            if (['1', '2', '3'].includes(e.key) && batchState.selectedSamples.size > 0) {
-                e.preventDefault();
-                const splits = {'1': 'train', '2': 'validation', '3': 'test'};
-                bulkChangeSplit(splits[e.key]);
-            }
-
-            // T - Vue tableau
-            if (e.key === 't' || e.key === 'T') {
-                e.preventDefault();
-                document.getElementById('table-view-btn').click();
-            }
-        });
+                caseSelection.dataset.index = index;
+                caseSelection.checked = etat.selection.has(id);
+                carte.classList.add('selectable');
+                carte.classList.toggle('selected', etat.selection.has(id));
+            });
+            document.querySelectorAll('.sample-select').forEach((caseSelection) => {
+                caseSelection.checked = etat.selection.has(caseSelection.dataset.sampleId);
+            });
+            majBarre();
+        } finally {
+            etat.enSynchronisation = false;
+        }
     }
 
-    /**
-     * Active/désactive le mode sélection multiple
-     */
-    function toggleMultiSelectMode(enabled) {
-        batchState.multiSelectMode = enabled;
-        document.body.classList.toggle('multi-select-mode', enabled);
+    function activerModeSelection(active) {
+        etat.modeSelection = active;
+        const interrupteur = element('enable-multi-select');
+        if (interrupteur) interrupteur.checked = active;
+        document.body.classList.toggle('multi-select-mode', active);
 
-        if (enabled) {
-            addCheckboxesToSamples();
+        if (active) {
+            synchroniser();
             showNotification('Mode sélection multiple activé', 'info');
         } else {
-            removeCheckboxesFromSamples();
-            clearSelection();
-            domCache.bulkBar.style.display = 'none';
+            viderSelection();
+            document.querySelectorAll('.selection-checkbox').forEach(conteneur => conteneur.remove());
+            document.querySelectorAll('.sample-card').forEach(carte => carte.classList.remove('selectable', 'selected'));
+            majBarre();
             showNotification('Mode sélection multiple désactivé', 'info');
         }
     }
 
-    /**
-     * Ajoute les checkboxes aux échantillons
-     */
-    function addCheckboxesToSamples() {
-        const cards = document.querySelectorAll('.sample-card');
-        
-        cards.forEach((card, index) => {
-            // Vérifier si la checkbox existe déjà
-            if (card.querySelector('.selection-checkbox')) return;
+    // ------------------------------------------------------------ requêtes
 
-            const sampleId = card.id.replace('sample-', '');
-            
-            // Créer la checkbox
-            const checkboxContainer = document.createElement('div');
-            checkboxContainer.className = 'selection-checkbox';
-            checkboxContainer.innerHTML = `
-                <label class="custom-checkbox">
-                    <input type="checkbox" data-sample-id="${sampleId}" data-index="${index}">
-                    <span class="checkmark"></span>
-                </label>
-            `;
-
-            // Ajouter la checkbox à la carte
-            card.insertBefore(checkboxContainer, card.firstChild);
-            card.classList.add('selectable');
-
-            // Événements de sélection
-            const checkbox = checkboxContainer.querySelector('input');
-            checkbox.addEventListener('change', function() {
-                handleSampleSelection(sampleId, this.checked, index);
+    async function requete(url, corps) {
+        let reponse;
+        try {
+            reponse = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(corps)
             });
-
-            // Click sur la carte pour sélectionner
-            card.addEventListener('click', function(e) {
-                // Ignorer si on clique sur un contrôle
-                if (e.target.closest('button, audio, textarea, input:not([type="checkbox"])')) {
-                    return;
-                }
-                
-                e.preventDefault();
-                
-                if (batchState.shiftKeyPressed && batchState.lastSelectedIndex !== -1) {
-                    // Sélection par plage avec Shift
-                    selectRange(batchState.lastSelectedIndex, index);
-                } else {
-                    // Sélection simple
-                    checkbox.checked = !checkbox.checked;
-                    handleSampleSelection(sampleId, checkbox.checked, index);
-                }
-            });
-        });
-    }
-
-    /**
-     * Retire les checkboxes des échantillons
-     */
-    function removeCheckboxesFromSamples() {
-        document.querySelectorAll('.selection-checkbox').forEach(el => el.remove());
-        document.querySelectorAll('.sample-card').forEach(card => {
-            card.classList.remove('selectable', 'selected');
-        });
-    }
-
-    /**
-     * Gère la sélection d'un échantillon
-     */
-    function handleSampleSelection(sampleId, isSelected, index) {
-        const card = document.getElementById(`sample-${sampleId}`);
-        
-        if (isSelected) {
-            batchState.selectedSamples.add(sampleId);
-            card.classList.add('selected');
-        } else {
-            batchState.selectedSamples.delete(sampleId);
-            card.classList.remove('selected');
+        } catch (erreur) {
+            throw new Error('Erreur de connexion au serveur');
         }
-
-        batchState.lastSelectedIndex = index;
-        updateSelectionUI();
-    }
-
-    /**
-     * Sélectionne une plage d'échantillons
-     */
-    function selectRange(startIndex, endIndex) {
-        const cards = document.querySelectorAll('.sample-card');
-        const start = Math.min(startIndex, endIndex);
-        const end = Math.max(startIndex, endIndex);
-
-        for (let i = start; i <= end; i++) {
-            const card = cards[i];
-            if (card) {
-                const checkbox = card.querySelector('.selection-checkbox input');
-                if (checkbox && !checkbox.checked) {
-                    checkbox.checked = true;
-                    const sampleId = checkbox.getAttribute('data-sample-id');
-                    handleSampleSelection(sampleId, true, i);
-                }
-            }
+        let data;
+        try {
+            data = await reponse.json();
+        } catch (erreur) {
+            throw new Error(`Réponse inattendue du serveur (${reponse.status})`);
         }
-    }
-
-    /**
-     * Sélectionne ou désélectionne tout
-     */
-    function selectAll(select) {
-        const checkboxes = document.querySelectorAll('.selection-checkbox input');
-        
-        checkboxes.forEach(checkbox => {
-            checkbox.checked = select;
-            const sampleId = checkbox.getAttribute('data-sample-id');
-            const index = parseInt(checkbox.getAttribute('data-index'));
-            handleSampleSelection(sampleId, select, index);
-        });
-    }
-
-    /**
-     * Efface toute la sélection
-     */
-    function clearSelection() {
-        selectAll(false);
-        domCache.selectAllCheckbox.checked = false;
-    }
-
-    /**
-     * Met à jour l'interface de sélection
-     */
-    function updateSelectionUI() {
-        const count = batchState.selectedSamples.size;
-        domCache.selectedCount.textContent = count;
-
-        if (count > 0) {
-            domCache.bulkBar.style.display = 'flex';
-        } else {
-            domCache.bulkBar.style.display = 'none';
+        if (!data || typeof data.success !== 'boolean') {
+            throw new Error('Réponse inattendue du serveur');
         }
-
-        // Mettre à jour l'état de "select all"
-        const totalCheckboxes = document.querySelectorAll('.selection-checkbox input').length;
-        domCache.selectAllCheckbox.checked = count === totalCheckboxes && count > 0;
-        domCache.selectAllCheckbox.indeterminate = count > 0 && count < totalCheckboxes;
+        return data;
     }
 
-    /**
-     * Change le split de tous les échantillons sélectionnés
-     */
-    async function bulkChangeSplit(newSplit) {
-        if (batchState.selectedSamples.size === 0) return;
+    /** Indices des échantillons que le serveur n'a pas pu traiter. */
+    function indicesEnEchec(data) {
+        return new Set((data.errors || []).map(erreur => erreur.index));
+    }
 
-        const samples = Array.from(batchState.selectedSamples).map(id => {
-            const sample = window.allSamples.find(s => s.id === id);
-            return {
+    /** Notification de fin de lot : succès, ou détail des échecs (un lot n'est pas annulé
+     *  parce que certains échantillons ont échoué : les autres restent traités). */
+    function annoncer(data, messageSucces, titreEchec) {
+        const erreurs = data.errors || [];
+        if (!erreurs.length) {
+            showNotification(messageSucces, 'success');
+            return;
+        }
+        const detail = erreurs.slice(0, 3).map(erreur => erreur.error).join(' ; ');
+        const suite = erreurs.length > 3 ? '…' : '';
+        const traites = data.done ? `${data.done} traité(s), ` : '';
+        showNotification(`${titreEchec} : ${traites}${erreurs.length} en échec — ${detail}${suite}`, 'danger');
+    }
+
+    function gererErreur(erreur) {
+        showNotification(erreur.message, 'danger');
+    }
+
+    // ------------------------------------------------------------ actions
+
+    function changerSplitParLot(split, samples = echantillonsSelectionnes()) {
+        const aDeplacer = samples.filter(sample => sample.split !== split);
+        if (!aDeplacer.length) {
+            if (samples.length) showNotification(`Les échantillons sélectionnés sont déjà dans « ${split} »`, 'info');
+            return Promise.resolve(null);
+        }
+        return requete('/api/finetune/batch_change_split', {
+            updates: aDeplacer.map(sample => ({
                 audio_path: sample.audio_path,
                 text_path: sample.text_path,
                 json_path: sample.json_path,
-                split: newSplit
-            };
-        });
-
-        try {
-            const response = await fetch('/api/finetune/batch_change_split', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ updates: samples })
-            });
-
-            const data = await response.json();
-            if (data.success) {
-                showNotification(`${samples.length} échantillons déplacés vers ${newSplit}`, 'success');
-                
-                // Mettre à jour localement
-                batchState.selectedSamples.forEach(id => {
-                    const sample = window.allSamples.find(s => s.id === id);
-                    if (sample) sample.split = newSplit;
+                split
+            }))
+        }).then((data) => {
+            const echecs = indicesEnEchec(data);
+            // Les nouveaux chemins suivent le rangement du serveur : records/<moteur>/<split>/<fichier>
+            aDeplacer.forEach((sample, index) => {
+                if (echecs.has(index)) return;
+                sample.split = split;
+                CLES_FICHIERS.forEach((cle) => {
+                    sample[cle] = `records/${sample.engine}/${split}/${sample[cle].split('/').pop()}`;
                 });
-
-                // Rafraîchir l'affichage
-                window.displaySamples();
-                clearSelection();
-            } else {
-                throw new Error(data.error);
-            }
-        } catch (error) {
-            showNotification('Erreur: ' + error.message, 'danger');
-        }
+            });
+            if (window.displaySamples) window.displaySamples();
+            viderSelection();
+            annoncer(data, `${data.done} échantillon(s) déplacé(s) vers « ${split} »`, 'Déplacement incomplet');
+            return data;
+        });
     }
 
-    /**
-     * Sauvegarde toutes les transcriptions modifiées
-     */
-    async function bulkSaveTranscriptions() {
-        const modifiedTextareas = document.querySelectorAll('.transcription-textarea.modified');
-        if (modifiedTextareas.length === 0) {
-            showNotification('Aucune modification à sauvegarder', 'info');
-            return;
-        }
-
+    function modificationsEnAttente(seulementSelection) {
         const updates = [];
-        modifiedTextareas.forEach(textarea => {
-            const sampleId = textarea.getAttribute('data-sample-id');
-            if (!batchState.selectedSamples.has(sampleId)) return;
-
+        document.querySelectorAll(`${CHAMPS_TRANSCRIPTION}.modified`).forEach((champ) => {
+            const sampleId = champ.dataset.sampleId;
+            if (seulementSelection && !etat.selection.has(sampleId)) return;
             updates.push({
-                text_path: textarea.getAttribute('data-text-path'),
-                json_path: textarea.getAttribute('data-json-path'),
-                transcription: textarea.value.trim()
+                sampleId,
+                text_path: champ.dataset.textPath,
+                json_path: champ.dataset.jsonPath,
+                transcription: champ.value.trim()
             });
         });
-
-        if (updates.length === 0) {
-            showNotification('Aucune modification dans la sélection', 'info');
-            return;
-        }
-
-        try {
-            const response = await fetch('/api/finetune/batch_update', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ updates })
-            });
-
-            const data = await response.json();
-            if (data.success) {
-                showNotification(`${updates.length} transcriptions sauvegardées`, 'success');
-                
-                // Mettre à jour l'interface
-                updates.forEach(update => {
-                    const textarea = document.querySelector(`.transcription-textarea[data-text-path="${update.text_path}"]`);
-                    if (textarea) {
-                        textarea.classList.remove('modified');
-                        textarea.setAttribute('data-original', update.transcription);
-                    }
-                });
-
-                window.modifiedSamples.clear();
-            } else {
-                throw new Error(data.error);
-            }
-        } catch (error) {
-            showNotification('Erreur: ' + error.message, 'danger');
-        }
+        return updates;
     }
 
-    /**
-     * Supprime tous les échantillons sélectionnés
-     */
-    async function bulkDeleteSamples() {
-        if (batchState.selectedSamples.size === 0) return;
+    function sauvegarder(updates) {
+        return requete('/api/finetune/batch_update', {
+            updates: updates.map(({ sampleId, ...chemins }) => chemins)
+        }).then((data) => {
+            const echecs = indicesEnEchec(data);
+            updates.forEach((update, index) => {
+                if (echecs.has(index)) return;
+                const champ = document.querySelector(`${CHAMPS_TRANSCRIPTION}[data-text-path="${update.text_path}"]`);
+                if (champ) {
+                    champ.classList.remove('modified');
+                    champ.setAttribute('data-original', update.transcription);
+                }
+                if (window.modifiedSamples) window.modifiedSamples.delete(update.sampleId);
+                const sample = echantillon(update.sampleId);
+                if (sample) sample.transcription = update.transcription;
+            });
+            // La transcription conditionne le regroupement par doublons
+            if (window.groupSamplesByTranscription) window.groupSamplesByTranscription();
+            return data;
+        });
+    }
 
-        if (!confirm(`Êtes-vous sûr de vouloir supprimer ${batchState.selectedSamples.size} échantillons ?`)) {
-            return;
+    function sauvegarderTout() {
+        const updates = modificationsEnAttente(false);
+        if (!updates.length) {
+            showNotification('Aucune modification à sauvegarder', 'info');
+            return Promise.resolve(null);
         }
+        return sauvegarder(updates)
+            .then(data => annoncer(data, `${data.done} transcription(s) sauvegardée(s)`, 'Sauvegarde incomplète'));
+    }
 
-        const samples = Array.from(batchState.selectedSamples).map(id => {
-            const sample = window.allSamples.find(s => s.id === id);
-            return {
+    function supprimerParLot(samples = echantillonsSelectionnes()) {
+        if (!samples.length) return Promise.resolve(null);
+        const message = `Supprimer ${samples.length} échantillon(s) ? Les fichiers audio et transcriptions seront définitivement supprimés.`;
+        if (!confirm(message)) return Promise.resolve(null);
+
+        return requete('/api/finetune/batch_delete', {
+            samples: samples.map(sample => ({
                 audio_path: sample.audio_path,
                 text_path: sample.text_path,
                 json_path: sample.json_path
-            };
+            }))
+        }).then((data) => {
+            const echecs = indicesEnEchec(data);
+            const supprimes = samples.filter((sample, index) => !echecs.has(index)).map(sample => sample.id);
+            viderSelection();
+            if (window.retirerEchantillons) window.retirerEchantillons(supprimes);
+            annoncer(data, `${supprimes.length} échantillon(s) supprimé(s)`, 'Suppression incomplète');
+            return data;
+        });
+    }
+
+    // ------------------------------------------------------------ interface
+
+    function ecouter(id, evenement, gestionnaire) {
+        const cible = element(id);
+        if (cible) cible.addEventListener(evenement, gestionnaire);
+    }
+
+    function raccourcisClavier() {
+        document.addEventListener('keydown', (e) => {
+            // Ctrl+S sauvegarde tout, y compris depuis un champ (et remplace
+            // « Enregistrer la page » du navigateur)
+            if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 's') {
+                e.preventDefault();
+                sauvegarderTout().catch(gererErreur);
+                return;
+            }
+            if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) || document.querySelector('.modal.show')) return;
+
+            if (e.key === 'm' || e.key === 'M') {
+                e.preventDefault();
+                activerModeSelection(!etat.modeSelection);
+                return;
+            }
+            if (!etat.modeSelection) return;
+
+            if (e.ctrlKey && e.key.toLowerCase() === 'a') {
+                e.preventDefault();
+                toutSelectionner(true);
+            } else if (e.ctrlKey && e.key.toLowerCase() === 'd') {
+                e.preventDefault();
+                viderSelection();
+            } else if (e.key === 'Delete' && etat.selection.size > 0) {
+                e.preventDefault();
+                supprimerParLot().catch(gererErreur);
+            } else if (['1', '2', '3'].includes(e.key) && etat.selection.size > 0) {
+                e.preventDefault();
+                changerSplitParLot({ 1: 'train', 2: 'validation', 3: 'test' }[e.key]).catch(gererErreur);
+            }
         });
 
-        try {
-            const response = await fetch('/api/finetune/batch_delete', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ samples })
-            });
+        document.addEventListener('keyup', (e) => {
+            if (e.key === 'Shift') etat.shiftEnfoncee = false;
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Shift') etat.shiftEnfoncee = true;
+        });
+    }
 
-            const data = await response.json();
-            if (data.success) {
-                showNotification(`${samples.length} échantillons supprimés`, 'success');
-                
-                // Retirer du tableau global
-                window.allSamples = window.allSamples.filter(s => !batchState.selectedSamples.has(s.id));
-                window.filteredSamples = window.filteredSamples.filter(s => !batchState.selectedSamples.has(s.id));
-                
-                // Rafraîchir l'affichage
-                window.displaySamples();
-                clearSelection();
+    function ecouterConteneur() {
+        const conteneur = element('samples-container');
+        if (!conteneur) return;
+
+        // Délégation : les cartes et les lignes sont recréées à chaque affichage
+        conteneur.addEventListener('change', (e) => {
+            if (!e.target.matches('.selection-checkbox input, .sample-select')) return;
+            selectionner(e.target.dataset.sampleId, e.target.checked, parseInt(e.target.dataset.index, 10));
+        });
+
+        conteneur.addEventListener('click', (e) => {
+            if (!etat.modeSelection) return;
+            if (e.target.closest('button, audio, textarea, input, select, label, a')) return;
+            const cible = e.target.closest('.sample-card, tr[id^="sample-row-"]');
+            if (!cible) return;
+            e.preventDefault();
+            const index = elementsAffiches().indexOf(cible);
+            if (etat.shiftEnfoncee && etat.dernierIndex !== -1) {
+                selectionnerPlage(etat.dernierIndex, index);
             } else {
-                throw new Error(data.error);
+                selectionner(idDe(cible), !etat.selection.has(idDe(cible)), index);
             }
-        } catch (error) {
-            showNotification('Erreur: ' + error.message, 'danger');
-        }
-    }
-
-    /**
-     * Sauvegarde toutes les modifications (raccourci Ctrl+S)
-     */
-    async function saveAllModifications() {
-        const modifiedTextareas = document.querySelectorAll('.transcription-textarea.modified');
-        if (modifiedTextareas.length === 0) {
-            showNotification('Aucune modification à sauvegarder', 'info');
-            return;
-        }
-
-        const updates = [];
-        modifiedTextareas.forEach(textarea => {
-            updates.push({
-                text_path: textarea.getAttribute('data-text-path'),
-                json_path: textarea.getAttribute('data-json-path'),
-                transcription: textarea.value.trim()
-            });
         });
 
-        // Sauvegarder par lots de 10
-        const batchSize = 10;
-        let saved = 0;
+        // L'affichage est refait après chaque action : les cases suivent
+        new MutationObserver(synchroniser).observe(conteneur, { childList: true, subtree: true });
+    }
 
-        for (let i = 0; i < updates.length; i += batchSize) {
-            const batch = updates.slice(i, i + batchSize);
-            
-            try {
-                const response = await fetch('/api/finetune/batch_update', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ updates: batch })
-                });
-
-                const data = await response.json();
-                if (data.success) {
-                    saved += batch.length;
-                    
-                    // Mettre à jour l'interface
-                    batch.forEach(update => {
-                        const textarea = document.querySelector(`.transcription-textarea[data-text-path="${update.text_path}"]`);
-                        if (textarea) {
-                            textarea.classList.remove('modified');
-                            textarea.setAttribute('data-original', update.transcription);
-                            
-                            // Mettre à jour le tableau global
-                            const sampleId = textarea.getAttribute('data-sample-id');
-                            const sample = window.allSamples.find(s => s.id === sampleId);
-                            if (sample) {
-                                sample.transcription = update.transcription;
-                            }
-                        }
-                    });
-                }
-            } catch (error) {
-                console.error('Erreur batch:', error);
+    function init() {
+        ecouter('enable-multi-select', 'change', (e) => activerModeSelection(e.target.checked));
+        ecouter('select-all-checkbox', 'change', (e) => toutSelectionner(e.target.checked));
+        ecouter('clear-selection', 'click', viderSelection);
+        ecouter('bulk-set-train', 'click', () => changerSplitParLot('train').catch(gererErreur));
+        ecouter('bulk-set-validation', 'click', () => changerSplitParLot('validation').catch(gererErreur));
+        ecouter('bulk-set-test', 'click', () => changerSplitParLot('test').catch(gererErreur));
+        ecouter('bulk-save', 'click', () => {
+            const updates = modificationsEnAttente(true);
+            if (!updates.length) {
+                showNotification('Aucune modification à sauvegarder dans la sélection', 'info');
+                return;
             }
-        }
-
-        showNotification(`${saved} transcriptions sauvegardées`, 'success');
-        window.modifiedSamples.clear();
+            sauvegarder(updates)
+                .then(data => annoncer(data, `${data.done} transcription(s) sauvegardée(s)`, 'Sauvegarde incomplète'))
+                .catch(gererErreur);
+        });
+        ecouter('bulk-delete', 'click', () => supprimerParLot().catch(gererErreur));
+        ecouterConteneur();
+        raccourcisClavier();
     }
 
-    /**
-     * Affiche une notification
-     */
-    function showNotification(message, type = 'info') {
-        // Utiliser la fonction existante si disponible
-        if (window.showNotification) {
-            window.showNotification(message, type);
-        } else {
-            // Fallback basique
-            const alert = document.createElement('div');
-            alert.className = `alert alert-${type} notification-toast`;
-            alert.style.cssText = 'position: fixed; top: 20px; right: 20px; z-index: 9999; max-width: 350px;';
-            alert.innerHTML = `
-                <span>${message}</span>
-                <button type="button" class="close" onclick="this.parentElement.remove()">×</button>
-            `;
-            document.body.appendChild(alert);
-            setTimeout(() => alert.remove(), 3000);
-        }
-    }
-
-    // Initialiser le module quand le DOM est prêt
     if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', initBatchModule);
+        document.addEventListener('DOMContentLoaded', init);
     } else {
-        initBatchModule();
+        init();
     }
 
-    // Exposer certaines fonctions pour l'utilisation externe
+    // Interface mise à la disposition de la page (unifier le split d'un groupe…)
     window.batchModule = {
-        toggleMultiSelectMode,
-        selectAll,
-        clearSelection,
-        saveAllModifications
+        get modeSelection() { return etat.modeSelection; },
+        get selectedSamples() { return etat.selection; },
+        activerModeSelection,
+        toutSelectionner,
+        viderSelection,
+        changerSplitParLot,
+        supprimerParLot,
+        sauvegarderTout
     };
-
 })();

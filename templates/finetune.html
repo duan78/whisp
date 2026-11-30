@@ -595,6 +595,25 @@
             border: 2px solid var(--primary-color);
             background-color: rgba(74, 107, 175, 0.05);
         }
+
+        /* Vue tableau : la colonne de sélection n'apparaît qu'en mode sélection multiple */
+        .samples-table th:first-child,
+        .samples-table td:first-child {
+            display: none;
+        }
+
+        .multi-select-mode .samples-table th:first-child,
+        .multi-select-mode .samples-table td:first-child {
+            display: table-cell;
+        }
+
+        .multi-select-mode .samples-table tbody tr {
+            cursor: pointer;
+        }
+
+        .samples-table tr.selected > td {
+            background-color: rgba(74, 107, 175, 0.12);
+        }
         
         /* Mode tableau pour sélection rapide */
         .table-view {
@@ -1030,7 +1049,7 @@
                     </button>
                 </div>
                 <div class="modal-body">
-                    <p>Sélectionnez le nouveau split pour cet échantillon :</p>
+                    <p id="split-modal-text">Sélectionnez le nouveau split pour cet échantillon :</p>
                     <div class="form-group">
                         <select class="form-control" id="split-select">
                             <option value="train">Train</option>
@@ -1058,6 +1077,13 @@
             return String(text).replace(/[&<>"']/g, c => ({
                 '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
             })[c]);
+        }
+
+        // Date d'un enregistrement : les échantillons récents sont datés en nanosecondes
+        // (time.time_ns()), les anciens en secondes
+        function dateDEnregistrement(timestamp) {
+            const secondes = timestamp > 1e14 ? timestamp / 1e9 : timestamp;
+            return new Date(secondes * 1000);
         }
 
         // Variables globales
@@ -1111,11 +1137,28 @@
         let currentView = 'list'; // Vue par défaut: liste
         let modifiedSamples = new Set();
         
-        // Rendre les variables globales pour le module batch
-        window.allSamples = allSamples;
-        window.filteredSamples = filteredSamples;
+        // État de la page mis à la disposition du module de lot (finetune-batch.js) par des
+        // accesseurs : les tableaux sont réaffectés au chargement et après chaque suppression,
+        // une copie dans window serait restée vide.
+        Object.defineProperty(window, 'allSamples', { get: () => allSamples, configurable: true });
+        Object.defineProperty(window, 'filteredSamples', { get: () => filteredSamples, configurable: true });
         window.modifiedSamples = modifiedSamples;
         window.displaySamples = displaySamples;
+        window.groupSamplesByTranscription = groupSamplesByTranscription;
+
+        // Retire de l'état de la page les échantillons supprimés par lot
+        function retirerEchantillons(ids) {
+            const supprimes = new Set(ids);
+            allSamples = allSamples.filter(echantillon => !supprimes.has(echantillon.id));
+            filteredSamples = filteredSamples.filter(echantillon => !supprimes.has(echantillon.id));
+            supprimes.forEach(id => modifiedSamples.delete(id));
+            groupSamplesByTranscription();
+            // Revenir à la dernière page si la page courante est vide
+            currentPage = Math.min(currentPage, Math.max(1, Math.ceil(filteredSamples.length / itemsPerPage)));
+            updateStats();
+            displaySamples();
+        }
+        window.retirerEchantillons = retirerEchantillons;
         
         // Fonction pour normaliser le texte pour regroupement
         function normalizeText(text) {
@@ -1187,7 +1230,9 @@
         function displaySamples() {
             const container = document.getElementById('samples-container');
             // Masquer l'indicateur de chargement
-            document.getElementById('loading-indicator').style.display = 'none';
+            // L'indicateur est dans le conteneur : il disparaît dès le premier affichage
+            const indicateur = document.getElementById('loading-indicator');
+            if (indicateur) indicateur.style.display = 'none';
             
             // Vider le conteneur
             container.innerHTML = '';
@@ -1252,7 +1297,7 @@
                 const duration = sample.duration ? `${sample.duration.toFixed(1)}s` : "?";
                 
                 // Formater la date
-                const date = sample.timestamp ? new Date(sample.timestamp * 1000).toLocaleString() : "?";
+                const date = sample.timestamp ? dateDEnregistrement(sample.timestamp).toLocaleString() : "?";
                 
                 // Structure HTML adaptée selon le mode d'affichage
                 if (currentView === 'list') {
@@ -1534,8 +1579,7 @@
                     const sample = allSamples.find(s => s.id === sampleId);
                     
                     if (sample) {
-                        // Supprimer directement sans confirmation
-                        deleteSample(sample);
+                        confirmerSuppression(sample);
                     }
                 });
             });
@@ -1552,6 +1596,11 @@
                         // Définir le split actuel dans le select
                         const splitSelect = document.getElementById('split-select');
                         splitSelect.value = sample.split;
+
+                        // Texte de la modale pour un échantillon seul
+                        document.getElementById('splitModalLabel').textContent = 'Changer le split';
+                        document.getElementById('split-modal-text').textContent =
+                            'Sélectionnez le nouveau split pour cet échantillon :';
                         
                         // Afficher la modal
                         $('#splitModal').modal('show');
@@ -1635,6 +1684,16 @@
             });
         }
         
+        // Demande confirmation avant une suppression, en listant les fichiers concernés
+        function confirmerSuppression(sample) {
+            currentSampleToDelete = sample;
+            const liste = document.getElementById('files-to-delete');
+            liste.innerHTML = [sample.audio_path, sample.text_path, sample.json_path]
+                .map(chemin => `<li><small>${escapeHtml(chemin)}</small></li>`)
+                .join('');
+            $('#deleteModal').modal('show');
+        }
+
         // Fonction pour supprimer un échantillon
         function deleteSample(sample) {
             fetch('/api/finetune/delete_sample', {
@@ -1652,30 +1711,11 @@
             .then(data => {
                 if (data.success) {
                     showSuccess("Échantillon supprimé avec succès");
-                    
-                    // Retirer l'échantillon des tableaux
-                    allSamples = allSamples.filter(s => s.id !== sample.id);
-                    filteredSamples = filteredSamples.filter(s => s.id !== sample.id);
-                    
-                    // Supprimer directement l'élément du DOM pour une réaction immédiate
-                    const sampleElement = document.getElementById(`sample-${sample.id}`);
-                    if (sampleElement) {
-                        sampleElement.remove();
-                    }
-                    
-                    // Supprimer des échantillons modifiés si présent
-                    modifiedSamples.delete(sample.id);
-                    
-                    // Mettre à jour les compteurs et statistiques
-                    updateStats();
-                    
-                    // Vérifier si la page actuelle est maintenant vide
-                    const samplesContainer = document.getElementById('samples-container');
-                    if (samplesContainer.children.length === 0) {
-                        // Recalculer la pagination et afficher à nouveau
-                        displaySamples();
-                    }
-                    
+
+                    // Retirer l'échantillon de toutes les vues (cartes, lignes du tableau,
+                    // groupes) et réafficher : la ligne d'un tableau restait affichée
+                    window.retirerEchantillons([sample.id]);
+
                     // Fermer la modal si elle était ouverte
                     $('#deleteModal').modal('hide');
                 } else {
@@ -1807,9 +1847,11 @@
             const alert = document.createElement('div');
             alert.className = 'alert alert-danger alert-dismissible fade show';
             alert.innerHTML = `
-                <strong>Erreur!</strong> ${message}
+                <strong>Erreur!</strong> <span class="message"></span>
                 <button type="button" class="close" data-dismiss="alert">&times;</button>
             `;
+            // Texte, jamais du HTML : les messages reprennent des réponses du serveur
+            alert.querySelector('.message').textContent = message;
             
             // Ajouter l'alerte au début du conteneur
             const container = document.querySelector('.app-content');
@@ -1826,9 +1868,10 @@
             const alert = document.createElement('div');
             alert.className = 'alert alert-success alert-dismissible fade show';
             alert.innerHTML = `
-                <strong>Succès!</strong> ${message}
+                <strong>Succès!</strong> <span class="message"></span>
                 <button type="button" class="close" data-dismiss="alert">&times;</button>
             `;
+            alert.querySelector('.message').textContent = message;
             
             // Ajouter l'alerte au début du conteneur
             const container = document.querySelector('.app-content');
@@ -1936,7 +1979,7 @@
         // Fonction pour créer le HTML d'un échantillon dans un groupe
         function createGroupSampleHTML(sample, index) {
             const duration = sample.duration ? `${sample.duration.toFixed(1)}s` : '-';
-            const date = sample.timestamp ? new Date(sample.timestamp * 1000).toLocaleDateString() : '-';
+            const date = sample.timestamp ? dateDEnregistrement(sample.timestamp).toLocaleDateString() : '-';
             
             return `
                 <div class="group-sample-item" data-sample-id="${escapeHtml(sample.id)}">
@@ -2047,13 +2090,35 @@
                 btn.addEventListener('click', function() {
                     const sampleId = this.getAttribute('data-sample-id');
                     const sample = allSamples.find(s => s.id === sampleId);
-                    if (sample && confirm('Supprimer cet échantillon ?')) {
-                        deleteSample(sample);
+                    if (sample) {
+                        confirmerSuppression(sample);
                     }
                 });
             });
         }
         
+        // Unifier le split d'un groupe : tous les enregistrements d'une même transcription
+        // vont dans le même split, pour qu'aucune phrase ne se retrouve à la fois dans
+        // l'entraînement et dans l'évaluation.
+        let groupeAUnifier = null;
+
+        function showSplitUnificationModal(groupIndex) {
+            groupeAUnifier = groupIndex;
+            currentSampleToChangeSplit = null;
+            document.getElementById('splitModalLabel').textContent = 'Unifier le split du groupe';
+            document.getElementById('split-modal-text').textContent =
+                'Tous les enregistrements de cette transcription seront placés dans le split choisi :';
+            $('#splitModal').modal('show');
+        }
+
+        async function unifierSplitDuGroupe(groupIndex, split) {
+            const groupe = Array.from(groupedSamples.values())[groupIndex];
+            if (!groupe) return;
+            await window.batchModule.changerSplitParLot(split, groupe.samples);
+            groupSamplesByTranscription();
+            displaySamples();
+        }
+
         // Fonction pour appliquer une transcription unifiée à un groupe
         async function applyUnifiedTranscription(groupIndex) {
             const textarea = document.querySelector(`.unified-textarea[data-group-index="${groupIndex}"]`);
@@ -2142,7 +2207,7 @@
             const container = document.getElementById('samples-container');
             
             const table = document.createElement('table');
-            table.className = 'table table-hover';
+            table.className = 'table table-hover samples-table';
             
             // En-tête du tableau
             const thead = document.createElement('thead');
@@ -2229,32 +2294,8 @@
         
         // Fonction pour attacher les événements de la vue tableau
         function attachTableEventListeners() {
-            // Select all dans le tableau
-            const tableSelectAll = document.getElementById('table-select-all');
-            if (tableSelectAll) {
-                tableSelectAll.addEventListener('change', function(e) {
-                    document.querySelectorAll('.sample-select').forEach(checkbox => {
-                        checkbox.checked = e.target.checked;
-                        const sampleId = checkbox.getAttribute('data-sample-id');
-                        if (e.target.checked) {
-                            window.batchModule?.selectedSamples?.add(sampleId);
-                        } else {
-                            window.batchModule?.selectedSamples?.delete(sampleId);
-                        }
-                    });
-                    window.batchModule?.updateSelectionUI?.();
-                });
-            }
-            
-            // Checkboxes individuelles
-            document.querySelectorAll('.sample-select').forEach(checkbox => {
-                checkbox.addEventListener('change', function() {
-                    const sampleId = this.getAttribute('data-sample-id');
-                    const index = parseInt(this.getAttribute('data-index'));
-                    window.batchModule?.handleSampleSelection?.(sampleId, this.checked, index);
-                });
-            });
-            
+            // La sélection (cases et « tout sélectionner ») est gérée par le module de lot
+
             // Boutons play
             document.querySelectorAll('.play-btn').forEach(btn => {
                 btn.addEventListener('click', function() {
@@ -2349,8 +2390,8 @@
                     const sampleId = this.getAttribute('data-sample-id');
                     const sample = allSamples.find(s => s.id === sampleId);
                     
-                    if (sample && confirm('Supprimer cet échantillon ?')) {
-                        deleteSample(sample);
+                    if (sample) {
+                        confirmerSuppression(sample);
                     }
                 });
             });
@@ -2435,6 +2476,16 @@
                     e.preventDefault();
                     document.getElementById('table-view-btn').click();
                 }
+
+                // Échantillon suivant / précédent (N, P)
+                if (['n', 'N', 'p', 'P'].includes(e.key)) {
+                    const cartes = Array.from(document.querySelectorAll('.sample-card'));
+                    if (!cartes.length) return;
+                    e.preventDefault();
+                    const position = cartes.indexOf(document.activeElement);
+                    const pas = (e.key === 'n' || e.key === 'N') ? 1 : -1;
+                    cartes[Math.min(cartes.length - 1, Math.max(0, position + pas))].focus();
+                }
                 
                 // Navigation entre pages (flèches)
                 if (e.key === 'ArrowLeft' && e.altKey) {
@@ -2472,7 +2523,9 @@
                 }
                 
                 // Changer le split (1, 2, 3)
-                if (e.key === '1' || e.key === '2' || e.key === '3') {
+                // En mode sélection multiple, 1, 2 et 3 s'appliquent à la sélection (module de lot)
+                if ((e.key === '1' || e.key === '2' || e.key === '3')
+                    && !document.body.classList.contains('multi-select-mode')) {
                     e.preventDefault();
                     const sample = allSamples.find(s => s.id === sampleId);
                     if (sample) {
@@ -2607,9 +2660,20 @@
             });
             
             // Événement pour le bouton de confirmation de changement de split
-            document.getElementById('confirm-split-change').addEventListener('click', function() {
+            document.getElementById('confirm-split-change').addEventListener('click', async function() {
+                const newSplit = document.getElementById('split-select').value;
+                if (groupeAUnifier !== null) {
+                    const groupIndex = groupeAUnifier;
+                    groupeAUnifier = null;
+                    try {
+                        await unifierSplitDuGroupe(groupIndex, newSplit);
+                        $('#splitModal').modal('hide');
+                    } catch (erreur) {
+                        showError('Erreur: ' + erreur.message);
+                    }
+                    return;
+                }
                 if (currentSampleToChangeSplit) {
-                    const newSplit = document.getElementById('split-select').value;
                     changeSplit(currentSampleToChangeSplit, newSplit);
                 }
             });
@@ -2617,15 +2681,34 @@
             // Événement pour le bouton de régénération de dataset
             document.getElementById('regenerate-dataset').addEventListener('click', regenerateDataset);
             
-            // Événement pour le bouton d'export
-            document.getElementById('export-dataset').addEventListener('click', function() {
-                showInfo("Préparation de l'export du dataset...");
-                
-                // Simuler un traitement (à remplacer par une vraie implémentation)
-                setTimeout(() => {
-                    showSuccess("Dataset exporté avec succès");
-                    // Ici, on pourrait déclencher un téléchargement
-                }, 1500);
+            // Événement pour le bouton d'export : télécharge une archive ZIP du dataset
+            document.getElementById('export-dataset').addEventListener('click', async function() {
+                const bouton = this;
+                bouton.disabled = true;
+                showInfo("Préparation de l'archive du dataset…");
+                try {
+                    const reponse = await fetch('/api/finetune/export');
+                    // Une erreur du serveur est un JSON, jamais une archive
+                    const type = reponse.headers.get('content-type') || '';
+                    if (!reponse.ok || type.includes('application/json')) {
+                        const erreur = await reponse.json().catch(() => ({}));
+                        throw new Error(erreur.error || `Erreur ${reponse.status}`);
+                    }
+                    const blob = await reponse.blob();
+                    const lien = document.createElement('a');
+                    lien.href = URL.createObjectURL(blob);
+                    lien.download = `whisp_dataset_${new Date().toISOString().slice(0, 10)}.zip`;
+                    document.body.appendChild(lien);
+                    lien.click();
+                    lien.remove();
+                    // L'objet peut être libéré une fois le téléchargement lancé
+                    setTimeout(() => URL.revokeObjectURL(lien.href), 60000);
+                    showSuccess("Archive du dataset téléchargée");
+                } catch (erreur) {
+                    showError("Erreur lors de l'export : " + erreur.message);
+                } finally {
+                    bouton.disabled = false;
+                }
             });
         });
         
@@ -2689,9 +2772,11 @@
             alert.style.boxShadow = '0 4px 8px rgba(0,0,0,0.1)';
             
             alert.innerHTML = `
-                <span class="message">${message}</span>
+                <span class="message"></span>
                 <button type="button" class="close" data-dismiss="alert">&times;</button>
             `;
+            // Texte, jamais du HTML : les messages reprennent des réponses du serveur
+            alert.querySelector('.message').textContent = message;
             
             document.body.appendChild(alert);
             
