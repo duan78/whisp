@@ -23,26 +23,30 @@ L'écoute vocale repose sur **Vosk** (hors ligne), la voix sur **Piper** (hors l
 
 ---
 
-## 🆕 Nouveautés de la version 2.2
+## 🆕 Nouveautés de la version 2.3
 
-La version 2.2 est une remise en état complète (voir le [CHANGELOG](CHANGELOG.md)) :
+Whisp devient utilisable au quotidien (détail dans le [CHANGELOG](CHANGELOG.md)) :
 
-- **La voix fonctionne** : le moteur de synthèse vocale a été réécrit (Piper était un prototype
-  non fonctionnel, la voix système échouait au démarrage) ; les réponses aux commandes vocales
-  sont désormais prononcées ; interruption fiable par « stop » ; choix du moteur, de la voix,
-  de la vitesse et du volume dans l'interface.
-- **La chaîne de commandes est réparée** : 8 modules de commandes (git, rappels, fichiers,
-  tâches…) ne s'exécutaient jamais ; les raccourcis clavier (copier, coller, annuler…) et la
-  dictée sont corrigés.
-- **Sûreté** : les commandes de développement (git, pip, npm…) ne s'exécutent que dans un
-  **projet courant** que vous choisissez — jamais dans le dossier de Whisp ; un texte non
-  reconnu n'est plus saisi dans la fenêtre active ; « mode concentration » et « git reset hard »
-  demandent confirmation.
-- **Sécurité** : vérification de l'en-tête `Host` (anti DNS rebinding), `X-Frame-Options: DENY`,
-  injections HTML (XSS) et injection PowerShell corrigées.
-- **Installation** : dépendances de nouveau installables sur Python 3.10 à 3.14, CI corrigée.
-- **Interface web** : le chat est accessible depuis l'onglet **Conversation** et affiche les
-  réponses ; le bouton de pause suspend l'écoute sans fermer l'application.
+- **Mot déclencheur « Whisp »** : l'assistant ne traite que les phrases qui lui sont
+  adressées (« Whisp, ouvre le bloc-notes »). Dit seul, « Whisp » ouvre une période de dix
+  secondes pendant laquelle les commandes passent sans le répéter ; le reste de ce qui se
+  dit dans la pièce est ignoré. Activé par défaut, réglable dans la page Configuration.
+- **Des commandes qui font ce qu'on leur demande** : une phrase qui ressemble à une commande
+  ne déclenche plus de raccourci, de clic ou de saisie dans l'application au premier plan
+  (« annuler » pressait Échap, « lis l'écran » démarrait le Narrateur Windows, « lance un
+  pomodoro » tentait d'ouvrir une application nommée « pomodoro »…).
+- **Rappels et minuteurs réels** : « Whisp, rappelle-moi de sortir les poubelles dans
+  20 minutes », « rappelle-moi à 15 h 30 d'appeler Paul » — annoncés à voix haute à
+  l'heure dite ; « minuteur pour les pâtes de 8 minutes », pomodoro, chronomètre.
+- **Dictée** : sous Windows, les accents sont saisis directement au clavier, et le
+  presse-papiers n'est plus écrasé.
+- **Interface web** : la page de fine-tuning fonctionne au-delà du premier écran (actions
+  par lot, suppression confirmée, export du dataset).
+- **Arrêt d'urgence** : la souris dans un coin de l'écran interrompt la commande en cours.
+- **Performance** : journal et métriques écrits en base par lot, plus à chaque ligne.
+
+La version 2.2 était une remise en état complète (synthèse vocale, chaîne de commandes,
+sûreté et sécurité) : voir le [CHANGELOG](CHANGELOG.md).
 
 ---
 
@@ -139,21 +143,40 @@ sont stockées chiffrées dans `~/.whisp/secure`.
 ## 💡 Utilisation
 
 Parlez après le message « L'assistant vocal est prêt », ou saisissez vos commandes dans
-l'onglet **Conversation** de l'interface web.
+l'onglet **Conversation** de l'interface web (le mot déclencheur n'y est pas nécessaire).
+
+### Adresser l'assistant : « Whisp »
+
+Par défaut, Whisp écoute en continu mais **ne traite que les phrases qui contiennent le mot
+déclencheur** :
+
+```
+Whisp, ouvre le bloc-notes     # commande précédée du mot
+Whisp                          # dit seul : un bip, puis dix secondes pendant
+quelle heure est-il            # lesquelles les commandes passent sans le mot
+```
+
+Le mot se change ou se désactive dans **Configuration → Mot déclencheur**. Il n'est pas
+requis en mode dictée ni en traduction, pour répondre à une confirmation, pour `stop`, ni
+dans le chat web.
 
 ### Commandes de base
 
-| À dire | Effet |
+| À dire (après « Whisp, ») | Effet |
 | --- | --- |
 | `aide` | Énonce les commandes disponibles (`aide développeur`, `aide productivité` pour le détail) |
 | `écris` puis `fin de dictée` | Dictée continue : tout ce que vous dites est saisi dans la fenêtre active |
 | `écris <texte>` | Démarre la dictée avec un premier texte |
 | `ouvre <application>` | Ouvre ou active une application (`ouvre le bloc-notes`, `ouvre chrome`) |
 | `va sur <application>` | Active une fenêtre déjà ouverte |
-| `recherche <termes>` | Recherche web |
+| `rappelle-moi de sortir les poubelles dans 20 minutes` | Rappel, annoncé à voix haute à l'heure dite (aussi `à 15 h 30`, `demain à 9 h`, `le 12 mars`) |
+| `minuteur de 5 minutes`, `annule le minuteur`, `combien de temps reste-t-il` | Minuteurs ; aussi `lance un pomodoro`, `lance le chronomètre` |
 | `quelle heure est-il`, `quel jour sommes-nous` | Réponse immédiate, sans IA |
 | `stop` | Interrompt la lecture vocale |
 | `quitte l'assistant` | Ferme Whisp (après confirmation) |
+
+La référence complète (souris, clavier, fenêtres, navigateur, fichiers, développement…) se
+trouve dans [docs/commands.md](docs/commands.md).
 
 ### Commandes IA (clé Mistral nécessaire)
 
@@ -178,13 +201,19 @@ Sans projet courant, ces commandes répondent comment en choisir un. Elles ne s'
 
 ### Comportements à connaître
 
+- **Sans « Whisp », rien ne se passe** : une phrase prononcée dans la pièce sans le mot
+  déclencheur est ignorée, sans réponse. Un « Whisp » seul est suivi d'un bip, puis de dix
+  secondes pendant lesquelles les commandes passent sans le mot.
 - **Pendant que Whisp parle**, le micro ignore ce qu'il entend (pour ne pas se réécouter),
   sauf `stop`. Attendez la fin de la réponse, ou dites `stop`.
 - **Une phrase qui n'est pas une commande n'est pas saisie** : Whisp répond qu'il n'a pas
   reconnu la commande. Pour dicter librement, utilisez le mode dictée (`écris`).
+- **Souris dans un coin de l'écran** : c'est l'arrêt d'urgence d'une commande qui déplace la
+  souris ; ramenez-la au centre pour continuer.
 - **Pause** : le bouton de mise en pause de l'interface suspend l'écoute ; Whisp reste ouvert.
 - Les rappels, tâches et notes se créent par la voix (`aide productivité`) ; l'interface web
-  les affiche dans la page Configuration.
+  les affiche dans la page Configuration. Les minuteurs vivent dans le processus : arrêter
+  Whisp les efface.
 
 ---
 

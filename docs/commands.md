@@ -1,341 +1,371 @@
-# 🎙️ Référence des Commandes Vocales
+# 🎙️ Référence des commandes vocales
 
-> ⚠️ **Document partiellement obsolète (non vérifié) — lisez ceci d'abord.**
+> Cette référence décrit les commandes **telles qu'elles sont reconnues par le code de la
+> version 2.3.0**. Elle remplace une version antérieure qui décrivait des commandes
+> inexistantes (météo, musique, e-mail, routines…). La liste énoncée par l'assistant
+> s'obtient à la voix : `aide`, `aide développeur`, `aide productivité`.
 >
-> Une partie des commandes décrites ci-dessous **n'est pas implémentée** dans le code actuel
-> (météo, musique, e-mail, volume système, convertisseur d'unités, routines…).
->
-> **La liste réelle** est celle que l'assistant énonce : dites `aide`, `aide développeur` et
-> `aide productivité`, ou consultez la section **Utilisation** du [README](../README.md).
-> Rappels importants :
-> - une phrase qui n'est pas une commande **n'est plus saisie** dans la fenêtre active ;
-> - les commandes `git …`, `installe package …`, `lance les tests`… exigent d'abord
->   `ouvre le projet <nom>` (elles ne s'exécutent jamais dans le dossier de Whisp) ;
-> - les commandes de développement hors projet courant et `git reset hard` demandent une confirmation.
+> La dernière section liste [ce que Whisp ne sait pas faire](#12--ce-que-whisp-ne-sait-pas-faire).
 
-## 📋 Table des Matières
+## Comment Whisp comprend une phrase
 
-- [Commandes Système](#commandes-systeme)
-- [Commandes d'Application](#commandes-applications)
-- [Commandes Web](#commandes-web)
-- [Commandes Productivité](#commandes-productivite)
-- [Commandes de Développement](#commandes-developpement)
-- [Commandes d'Accessibilité](#commandes-accessibilite)
-- [Commandes Personnalisées](#commandes-personnalisées)
-- [Commandes Multimédia](#commandes-multimedia)
+- **Le mot déclencheur.** Par défaut, une phrase vocale n'est traitée que si elle contient
+  « Whisp » : `Whisp, ouvre le bloc-notes`. Dit seul, « Whisp » émet un bip et ouvre une
+  période de dix secondes pendant laquelle les commandes passent sans le mot. Le mot se
+  change ou se désactive dans **Configuration → Mot déclencheur**. Il n'est pas requis en
+  mode dictée ni en traduction, pour répondre à une confirmation, pour `stop`, ni dans le
+  chat de l'interface web.
+- **Reconnaissance.** La plupart des commandes sont reconnues par leur énoncé exact ou
+  contenue dans la phrase ; d'autres par des motifs. Les accents et la casse ne comptent
+  pas, mais une formulation voisine peut ne pas être comprise : utilisez les formes
+  données ici. Dans les exemples, `X` est à remplacer par votre valeur.
+- **Ordre de traitement.** Les phrases sont examinées dans cet ordre : arrêt de la voix,
+  sortie, dictée, traduction, **rappels et minuteurs**, réponse par IA, navigateur,
+  fenêtres, souris, recherche, lecture d'écran, clavier, système, productivité, commandes
+  de développement (dans le projet courant seulement), fichiers.
+- **Depuis le chat.** Une commande saisie dans l'onglet **Conversation** de l'interface web
+  suit la même chaîne, sans le mot déclencheur, et sans réponse vocale (sauf réglage).
+- **Sûreté.** Les commandes de développement ne s'exécutent que dans un **projet courant**
+  choisi par `ouvre le projet X` — jamais dans le dossier de Whisp. Une phrase qui n'est
+  pas une commande n'est jamais saisie dans la fenêtre active. Mettre la souris dans un
+  coin de l'écran interrompt la commande en cours.
 
----
+## 📋 Sommaire
 
-## 🎤 Commandes Système
-
-### Informations Système
-
-| Commande | Description | Exemple | Paramètres |
-|----------|------------|---------|-----------|
-| `"heure actuelle"` | Heure système vocale | Quelle heure est-il ? | Aucun |
-| `"date du jour"` | Date actuelle | Quelle date sommes-nous ? | Aucun |
-| `"espace disque"` | Espace disque disponible | Combien d'espace libre ? | Aucun |
-| `"utilisation CPU"` | Utilisation processeur | Quel est l'utilisation CPU ? | Aucun |
-| `"utilisation RAM"` | Mémoire utilisée | Quelle est l'utilisation RAM ? | Aucun |
-| `"version système"` | Version OS | Version du système d'exploitation | Aucun |
-| `"redémarrer"` | Redémarrage PC | Redémarrer l'ordinateur | Aucune confirmation |
-| `"vérifier mises à jour"` | Mises à jour | Vérifier les mises à jour système | Aucun |
-
-### Contrôle des Applications
-
-| Commande | Description | Exemple | Paramètres |
-|----------|------------|---------|-----------|
-| `"ouvre [application]"` | Lancer une application | `"ouvre Chrome"`, `"ouvre Word"`, `"ouvre Bloc-notes"` | Nom de l'application |
-| `"ferme [application]"` | Fermer application active | `"ferme Word"`, `"ferme la fenêtre"` | Nom optionnel |
-| `"bascule volume [1-100]"` | Régler volume système | `"bascule volume 50"` | Valeur 1-100 |
-| `"mets en plein écran"` | Plein écran | `"mets en mode fenêtre"` | Aucun |
-| `"minimise fenêtre"` | Minimiser fenêtre | `"minimise fenêtre"` | Aucun |
-| `"maximise fenêtre"` | Maximiser fenêtre | `"maximise fenêtre"` | Aucun |
-
-### Gestion des Fichiers
-
-| Commande | Description | Exemple | Paramètres |
-|----------|------------|---------|-----------|
-| `"créer dossier [nom]"` | Créer nouveau dossier | `"créer dossier Documents"` | Nom du dossier |
-| `"supprimer fichier [chemin]"` | Supprimer un fichier | `"supprimer C:\\temp\\fichier.txt"` | Chemin complet |
-| `"déplacer fichier [source] [destination]"` | Déplacer un fichier | `"déplacer fichier.txt bureau"` | Source et destination |
-| `"lister fichiers [dossier]"` | Lister contenu dossier | `"lister fichiers bureau"` | Nom du dossier |
-| `"lire fichier [chemin]"` | Lire contenu fichier | `"lire C:\\config.txt"` | Chemin du fichier |
+1. [Parler à Whisp](#1--parler-à-whisp)
+2. [Dictée et traduction](#2--dictée-et-traduction)
+3. [Rappels, minuteurs, chronomètre](#3--rappels-minuteurs-chronomètre)
+4. [Applications et fenêtres](#4--applications-et-fenêtres)
+5. [Navigateur](#5--navigateur)
+6. [Souris et clavier](#6--souris-et-clavier)
+7. [Accessibilité et lecture d'écran](#7--accessibilité-et-lecture-décran)
+8. [Fichiers et notes](#8--fichiers-et-notes)
+9. [Recherche web et questions](#9--recherche-web-et-questions)
+10. [Projets et développement](#10--projets-et-développement)
+11. [Raccourcis personnalisés](#11--raccourcis-personnalisés)
+12. [Ce que Whisp ne sait pas faire](#12--ce-que-whisp-ne-sait-pas-faire)
 
 ---
 
-## 🚀 Commandes d'Application
+## 1. 💬 Parler à Whisp
 
-### Navigateur Web
+| À dire | Effet |
+| --- | --- |
+| `Whisp, <commande>` | Traite la commande |
+| `Whisp` (seul) | Un bip, puis dix secondes de commandes sans le mot |
+| `aide` | Énonce les commandes ; `aide développeur`, `aide productivité` pour le détail |
+| `stop`, `arrête`, `pause`, `ok`, `ça suffit`, `c'est bon`, `merci`, `tais-toi`, `silence`, `chut`, `assez` | Interrompt la lecture vocale |
+| `quitte l'assistant`, `au revoir`, `bye`, `ferme l'assistant`, `éteins-toi`… | Demande une confirmation (`oui` / `non`), puis ferme Whisp |
+| `quelle heure est-il`, `donne-moi l'heure` | Énonce l'heure |
+| `quel jour sommes-nous`, `quelle est la date`, `donne-moi la date` | Énonce la date |
+| `infos système` | Informations sur la machine |
+| `prends une capture d'écran` | Enregistre `capture_<horodatage>.png` |
+| `ouvre le bloc-notes`, `ouvre la calculatrice`, `ouvre l'explorateur`, `ouvre mes documents` | Ouvre l'utilitaire Windows correspondant |
+| `mets en veille` | Met l'ordinateur en veille |
 
-| Commande | Description | Exemple | Paramètres |
-|----------|------------|---------|-----------|
-| `"ouvre Google"` | Ouvrir Google Chrome | `"ouvre Google"` | URL optionnelle |
-| `"ouvre Firefox"` | Ouvrir Mozilla Firefox | `"ouvre Firefox"` | URL optionnelle |
-| `"cherche [terme]"` | Recherche web | `"cherche Python tutorial"` | Terme à rechercher |
-| `"navigation [URL]"` | Naviguer vers URL | `"navigation https://example.com"` | URL complète |
-| `"onglet suivant"` | Ouvrir nouvel onglet | `"onglet suivant"` | Aucun |
-| `"onglet précédent"` | Revenir en arrière | `"onglet précédent"` | Aucun |
-| `"recharger page"` | Recharger page actuelle | `"recharger page"` | Aucun |
-| `"plein écran"` | Plein écran | `"plein écran"` | F11 |
-| `"actualiser"` | Actualiser la page | `"actualiser"` | Aucun |
+## 2. ✍️ Dictée et traduction
 
-### Communication
+### Dictée continue
 
-| Commande | Description | Exemple | Paramètres |
-|----------|------------|---------|-----------|
-| `"envoie email [destinataire] [sujet]" [message]"` | Email | `"envoie email boss@example.com 'Rapport hebdomadaire' 'Voici le rapport'"` | Destinataire, sujet, message |
-| `"lancer WhatsApp [contact]"` | WhatsApp | `"lancer WhatsApp contact"` | Nom ou numéro |
-| `"ouvre Gmail [compte]"` | Gmail | `"ouvre Gmail perso"` | Adresse email optionnelle |
+| À dire | Effet |
+| --- | --- |
+| `écris`, `note`, `dictée`, `commence la dictée`, `prends une note` | Démarre la dictée : tout ce qui est dit ensuite est saisi dans la fenêtre active |
+| `écris <texte>`, `dicte <texte>`, `note que <texte>` | Démarre la dictée avec un premier texte |
+| `fin de dictée`, `arrête la dictée`, `stop la dictée`, `c'est fini`, `j'ai terminé` | Termine la dictée et saisit le texte |
+| `point`, `virgule`, `point d'interrogation`, `deux points`, `à la ligne`, `ouvre parenthèse`, `ouvre guillemets`, `tiret`, `euro`, `pourcentage`… | Ponctuation dictée (remplacée en fin de dictée) |
 
-### Bureautique
+En mode dictée, le mot déclencheur n'est pas requis. `c'est bon` interrompt la voix avant
+de terminer la dictée : préférez `fin de dictée`.
 
-| Commande | Description | Exemple | Paramètres |
-|----------|------------|---------|-----------|
-| `"créer document [nom]"` | Document vide | `"créer document rapport"` | Type et nom |
-| `"ouvre Word"` | Microsoft Word | `"ouvre Word"` | Aucun |
-| `"ouvre Excel"` | Microsoft Excel | `"ouvre Excel"` | Aucun |
-| `"ouvre PowerPoint"` | PowerPoint | `"ouvre PowerPoint"` | Aucun |
-| `"imprimer document"` | Impression | `"imprimer document"` | Imprimante par défaut |
-| `"enregistrer document"` | Sauvegarder | `"enregistrer document"` | Format et emplacement |
+### Traduction (clé Mistral nécessaire)
 
-### Multimédia
+| À dire | Effet |
+| --- | --- |
+| `traduis en anglais bonjour` | Traduit et saisit la traduction |
+| `traduis en anglais` (seul), `mode traduction en espagnol` | Démarre le mode traduction : ce qui est dicté est traduit à la fin |
+| `fin de traduction`, `traduis maintenant`, `c'est tout` | Termine le mode traduction |
+| `comment dit-on au revoir en allemand` | Traduit |
+| `écris en anglais bonjour` | Traduit (une langue reconnue) |
 
-| Commande | Description | Exemple | Paramètres |
-|----------|------------|---------|-----------|
-| `"joue musique [titre]"` | Musique | `"joue musique Bohemian Rhapsody"` | Artiste ou titre |
-| `"pause musique"` | Contrôle musique | `"pause musique"` | Aucun |
-| `"musique suivante"` | Chanson suivante | `"musique suivante"` | Aucun |
-| `"arrête musique"` | Arrêter musique | `"arrête musique"` | Aucun |
-| `"lance vidéo [fichier]"` | Lecteur vidéo | `"lance vidéo film.mp4"` | Fichier vidéo |
-| `"capture écran"` | Capture d'écran | `"capture écran"` | Nom du fichier image |
+Langues reconnues par leur nom (avec ou sans accents, en français ou en anglais) :
+allemand, anglais, arabe, chinois, coréen, créole, espagnol, français, grec, hébreu, hindi,
+italien, japonais, néerlandais, polonais, portugais, roumain, russe, turc, vietnamien et
+une cinquantaine d'autres. `écris en majuscules` n'est pas une traduction.
+
+## 3. ⏰ Rappels, minuteurs, chronomètre
+
+Annoncés à l'heure dite par la voix, une sonnerie, une notification de bureau et le
+journal de l'interface.
+
+| À dire | Effet |
+| --- | --- |
+| `rappelle-moi de prendre le médicament dans 30 minutes` | Rappel dans une durée : `dans 1h30`, `dans une heure et demie`, `dans trois quarts d'heure`, `dans 2 jours` |
+| `rappelle-moi à 15 h 30 d'appeler Paul` | Rappel à une heure (`à 15h`, `à 9 h 45`, `à midi`) ; si elle est passée, le lendemain |
+| `rappelle-moi demain à 9 h de réunion` | `demain`, `après-demain`, `aujourd'hui à 18 h`, `lundi`, `le 12 mars`, `le 25 décembre 2027` |
+| `mets un rappel pour le thé dans 3 minutes`, `crée un rappel …`, `définis un rappel …`, `programme un rappel …` | Autres formulations de création |
+| `liste mes rappels`, `quels sont mes rappels` | Liste des rappels en attente, avec leur numéro |
+| `supprime le rappel 3`, `supprime le rappel de réunion`, `supprime tous les rappels` | Suppression |
+| `minuteur de 5 minutes`, `minuteur pour les pâtes de 8 minutes` | Lance un compte à rebours |
+| `annule le minuteur` | Annule tous les minuteurs |
+| `combien de temps reste-t-il`, `où en est le minuteur` | Temps restant |
+| `lance un pomodoro`, `lance un pomodoro de 45 minutes`, `annule le pomodoro` | Pomodoro (25 minutes par défaut) |
+| `lance le chronomètre`, `temps du chronomètre`, `arrête le chronomètre` | Chronomètre |
+
+Les rappels sont conservés dans la base ; les minuteurs, pomodoros et le chronomètre
+vivent dans le processus : fermer Whisp les efface. Un moment déjà passé (`aujourd'hui à
+8 h` à 9 h) ou une date inexistante est refusé.
+
+## 4. 🪟 Applications et fenêtres
+
+Sous Windows. `ouvre X` lance l'application si elle n'est pas ouverte ; `va sur X`
+se contente de l'activer, sinon la signale introuvable.
+
+| À dire | Effet |
+| --- | --- |
+| `ouvre le bloc-notes`, `ouvre chrome`, `lance word`, `démarre teams` | Ouvre ou active l'application ; `ouvre github` ouvre le site connu dans le navigateur |
+| `va sur chrome`, `bascule vers firefox`, `passe à word` | Active une application ouverte |
+| `liste les applications`, `quelles applications sont ouvertes` | Énonce les applications ouvertes |
+| `liste les fenêtres`, `quelles fenêtres sont ouvertes` | Énonce les fenêtres ouvertes |
+| `focus sur <nom>`, `mets le focus sur <nom>`, `change de fenêtre <nom>` | Active la fenêtre |
+| `maximise la fenêtre`, `agrandis` | Maximise |
+| `minimise la fenêtre`, `réduis`, `cache la fenêtre` | Minimise |
+| `restaure la fenêtre`, `taille normale` | Restaure |
+| `fenêtre à gauche`, `ancre à droite`, `fenêtre en haut`, `fenêtre en bas` | Ancres la fenêtre à un bord |
+| `arrange les fenêtres côte à côte`, `divise l'écran` | Deux fenêtres côte à côte (Win+Gauche, puis Win+Droite) |
+| `arrange les fenêtres en cascade` | Fenêtres en cascade |
+| `ferme la fenêtre`, `ferme l'application` | Ferme (Alt+F4) ; l'application peut demander d'enregistrer |
+| `affiche le bureau`, `va au bureau`, `bureau` | Affiche le bureau |
+| `affiche toutes les fenêtres`, `vue des tâches` | Vue des tâches (Win+Tab) |
+| `bureau suivant`, `bureau précédent`, `nouveau bureau`, `ferme le bureau` | Bureaux virtuels |
+| `déplace vers écran 2`, `mets sur l'écran principal` | Fenêtre sur un autre écran |
+| `étends l'affichage`, `duplique l'affichage`, `écran principal uniquement` | Mode d'affichage |
+| `combien d'écrans` | Nombre d'écrans |
+| `verrouille l'écran`, `lock` | Verrouille la session |
+| `capture la fenêtre active` | Capture de la fenêtre active |
+
+Lancement d'une application absente (Windows) : activation par PowerShell, sinon la touche
+Windows, la saisie du nom et Entrée, sinon un lancement direct. Un nom qui ne correspond à
+aucune application peut ouvrir la première suggestion de la recherche Windows.
+
+### Visioconférence (Google Meet, Zoom, Teams)
+
+L'application doit être **au premier plan** ou **nommée** dans la phrase (« dans Teams »,
+« dans Zoom », « sur Meet ») ; sinon Whisp répond qu'aucune application de visioconférence
+n'est ouverte, sans envoyer de raccourci.
+
+| À dire | Effet |
+| --- | --- |
+| `coupe le micro dans teams`, `active le micro` | Micro |
+| `coupe la caméra sur meet`, `active la vidéo` | Caméra |
+| `lève la main dans zoom` | Lever la main |
+| `partage écran`, `partage mon écran` | Partage d'écran |
+| `afficher les participants`, `afficher la conversation` | Panneaux |
+| `quitte la réunion`, `raccrocher` | Quitter |
+| `active les sous-titres`, `épingle participant` (Meet) | Commandes propres à Google Meet |
+| `muet`, `couper le son` (sans « micro ») | Coupe ou réactive le son du système |
+
+## 5. 🌐 Navigateur
+
+| À dire | Effet |
+| --- | --- |
+| `ouvre le navigateur`, `ouvre chrome`, `lance firefox` | Ouvre le navigateur sur Google |
+| `va sur youtube`, `ouvre github`, `visite wikipedia` | Ouvre un site connu (environ 190 : google, youtube, github, wikipedia, le monde, leboncoin, doctissimo, spotify, chatgpt…) ou une adresse (`va sur example.com`) |
+| `cherche python tutorial` | Recherche Google ; `cherche X sur youtube`, `sur wikipédia` |
+| `recherche sur google X`, `recherche sur youtube X`, `recherche sur wikipedia X`, `recherche sur amazon X`, `recherche sur stack overflow X`, `recherche sur github X` | Recherches |
+| `nouvel onglet`, `ferme l'onglet`, `onglet suivant`, `onglet précédent`, `onglet numéro 3` | Onglets |
+| `page précédente`, `retour` (seul) ; `page suivante`, `suivant` (seul) | Navigation |
+| `actualise la page`, `rafraîchis` | Actualise |
+| `va à l'adresse`, `barre d'adresse` | Sélectionne la barre d'adresse |
+| `plein écran` | Plein écran |
+| `duplique cet onglet` | Duplique l'onglet |
+| `ajoute aux favoris` | Favori |
+| `affiche l'historique`, `affiche les téléchargements` | Historique, téléchargements |
+| `mode lecture` | Mode lecture (Firefox, Safari, Edge) |
+| `navigation privée`, `incognito` | Navigation privée |
+| `partage cette page` | Copie l'adresse |
+| `ouvre gmail`, `ouvre ma boîte mail` | Gmail |
+
+Les raccourcis d'onglets et d'actualisation sont envoyés à la fenêtre active : ils ne font
+ce qu'on attend d'eux que si un navigateur est au premier plan.
+
+## 6. 🖱️ Souris et clavier
+
+### Souris
+
+| À dire | Effet |
+| --- | --- |
+| `clique sur enregistrer`, `clic sur le bouton` | Cherche l'élément à l'écran et clique ; introuvable, Whisp le dit sans cliquer |
+| `clic`, `clic gauche`, `fais un clic` | Clic gauche |
+| `clic droit`, `menu contextuel` | Clic droit |
+| `double clic` | Double clic |
+| `maintiens clic`, `relâche clic` | Maintien, relâchement |
+| `déplace souris sur l'icône`, `souris vers la gauche` (±100 px), `déplace souris 500 300` | Déplacement |
+| `souris en haut à gauche`, `souris au centre` | Coins et centre |
+| `défile vers le bas`, `descends`, `vers le bas` ; `défile beaucoup vers le bas` | Défilement (3 crans, 5) |
+| `défile vers le haut`, `monte` | Défilement |
+| `glisse jusqu'à 500 300` | Glisser-déposer |
+| `quelle est ma position souris` | Position |
+
+### Clavier
+
+| À dire | Effet |
+| --- | --- |
+| `entrer`, `valider`, `envoyer` | Entrée |
+| `espace`, `retour`, `supprimer`, `échap`, `tabulation` | Touches |
+| `haut`, `bas`, `gauche`, `droite`, `flèche vers le haut`, `ligne suivante` | Flèches |
+| `début`, `fin`, `page haut`, `page bas`, `f5`…`f12`, `majuscule`, `ctrl`, `alt`, `windows` | Touches |
+| `copier`, `coller`, `couper`, `tout sélectionner` | Édition |
+| `annuler`, `rétablir` | Annuler (Ctrl+Z), rétablir |
+| `enregistrer`, `imprimer`, `rechercher` | Raccourcis usuels |
+| `point`, `virgule`, `point d'interrogation`, `parenthèse ouverte` | Ponctuation (en dehors de la dictée) |
+| `raccourci word gras` | Raccourci de l'application nommée |
+
+Toutes les formes reconnues pour une touche : `appuie sur`, `appuyer sur`, `presse`,
+`presser`, `touche`, `tape`, `taper` suivis de son nom (`tape entrée`, `presse échap`).
+
+### Texte et documents (dans l'application active)
+
+`mets en gras`, `mets en italique`, `souligne le texte`, `aligne à gauche`, `centre le
+texte`, `aligne à droite`, `justifie le texte` ; `nouveau document`, `ouvre un document`,
+`enregistre le document`, `enregistre sous`, `imprime le document`, `ferme le document` ;
+`lance la présentation`, `diapositive suivante`, `diapositive précédente`, `termine la
+présentation` ; `ouvre word`, `ouvre excel`, `ouvre powerpoint`, `ouvre outlook`.
+
+## 7. ♿ Accessibilité et lecture d'écran
+
+| À dire | Effet |
+| --- | --- |
+| `active la grille vocale` | Grille de 9 zones sur l'écran |
+| `5`, `grille 5`, `zone 5` | Choisit une zone (deux niveaux successifs) |
+| `désactive la grille` | Ferme la grille |
+| `défiler vers le haut`, `défiler vers le bas` | Défilement (la quantité est celle dite : `défiler vers le bas 5`) |
+| `narrateur`, `active le narrateur` | Active ou désactive le Narrateur Windows (Win+Ctrl+Entrée) |
+| `lis l'écran`, `lire le contenu de l'écran` | Lit le texte de l'écran — nécessite Tesseract OCR avec le français (`fra`) installé sur la machine |
+| `lis l'écran à partir de Bienvenue`, `lis depuis Connexion` | Lit à partir d'un mot |
+| `décris l'écran`, `que vois-tu` | Description de l'écran par l'IA (clé Mistral) |
+
+## 8. 📁 Fichiers et notes
+
+Les chemins sont restreints à `~/Documents`, `~/Desktop`, `~/Downloads`, `~/Pictures`,
+`~/Music`, `~/Videos`, `~/OneDrive` et aux dossiers temporaires. Un nom sans dossier
+(`toto`, `projets/site`) se comprend dans `~/Documents`. Les accents sont acceptés ;
+guillemets, apostrophe et caractères de shell sont refusés.
+
+| À dire | Effet |
+| --- | --- |
+| `crée un dossier toto`, `nouveau dossier toto` | Crée le dossier |
+| `crée un fichier texte rapport` | Crée `rapport.txt` |
+| `copie le fichier a.txt vers b.txt`, `déplace le fichier a.txt vers b.txt` | Copie, déplace |
+| `renomme le fichier a.txt en b.txt` | Renomme |
+| `supprime le fichier a.txt`, `supprime le dossier toto` | Supprime |
+| `compresse le dossier toto`, `décompresse le fichier toto.zip` | Archive |
+| `ouvre le fichier rapport.txt` | Ouvre |
+| `liste les fichiers dans le dossier projets` | Liste |
+| `note rapide: réunion à 14 h`, `note rapide` | Crée `notes/note_<horodatage>.txt` |
+| `ajoute à mes notes: …` | Ajoute au fichier du jour |
+| `affiche mes notes`, `affiche mes notes d'aujourd'hui` | Ouvre le dossier ou le fichier du jour |
+
+## 9. 🔍 Recherche web et questions
+
+| À dire | Effet |
+| --- | --- |
+| `recherche sur google X` | Recherche Google |
+| `cherche X`, `cherche X sur youtube`, `cherche X sur wikipédia` | Recherches |
+| `définis X`, `définition de X` | Larousse |
+| `recherche fichier X`, `trouve fichier X` | Recherche Windows (Win+F) |
+| `traduis X` (sans langue) | Google Translate, en anglais |
+| `explique-moi X`, `qu'est-ce que X`, `parle-moi de X`, `peux-tu me dire X` | Réponse de l'IA (clé Mistral) |
+
+Les questions qui ont une réponse locale sont traitées sans IA : `quelle heure est-il`,
+`quel jour sommes-nous`, `quelles sont les commandes`, `quels sont mes rappels`,
+`quelles sont mes tâches`, `quelles fenêtres sont ouvertes`, `combien d'écrans`,
+`combien de temps reste-t-il`, `où en est le minuteur`, `qu'est-ce que tu sais faire`.
+
+## 10. 💻 Projets et développement
+
+Les commandes de cette section s'exécutent **dans le projet courant**, jamais dans le
+dossier de Whisp. Sans projet courant, Whisp explique comment en choisir un.
+
+### Projet courant
+
+| À dire | Effet |
+| --- | --- |
+| `ouvre le projet mon-site` | Un dossier de `~/Projets`, ou un chemin complet |
+| `change de projet X`, `définis le projet X`, `travaille sur le projet X` | Change de projet courant |
+| `quel est mon projet` | Énonce le projet courant |
+| `ferme le projet`, `plus de projet` | Plus de projet courant |
+
+### Tâches (du projet courant)
+
+| À dire | Effet |
+| --- | --- |
+| `ajoute une tâche préparer la réunion`, `nouvelle tâche X`, `créer une tâche X` | Ajoute |
+| `liste les tâches`, `quelles sont mes tâches`, `mes tâches` (avec `à faire` ou `terminées`) | Liste |
+| `termine la tâche 3`, `complète la tâche 3` | Marque comme terminée |
+| `supprime la tâche 3`, `efface la tâche 3` | Supprime |
+
+### Git
+
+`git status`, `git init`, `git clone <url>`, `git add tout`, `git add <fichier>`,
+`git commit avec message X`, `git pull`, `git push`, `git branch`, `git branch crée X`,
+`git checkout X`, `git merge X`, `git diff`, `git log court`, `git stash`,
+`git reset soft`. `git reset hard` demande `confirme git reset hard`.
+`commit conventionnel feat scope X description Y`.
+
+### Environnements, paquets, tests
+
+`ouvre vs code`, `ouvre dossier dans vs code`, `vs code terminal intégré`,
+`vs code palette de commandes`, `ouvre pycharm` ; `docker status`, `docker images`,
+`lance conteneur docker X` ; `crée environnement virtuel X`, `active environnement virtuel X` ;
+`installe package X`, `pip install X`, `liste des packages`, `npm install X`, `npm start` ;
+`exécute script python X`, `lance les tests` ; `formate le code avec black`,
+`vérifie le code avec flake8`.
+
+### Développement web, bases de données, structure de projet
+
+`lance serveur http`, `lance serveur flask`, `lance serveur django` ; `crée page html X`,
+`crée style css X`, `crée script javascript X`, `crée composant react X`, `crée api rest X`,
+`valide html` ; `crée base de données sqlite X`, `crée table X`, `exécute requête sqlite X`
+(lecture seule), `lance mysql`, `arrête mysql`, `lance mongodb`, `sauvegarde base de données X` ;
+`crée structure de projet python X`, `génère documentation`, `planifie sprint X`.
+
+### Concentration
+
+| À dire | Effet |
+| --- | --- |
+| `active le mode concentration` | Annonce ce qui sera fermé et demande confirmation |
+| `confirme mode concentration` | Demande la fermeture de Chrome, Firefox, Edge, Slack, Teams, Outlook |
+| `désactive le mode concentration` | Désactive |
+
+## 11. ⚡ Raccourcis personnalisés
+
+Des phrases personnalisées s'associent à une action (touche, texte, adresse, application ou
+script `.py` de `~/.whisp/scripts`, 30 s maximum) depuis l'onglet **Commandes** de la page
+Configuration, ou à la voix : `crée un raccourci X pour Y`. `exécute le raccourci X`,
+`lance le raccourci X`.
+
+Les alias d'une commande (`quitter`, `tout sélectionner`, `décris l'écran`, `lis l'écran`,
+`écris`, `fin de dictée`, `va sur`) sont reconnus tels quels. Les autres groupes d'alias
+de la page Commandes ne sont pas utilisés par la reconnaissance : une commande doit être
+prononcée sous l'une des formes de cette référence.
+
+## 12. 🚫 Ce que Whisp ne sait pas faire
+
+Ces commandes n'existent pas dans le code. Les demander n'a aucun effet (ouvre au mieux un
+site) :
+
+- **météo** (seul `va sur meteo france` ouvre le site) ;
+- **musique et vidéo** : lecture, pause, piste suivante, volume (`plus fort`, `moins fort`,
+  un pourcentage) — seuls `muet`, `couper le son` coupent le son du système ;
+- **e-mail** : envoi, rédaction, lecture — seule l'ouverture de Gmail ou d'Outlook ;
+- **éteindre ou redémarrer l'ordinateur**, luminosité, Wi-Fi ;
+- **calcul** : `calcule`, `combien font…` (seule la calculatrice est ouverte) ;
+- **zoom** (loupe) ;
+- **agenda** (rendez-vous), **routines** ;
+- `bonjour`, `répète`, `arrête de parler` : utilisez `stop`, `tais-toi` ;
+- convertir des unités ou des devises.
 
 ---
 
-## 🌐 Commandes Web
-
-### Navigation et Recherche
-
-| Commande | Description | Exemple | Paramètres |
-|----------|------------|---------|-----------|
-| `"actualiser page"` | Actualiser page web | `"actualiser"` | Aucun |
-| `"retour accueil"` | Page d'accueil | `"retour accueil"` | Aucun |
-| `"recherche web [terme]"` | Recherche | `"recherche web Météo"` | Moteur de recherche |
-| `"traduire [texte]"` | Traduction | `"traduire Hello world"` | Texte à traduire |
-| `"définition [mot]"` | Dictionnaire | `"définition ordinateur"` | Mot à définir |
-| `"wikipédia [sujet]"` | Wikipédia | `"wikipédia Intelligence artificielle"` | Article à consulter |
-
-### Réseaux Sociaux
-
-| Commande | Description | Exemple | Paramètres |
-|----------|------------|---------|-----------|
-| `"ouvre Facebook"` | Facebook | `"ouvre Facebook"` | Aucun |
-| `"ouvre Twitter"` | Twitter | `"ouvre Twitter"` | Aucun |
-| `"ouvre LinkedIn"` | LinkedIn | `"ouvre LinkedIn"` | Aucun |
-| `"partager lien [URL]"` | Partager | `"partager lien https://example.com"` | URL à partager |
-
-### Développement Web
-
-| Commande | Description | Exemple | Paramètres |
-|----------|------------|---------|-----------|
-| `"ouvre VS Code"` | Éditeur de code | `"ouvre VS Code"` | Dossier projet optionnel |
-| `"ouvre dev tools"` | Outils développement | `"ouvre dev tools"` | Aucun |
-| `"inspecter élément"` | Inspection web | `"inspecter élément"` | Sélecteur CSS/JS |
-| `"console navigateur"` | Console navigateur | `"console navigateur"` | Ouvre outils de dév |
-| `"débugger JavaScript"` | Déboggage | `"débugger page"` | Activer mode debug |
-
----
-
-## 📊 Commandes Productivité
-
-### Gestion de Temps et Rappels
-
-| Commande | Description | Exemple | Paramètres |
-|----------|------------|---------|-----------|
-| `"rappel dans [minutes] [message]"` | Rappel | `"rappel dans 30 minutes Réunion"` | Délai et message |
-| `"minuteur [minutes]"` | Minuteur | `"minuteur 10"` | Durée en minutes |
-| `"chronomètre"` | Chronomètre | `"chronomètre"` | Démarre/arrêter |
-| `"arrête minuteur"` | Arrêter minuteur | `"arrête minuteur"` | Aucun |
-| `"liste tâches"` | Todo liste | `"liste tâches"` | Afficher les tâches |
-| `"ajouter tâche [tâche]"` | Ajouter tâche | `"ajouter tâche Acheter lait"` | Description de la tâche |
-| `"terminer tâche [ID]"` | Terminer tâche | `"terminer tâche 1"` | ID de la tâche |
-| `"agenda aujourd'hui"` | Agenda du jour | `"agenda aujourd'hui"` | Afficher rendez-vous |
-
-### Notes et Texte
-
-| Commande | Description | Exemple | Paramètres |
-|----------|------------|---------|-----------|
-| `"note rapide [texte]"` | Note rapide | `"note rapide Réunion importante"` | Texte court |
-| `"note détaillée [titre]"` | Note structurée | `"note détaillée Compte rendu projet"` | Titre et contenu |
-| `"liste notes"` | Liste des notes | `"liste notes"` | Afficher toutes les notes |
-| `"rechercher note [terme]"` | Recherche note | `"rechercher note projet"` | Terme à rechercher |
-| `"exporter notes"` | Exporter notes | `"exporter notes markdown"` | Format d'export |
-
-### Calcul et Conversion
-
-| Commande | Description | Exemple | Paramètres |
-|----------|------------|---------|-----------|
-| `"calculatrice"` | Calculatrice | `"calculatrice 2+2"` | Opération mathématique |
-| `"convertisseur [valeur] [unité]"` | Convertisseur | `"convertisseur 100 euros en dollars"` | Valeur et devise |
-| `"convertisseur température [valeur]"` | Température | `"convertisseur 0 Celsius en Fahrenheit"` | Valeur numérique |
-
----
-
-## 💻 Commandes de Développement
-
-### Git et Version Control
-
-| Commande | Description | Exemple | Paramètres |
-|----------|------------|---------|-----------|
-| `"git status"` | État repository | `"git status"` | Branche et statut |
-| `"git pull"` | Mettre à jour | `"git pull origin main"` | Distant et branche |
-| `"git add ."` | Ajouter fichiers | `"git add ."` | Ajouter tous les fichiers |
-| `"git commit [message]"` | Commiter | `"git commit 'Fix bugs'"` | Message descriptif |
-| `"git push"` | Pousser | `"git push origin main"` | Distant et branche |
-| `"créer branche [nom]"` | Nouvelle branche | `"créer branche feature"` | Nom de la branche |
-| `"fusionner branche [source]"` | Fusionner | `"fusionner main"` | Branche source |
-| `"déplier derniers commits"` | Annuler commits | `"déplier 10 commits"` | Annuler 10 derniers |
-
-### Outils de Développement
-
-| Commande | Description | Exemple | Paramètres |
-|----------|------------|---------|-----------|
-| `"ouvre terminal"` | Terminal | `"ouvre terminal"` | Terminal système |
-| `"compiler projet"` | Compilation | `"compiler projet"` | Langue et options |
-| `"exécuter tests"` | Tests | `"exécuter tests"` | Type et étendue |
-| `"linter code"` | Analyse qualité | `"linter code"` | Outil et règles |
-| `"formater code"` | Formatage | `"formater code"` | Style et format |
-| `"documentation auto"` | Génération docs | `"générer documentation"` | Format de sortie |
-
-### Base de Données
-
-| Commande | Description | Exemple | Paramètres |
-|----------|------------|---------|-----------|
-| `"sauvegarder base"` | Sauvegarder | `"sauvegarder base données"` | Format et emplacement |
-| `"restaurer base [fichier]"` | Restaurer | `"restaurer base backup.sql"` | Fichier de restauration |
-| `"backup base"` | Backup | `"backup base"` | Type de backup |
-| `"migration base"` | Migration | `"migration base"` | Source et destination |
-| `"purger ancien"` | Nettoyer | `"purger anciennes données"` | Critères de purge |
-
----
-
-## ♿ Commandes d'Accessibilité
-
-### Lecteur d'Écran
-
-| Commande | Description | Exemple | Paramètres |
-|----------|------------|---------|-----------|
-| `"lire écran"` | Lire contenu | `"lire écran"` | Aucun |
-| `"lire ligne [numéro]"` | Ligne spécifique | `"lire ligne 10"` | Numéro de ligne |
-| `"lire mot [mot]"` | Chercher mot | `"lire mot erreur"` | Mot à chercher |
-| `"lire curseur"` | Position curseur | `"lire curseur"` | Coordonnées x/y |
-| `"lire couleur [élément]"` | Couleur élément | `"lire couleur bouton"` | Élément ciblé |
-| `"mode navigation"` | Navigation vocale | `"mode navigation"` | Active navigation clavier |
-
-### Contrôle Vocal
-
-| Commande | Description | Exemple | Paramètres |
-|----------|------------|---------|-----------|
-| `"activer lecteur"` | Activer lecteur | `"activer lecteur"` | Active/désactiver lecteur |
-| `"régler vitesse lecture"` | Vitesse lecture | `"régler vitesse lecture rapide"` | Niveau de vitesse |
-| `"régler volume système"` | Volume système | `"régler volume système 80"` | Valeur 0-100 |
-| `"sélectionner voix [ID]"` | Voix lecteur | `"sélectionner voix 3"` | Numéro de voix |
-| `"prononcer mot"` | Prononciation | `"prononcer mot 'exemple'"` | Mot et prononciation |
-
-### Contrôle Clavier et Souris
-
-| Commande | Description | Exemple | Paramètres |
-|----------|------------|---------|-----------|
-| `"décrire [texte]"` | Texte | `"décrire Bonjour le monde"` | Texte à taper |
-| `"touche [nom]"` | Touche clavier | `"touche Entrée"` | Touche spécifique |
-| `"combinaison [touches]"` | Raccourci | `"combinaison Ctrl+C"` | Combinaison de touches |
-| `"sélectionner mode [mode]"` | Mode saisie | `"sélectionner mode insertion"` | Mode de saisie au clavier |
-
----
-
-## 🎮 Commandes Multimédia
-
-### Audio
-
-| Commande | Description | Exemple | Paramètres |
-|----------|------------|---------|-----------|
-| `"lancer lecteur audio [fichier]"` | Lecteur audio | `"lancer lecteur musique.mp3"` | Fichier audio |
-| `"contrôler volume audio"` | Volume audio | `"contrôler volume audio 50"` | Valeur 0-100 |
-| `"liste pistes audio"` | Liste pistes | `"liste pistes audio"` | Aucun |
-| `"enregistrer audio [durée]"` | Enregistrement | `"enregistrer audio 30"` | Durée en secondes |
-
-### Vidéo
-
-| Commande | Description | Exemple | Paramètres |
-|----------|------------|---------|-----------|
-| `"lire vidéo [nom]"` | Lecture vidéo | `"lire vidéo présentation"` | Nom de la vidéo |
-| `"capturer vidéo [durée]"` | Capture vidéo | `"capturer vidéo 10"` | Durée en secondes |
-| `"lancer webcam"` | Webcam | `"lancer webcam"` | Aucun |
-| `"prendre photo"` | Photo | `"prendre photo"` | Aucun |
-| `"liste fichiers vidéos"` | Liste vidéos | `"liste fichiers vidéos [dossier]"` | Dossier optionnel |
-
----
-
-## 🎨 Commandes Personnalisées
-
-### Création et Gestion
-
-| Commande | Description | Exemple | Paramètres |
-|----------|------------|---------|-----------|
-| `"créer alias [alias] [commande]"` | Raccourci | `"créer alias check-email python ~/.whisp/scripts/check_email.py"` | Alias et commande |
-| `"lister aliases"` | Liste alias | `"lister aliases"` | Afficher tous les alias |
-| `"supprimer alias [alias]"` | Supprimer alias | `"supprimer alias check-email"` | Nom de l'alias |
-| `"exécuter script [fichier]"` | Script | `"exécuter script backup.sh"` | Fichier script |
-
-#### Exemple : créer un alias sûr
-
-Créez d'abord un script dédié dans le répertoire utilisateur des scripts
-(voir [security.md](security.md) — sandbox des raccourcis), puis déclarez
-l'alias qui l'invoque :
-
-```bash
-# 1. Script placé dans le répertoire des scripts utilisateur
-~/.whisp/scripts/check_email.py
-
-# 2. Alias qui exécute ce script (sans shell=True, liste d'arguments explicite)
-"créer alias check-email python ~/.whisp/scripts/check_email.py"
-```
-
-> **Note** : Préférez toujours des alias qui pointent vers un script
-> dédié plutôt que des commandes shell inline. Les scripts sont exécutés
-> dans un sous-processus isolé avec un timeout de 30 s.
-
-### Automatisation Personnalisée
-
-| Commande | Description | Exemple | Paramètres |
-|----------|------------|---------|-----------|
-| `"lancer routine [nom]"` | Routine | `"lancer routine matinale"` | Nom de la routine |
-| `"créer routine [nom]"` | Créer routine | `"créer routine backup"` | Nom et actions |
-| `"liste routines"` | Liste routines | `"liste routines"` | Afficher toutes les routines |
-| `"exécuter routine [nom]"` | Exécuter | `"exécuter routine matinale"` | Nom de la routine |
-
----
-
-## 🔍 Notes d'Utilisation
-
-### Bonnes Pratiques
-
-1. **Utiliser des descriptions claires** : Les commandes doivent être explicites et non ambiguës
-2. **Paramètres optionnels** : Toujours prévoir des valeurs par défaut raisonnables
-3. **Messages d'erreur** : Fournir des retours clairs en cas d'échec
-4. **Confirmation** : Demander confirmation pour les actions destructives
-5. **Historisation** : Conserver l'historique pour référence future
-
-### Extensibilité
-
-Le système de commandes de Whisp Assistant est conçu pour être :
-
-- **Modulaire** : Ajout facile de nouvelles commandes
-- **Flexible** : Supporte différents types de paramètres
-- **Extensible** : Intégration avec des outils externes
-- **Robuste** : Gestion des erreurs et exceptions
-- **Documenté** : Toutes les commandes sont documentées
-
----
-
-*Ce référentiel couvre l'ensemble des commandes vocales intégrées à Whisp Assistant. Pour des exemples spécifiques à votre domaine d'utilisation, consultez les scénarios dans le [guide d'utilisation](utilisation.md).*
+*Pour l'installation, la configuration et le dépannage, voir le [README](../README.md) et
+le [guide d'utilisation](utilisation.md).*

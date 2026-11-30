@@ -261,7 +261,7 @@ chore(deps): update pytest version
 
 ### Milestones
 - `v2.1.x` : Version courante (refactor window/web/stt, sécurité renforcée)
-- `v2.2.0` : Nouvelles fonctionnalités prévues
+- `v2.3.0` : Assistant utilisable au quotidien (mot déclencheur, rappels, minuteurs)
 - `v3.0.0` : Changements majeurs à venir
 
 ## 🚨 Guidelines de Sécurité

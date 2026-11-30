@@ -183,7 +183,7 @@ def executer_commande_systeme(texte):
             - Recherche rapide :
               'recherche sur google [termes]', 'recherche sur youtube [termes]', 'recherche sur wikipedia [termes]',
               'recherche sur amazon [termes]', 'recherche sur stackoverflow [termes]', 'recherche sur github [termes]',
-              'recherche fichier [nom]', 'traduis [texte] en [langue]', 'définis [mot]'
+              'recherche fichier [nom]', 'traduis en [langue] suivi du texte' (traduis en anglais bonjour), 'définis [mot]'
               
             - Gestion des fichiers :
               'crée un dossier [nom]', 'crée un fichier texte [nom]', 'copie le fichier [source] vers [destination]',
@@ -203,8 +203,10 @@ def executer_commande_systeme(texte):
               'active le mode concentration', 'désactive le mode concentration'"""
         else:
             return """Commandes disponibles :
-            - Éveil : dites le mot déclencheur (« Whisp ») avant chaque commande, ou seul pour poser une question
-            - Dictée : 'écris/tape/saisis/note' pour commencer la dictée, 'fin de dictée' pour terminer
+            - Pour me parler : dites « Whisp » avant la commande, par exemple « Whisp, ouvre le bloc-notes ».
+              Dit seul, « Whisp » ouvre une période de dix secondes pendant laquelle les commandes passent sans le répéter
+            - Dictée : 'écris' seul, 'note' ou 'dictée' démarrent la dictée continue, 'écris <texte>' la démarre avec un premier texte,
+              'fin de dictée' la termine
             - Navigation : souris en haut à gauche/droite/centre, etc.
             - Déplacements relatifs : souris vers la gauche/droite/haut/bas
             - Clics : clic gauche/droit, double clic, maintiens/relâche clic
@@ -215,11 +217,12 @@ def executer_commande_systeme(texte):
             - Clavier : entrer, espace, retour, flèches, etc.
             - Productivité : ouvre word/excel/powerpoint, formatage de texte, gestion de documents
             - Fenêtres : change de fenêtre, minimise/maximise, arrange les fenêtres
-            - Réunions : active/désactive micro/caméra, partage d'écran
+            - Rappels et minuteurs : 'rappelle-moi de sortir dans 20 minutes', 'minuteur de 5 minutes', 'combien de temps reste-t-il'
+            - Réunions : 'coupe le micro dans Teams', 'lève la main dans Zoom' (l'application doit être nommée, ou déjà au premier plan)
             
             Pour plus d'informations, dites :
             - 'aide développeur' pour les commandes de développement
-            - 'aide productivité' pour les commandes de productivité avancées
+            - 'aide productivité' pour les rappels, les notes, les fichiers et les minuteurs
             - 'ouvre le projet <nom>' pour choisir le dossier de travail des commandes de développement"""
     
     # None : la commande n'est pas une commande système, les handlers suivants

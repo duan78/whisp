@@ -5,6 +5,141 @@ All notable changes to Whisp Assistant will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.0] - 2026-11-30
+
+Assistant utilisable au quotidien : il ne réagit plus à tout ce qu'il entend, ses rappels
+et ses minuteurs fonctionnent réellement, et une commande ne déclenche plus d'action sur
+une phrase qui ne la visait pas. Vérifié sur un poste Windows (Python 3.14), dans un
+navigateur réel pour l'interface web, et sous Linux par la CI pour Python 3.10, 3.12 et
+3.14. Non testé : microphone réel, moteur Coqui, macOS.
+
+### Added — Mot déclencheur « Whisp »
+
+- L'assistant ne traite une phrase vocale que si elle contient le mot déclencheur
+  (« Whisp, ouvre le bloc-notes »). Dit seul, « Whisp » ouvre une période de dix secondes,
+  signalée par un bip, pendant laquelle les commandes passent sans le répéter. Tout le
+  reste est ignoré, sans réponse.
+- Activé par défaut ; se désactive ou se change dans Configuration → Mot déclencheur, ou
+  par les routes `/get_wake_word` et `/set_wake_word`. Non requis en dictée et en
+  traduction, pour répondre à une confirmation, pour `stop`, ni dans le chat web.
+- Reconnaissance tolérante : variantes entendues (« wisp », « ouisp »…), mots de
+  remplissage (« hey », « s'il te plaît »), mots proches.
+
+### Added — Rappels et minuteurs
+
+- Rappels : « rappelle-moi de prendre le médicament dans 30 minutes », « rappelle-moi à
+  15 h de réunion », « demain à 9 h », « le 12 mars », « lundi ». Annoncés à l'heure dite
+  par la voix, une sonnerie, une notification de bureau et le journal de l'interface.
+- « liste mes rappels », « supprime le rappel 3 », « supprime le rappel de réunion »,
+  « supprime tous les rappels ».
+- Minuteurs : « minuteur de 5 minutes », « minuteur pour les pâtes de 8 minutes », « annule
+  le minuteur », « combien de temps reste-t-il » ; « lance un pomodoro » (25 minutes par
+  défaut) ; chronomètre.
+- Nouveau module `analyse_temps` : durées en chiffres ou en lettres (« une heure et
+  demie », « 1h30 », « trois quarts d'heure »), heures (« à quinze heures trente »,
+  « midi »), dates (« demain », « le 25 décembre », « lundi »).
+- Page de fine-tuning : actions par lot (split, sauvegarde, suppression), « Unifier le
+  split » d'un groupe, export du dataset en archive ZIP.
+
+### Changed
+
+- Rappels et minuteurs sont traités en tête de la chaîne de commandes : « lance un
+  pomodoro » était compris comme le lancement d'une application nommée « pomodoro »,
+  « définis un rappel » partait en recherche web et « combien de temps reste-t-il » était
+  envoyé au modèle de langage.
+- Sous Windows, la dictée envoie les caractères directement au clavier (SendInput) : le
+  presse-papiers de l'utilisateur n'est plus écrasé. Sous macOS, Cmd+V remplace Ctrl+V ;
+  le presse-papiers est rendu après le collage.
+- Arrêt d'urgence : la souris dans un coin de l'écran interrompt la commande en cours
+  (fail-safe de PyAutoGUI, qui était désactivé) et l'assistant l'annonce.
+- Chemins de fichiers : les accents sont acceptés ; guillemets, apostrophe et caractères de
+  shell restent refusés.
+- « ajoute un événement », qui répondait « ajouté à l'agenda » sans rien faire, est retiré.
+
+### Fixed — Commandes qui se déclenchaient à tort
+
+Avec un micro toujours à l'écoute, chacun de ces détournements envoyait un raccourci, un
+clic ou une saisie de texte à l'application au premier plan.
+
+- Souris : « appuie sur entrée » cherchait le mot à l'écran et cliquait dessus ; « double
+  clic » tombait sur le clic simple ; le défilement ne bougeait pas sous Windows ; un
+  élément introuvable entraînait un clic sur l'élément le plus central de l'écran.
+- Clavier : « annuler » pressait Échap ; sans visioconférence détectée, les raccourcis de
+  Google Meet partaient à l'application au premier plan ; « muet » coupe le son du système.
+- Navigateur : « supprime le rappel précédent » envoyait Alt+Gauche, « continue »
+  Alt+Droite ; « recherche … » cherchait la lettre « r » ; « va sur xbox » n'ouvre plus le
+  site « x ».
+- Traduction : « traduis en anglais bonjour » activait le mode traduction avec « anglais
+  bonjour » pour langue, « écris en majuscules » aussi ; sans clé API, le message d'erreur
+  était saisi dans l'application active et écrasait le presse-papiers.
+- Accessibilité : « lis l'écran » démarrait le Narrateur Windows ; « tape entrée » saisissait
+  le mot « entrée ».
+- Dictée : « arrête la dictée », « stop la dictée » ne terminaient pas la dictée.
+- Les questions qui ont une réponse locale (« quels sont mes rappels ») ne partent plus au
+  modèle de langage.
+- Fenêtres : retrait de la navigation à l'aveugle dans la barre des tâches (Tab et Entrée
+  jusqu'à dix fois).
+
+### Fixed — Page de fine-tuning
+
+- `displaySamples()` plantait à son deuxième appel : plus aucune pagination, vue ni action
+  ne réaffichait.
+- Suppression d'un échantillon : confirmation par la modale prévue, qui liste les fichiers.
+- « Exporter le dataset » affichait un succès sans rien exporter.
+- Dates d'enregistrement fausses (nanosecondes lues comme des secondes) ; raccourcis N et
+  P annoncés dans l'aide mais absents.
+
+### Fixed — Vérifié sur l'application en fonctionnement
+
+- **Le chat de l'interface web** : une commande saisie dans l'onglet Conversation partait
+  pour une phrase entendue au micro et, le mot déclencheur étant actif par défaut, était
+  ignorée en silence. La source « web » est désormais transmise ; le test passe par la
+  route réelle avec le processeur réel (le processeur factice du test existant masquait
+  le défaut).
+- **Fenêtres** : « affiche le bureau », « affiche toutes les fenêtres », « montre les
+  applications ouvertes » commencent par un verbe d'ouverture et étaient prises pour le
+  lancement d'une application de ce nom (touche Windows, saisie du nom, Entrée). La
+  navigation entre applications passe en dernier. « bureau suivant » tombait sur
+  « bureau ».
+- **Sites connus** : la table des sites était vide dans le handler de fenêtres (import
+  circulaire au chargement). « ouvre github » ouvre le site, au lieu de chercher à
+  lancer une application nommée « github ».
+- **Réglages de reconnaissance** : la fonction de notification s'appelait elle-même ;
+  aucune des notifications du panneau ne s'affichait. La case « Enregistrer les phrases
+  entendues » est ajoutée : sans elle, la page de fine-tuning ne pouvait recevoir
+  aucun échantillon.
+- **Tâches** : « ajoute une tâche », « liste les tâches », « termine la tâche 3 » (avec
+  article) n'étaient pas reconnues.
+- **Fichiers** : un nom sans dossier se résout dans `~/Documents` — dans le dossier de
+  l'assistant, il y était refusé, ou y créait les fichiers selon l'emplacement de
+  l'installation.
+- « confirme mode concentration », la phrase que l'assistant conseille, ne correspondait
+  à aucune commande.
+
+### Performance
+
+- Journal de l'interface web : écrit en base par lot, depuis un fil dédié — une transaction
+  se faisait par ligne, sur le fil de la commande en cours.
+- Métriques STT : une transaction par phrase au lieu de treize, hors du fil de la parole.
+- Listes de latences et de durées audio bornées aux cent dernières valeurs.
+
+### Documentation
+
+- `docs/commands.md` réécrite à partir des commandes réellement reconnues par le code,
+  avec la liste de ce que Whisp ne sait pas faire ; `docs/utilisation.md` réécrite (mot
+  déclencheur, dictée, rappels, interface, sûreté, dépannage).
+- Aide vocale mise à jour (mot déclencheur, dictée, minuteurs, visioconférence).
+- Page Présentation : le formulaire de newsletter, qui affichait une inscription
+  simulée, est retiré ; les liens morts mènent au README ou au suivi des problèmes ;
+  les scripts de vérification d'accessibilité ne sont plus chargés par les pages.
+
+### Tests
+
+- 462 tests (246 en 2.2.0). Aucun test ne peut plus agir sur le poste où il tourne :
+  touches, clics, presse-papiers et lancements sont neutralisés par défaut
+  (`tests/conftest.py`).
+
+
 ## [2.2.0] - 2026-11-29
 
 Remise en état générale : audit complet du code, de l'installation, de la sécurité et de

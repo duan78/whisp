@@ -16,7 +16,6 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <!-- Balises pour améliorer l'accessibilité et le référencement -->
     <meta name="robots" content="index, follow">
-    <link rel="canonical" href="https://votre-domaine.com/presentation">
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Cpath fill='%234361ee' d='M256 32C114.52 32 0 146.496 0 288v48a32 32 0 0 0 17.689 28.622l14.383 7.191C34.083 431.903 83.421 480 144 480h24c13.255 0 24-10.745 24-24V280c0-13.255-10.745-24-24-24h-24c-31.342 0-59.671 12.879-80 33.627V288c0-105.869 86.131-192 192-192s192 86.131 192 192v1.627C427.671 268.879 399.342 256 368 256h-24c-13.255 0-24 10.745-24 24v176c0 13.255 10.745 24 24 24h24c60.579 0 109.917-48.098 111.928-108.187l14.382-7.191A32 32 0 0 0 512 336v-48c0-141.479-114.496-256-256-256z'/%3E%3C/svg%3E">
     <!-- Balises pour l'accessibilité RGAA -->
     <!-- Script de détection précoce pour éviter les flashs de contenu non stylisé -->
@@ -208,34 +207,6 @@
         .footer-newsletter p {
             margin-bottom: 1.25rem;
             opacity: 0.9;
-        }
-        
-        .newsletter-form {
-            display: flex;
-            margin-bottom: 0.5rem;
-        }
-        
-        .newsletter-form input {
-            flex: 1;
-            padding: 0.75rem 1rem;
-            border: none;
-            border-radius: 8px 0 0 8px;
-            background-color: var(--bg-tertiary);
-            color: var(--text-color);
-        }
-        
-        .newsletter-form button {
-            padding: 0.75rem 1.25rem;
-            border: none;
-            border-radius: 0 8px 8px 0;
-            background-color: var(--primary-color);
-            color: white;
-            cursor: pointer;
-            transition: background-color 0.2s ease;
-        }
-        
-        .newsletter-form button:hover, .newsletter-form button:focus {
-            background-color: var(--primary-dark);
         }
         
         .newsletter-privacy {
@@ -527,7 +498,7 @@
                         <span class="badge"><i class="fas fa-brain" aria-hidden="true"></i> Intelligent</span>
                     </div>
                     <div class="hero-cta">
-                        <a href="/#try" class="cta-button primary"><i class="fas fa-play" aria-hidden="true"></i> Essayer maintenant</a>
+                        <a href="/" class="cta-button primary"><i class="fas fa-play" aria-hidden="true"></i> Essayer maintenant</a>
                         <a href="#fonctionnalites" class="cta-button secondary"><i class="fas fa-list-check" aria-hidden="true"></i> Voir les fonctionnalités</a>
                     </div>
                 </div>
@@ -1202,7 +1173,7 @@
                 <h2 id="cta-heading">Prêt à libérer tout votre potentiel numérique ?</h2>
                 <p>Découvrez comment Whisp Assistant peut transformer votre expérience informatique, quelle que soit votre situation.</p>
                 <div class="cta-buttons">
-                    <a href="/#try" class="cta-button primary" id="try-now-button"><i class="fas fa-play" aria-hidden="true"></i> Essayer gratuitement</a>
+                    <a href="/" class="cta-button primary" id="try-now-button"><i class="fas fa-play" aria-hidden="true"></i> Essayer gratuitement</a>
                     <a href="/#help" class="cta-button secondary"><i class="fas fa-book" aria-hidden="true"></i> Consulter le guide</a>
                 </div>
                 <p class="cta-note">Aucune configuration complexe requise. Commencez à utiliser Whisp en quelques minutes seulement.</p>
@@ -1301,17 +1272,8 @@
                         </div>
                         <p>Libérez votre potentiel numérique par la voix</p>
                         <div class="social-links">
-                            <a href="#" class="social-link" aria-label="GitHub">
+                            <a href="https://github.com/duan78/whisp" class="social-link" aria-label="GitHub" rel="noopener noreferrer">
                                 <i class="fab fa-github" aria-hidden="true"></i>
-                            </a>
-                            <a href="#" class="social-link" aria-label="Twitter">
-                                <i class="fab fa-twitter" aria-hidden="true"></i>
-                            </a>
-                            <a href="#" class="social-link" aria-label="LinkedIn">
-                                <i class="fab fa-linkedin" aria-hidden="true"></i>
-                            </a>
-                            <a href="#" class="social-link" aria-label="YouTube">
-                                <i class="fab fa-youtube" aria-hidden="true"></i>
                             </a>
                         </div>
                     </div>
@@ -1323,8 +1285,8 @@
                                 <li><a href="/">Accueil</a></li>
                                 <li><a href="/presentation" aria-current="page">Présentation</a></li>
                                 <li><a href="/roadmap">Roadmap</a></li>
-                                <li><a href="/#fonctionnalites">Fonctionnalités</a></li>
-                                <li><a href="/#try">Essayer</a></li>
+                                <li><a href="#fonctionnalites">Fonctionnalités</a></li>
+                                <li><a href="/">Essayer</a></li>
                             </ul>
                         </div>
                         
@@ -1332,34 +1294,29 @@
                             <h4>Ressources</h4>
                             <ul>
                                 <li><a href="/#help">Guide d'utilisation</a></li>
-                                <li><a href="/#download">Téléchargement</a></li>
-                                <li><a href="/#faq">FAQ</a></li>
-                                <li><a href="/#support">Support</a></li>
+                                <li><a href="https://github.com/duan78/whisp#-installation-rapide" rel="noopener noreferrer">Installation</a></li>
+                                <li><a href="https://github.com/duan78/whisp#-dépannage" rel="noopener noreferrer">Dépannage</a></li>
+                                <li><a href="https://github.com/duan78/whisp/issues" rel="noopener noreferrer">Signaler un problème</a></li>
                             </ul>
                         </div>
                         
                         <div class="footer-links-column">
                             <h4>Accessibilité</h4>
                             <div class="accessibility-info">
-                                <p>Application conçue selon les normes d'accessibilité</p>
+                                <p>Interface conçue en visant les normes d'accessibilité (conformité non auditée)</p>
                                 <div class="accessibility-badges">
-                                    <span class="accessibility-badge">WCAG 2.1 AA</span>
-                                    <span class="accessibility-badge">RGAA 4</span>
+                                    <span class="accessibility-badge">Objectif WCAG 2.1 AA</span>
+                                    <span class="accessibility-badge">Objectif RGAA 4</span>
                                 </div>
                             </div>
                         </div>
                     </div>
                     
                     <div class="footer-newsletter">
-                        <h4>Restez informé</h4>
-                        <p>Recevez nos actualités et mises à jour</p>
-                        <div class="newsletter-form">
-                            <input type="email" placeholder="Votre email" aria-label="Votre adresse email">
-                            <button type="submit" aria-label="S'abonner">
-                                <i class="fas fa-paper-plane" aria-hidden="true"></i>
-                            </button>
-                        </div>
-                        <p class="newsletter-privacy">Nous respectons votre vie privée</p>
+                        <h4>Projet</h4>
+                        <p>Logiciel libre, développé sur GitHub</p>
+                        <p><a href="https://github.com/duan78/whisp" rel="noopener noreferrer">github.com/duan78/whisp</a></p>
+                        <p class="newsletter-privacy">Code, documentation, questions et signalements de problèmes</p>
                     </div>
                 </div>
             </div>
@@ -1647,23 +1604,8 @@
                 });
             }
             
-            // Gestion du formulaire de newsletter
-            const newsletterForm = document.querySelector('.newsletter-form');
-            if (newsletterForm) {
-                newsletterForm.addEventListener('submit', (e) => {
-                    e.preventDefault();
-                    const emailInput = newsletterForm.querySelector('input[type="email"]');
-                    if (emailInput && emailInput.value) {
-                        // Simuler l'envoi du formulaire
-                        newsletterForm.innerHTML = '<p class="success-message"><i class="fas fa-check-circle"></i> Merci pour votre inscription!</p>';
-                    }
-                });
-            }
         });
     </script>
     
-    <!-- Scripts de vérification d'accessibilité (à désactiver en production) -->
-    <script src="{{ url_for('static', filename='js/accessibility-checker.js') }}"></script>
-    <script src="{{ url_for('static', filename='js/aria-validator.js') }}"></script>
 </body>
 </html>

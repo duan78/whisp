@@ -3,7 +3,7 @@
 > ⚠️ **Document partiellement obsolète — lisez ceci d'abord.**
 >
 > Ce document décrit des contrôles qui ne sont **pas tous en place** dans le code actuel.
-> État réel (version 2.2.0) :
+> État réel (version 2.3.0) :
 >
 > - l'interface est locale (127.0.0.1), sans authentification ; l'en-tête `Host` est vérifié
 >   (anti DNS rebinding) et la page ne peut pas être encadrée (`X-Frame-Options: DENY`) ;
@@ -14,7 +14,10 @@
 >   `input_validation.py` mais **ne sont pas appelés** par la chaîne de commandes ;
 > - `validate_sql_query` (SELECT uniquement) est bien appliqué aux requêtes SQLite prononcées ;
 > - les scripts de raccourcis sont limités à `~/.whisp/scripts` (`.py`, 30 s), sans bac à sable ;
-> - les commandes de développement ne s'exécutent que dans le projet courant.
+> - les commandes de développement ne s'exécutent que dans le projet courant ;
+> - le mot déclencheur « Whisp » limite ce qui est exécuté à ce qui lui est adressé ;
+> - les chemins de fichiers refusent toujours guillemets, apostrophe et caractères de
+>   shell (les accents y sont acceptés depuis la 2.3.0).
 >
 > La liste des points restant à traiter figure dans le [CHANGELOG](../CHANGELOG.md) (2.2.0).
 
