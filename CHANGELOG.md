@@ -5,6 +5,56 @@ All notable changes to Whisp Assistant will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.1] - 2026-11-30
+
+Correctifs de la référence des commandes : chaque phrase que l'aide et la page Commandes
+annoncent fait ce qu'elle dit.
+
+### Fixed — Raccourcis personnels
+
+- « crée un raccourci mail pour ouvre gmail » ouvrait Gmail au lieu de créer le raccourci
+  (le handler du navigateur répondait avant) ; « exécute le raccourci mail » et « lance
+  le raccourci mail » répondaient « Format incorrect » (le handler clavier les prenait).
+- La gestion se fait par un handler dédié, en tête de la chaîne : création, exécution par
+  le nom, suppression, liste. Nouveau type « commande » : la partie « pour … » est une
+  phrase Whisp, rejouée quand le raccourci est dit (`coupe le micro dans Teams`). « pour
+  le texte … », « pour le site … » et « pour les touches … » donnent les types
+  correspondants. Le type figure dans le formulaire de l'interface.
+- Les anciennes branches écrivaient un fichier `whisp_shortcuts.json` et exécutaient son
+  contenu comme une commande système, sans restriction : retirées.
+- Un raccourci de type texte saisit les accents (pyautogui.write les laissait tomber).
+
+### Fixed — Lancement d'une application
+
+- « ouvre X » ne saisit plus le nom dans la recherche Windows ni n'appuie sur Entrée, qui
+  ouvrait le premier résultat — souvent sur le web (« ouvre le rapport »). L'application
+  est lancée par son entrée du menu Démarrer (Windows), sans toucher au clavier ; un nom
+  inconnu est signalé sans rien ouvrir.
+- « ouvre le fichier X », « ouvre le dossier X » ne partent plus pour le lancement d'une
+  application de ce nom.
+
+### Added
+
+- « ouvre le dossier documents » (et bureau, téléchargements, images, musique, vidéos),
+  « ouvre le dossier <nom> » : ouvre le dossier dans l'explorateur.
+- « monte le volume », « plus fort », « baisse le volume », « moins fort ».
+- Tous les alias de la page Commandes sont reconnus : un alias vaut la phrase de
+  référence de sa commande (« copie ça » → « copier », « arrête de parler » → « stop »).
+  La page marque « Sans effet » les groupes qu'aucune commande n'exécute pas encore.
+- « crée un fichier notes » crée `notes.txt` (« crée un fichier texte notes » créait
+  `texte notes.txt`).
+
+### Changed
+
+- « supprime le dossier X » demande une confirmation quand le dossier contient quelque
+  chose ; un dossier principal (Documents, Bureau…) n'est jamais supprimé par la voix.
+- « monte » et « descends » ne font défiler la page que dits seuls (« monte le volume »
+  faisait défiler).
+
+### Tests
+
+- 621 tests réussis, 1 ignoré sous Windows.
+
 ## [2.3.0] - 2026-11-30
 
 Assistant utilisable au quotidien : il ne réagit plus à tout ce qu'il entend, ses rappels

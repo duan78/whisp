@@ -3,7 +3,7 @@
 > ⚠️ **Document partiellement obsolète — lisez ceci d'abord.**
 >
 > Ce document décrit des contrôles qui ne sont **pas tous en place** dans le code actuel.
-> État réel (version 2.3.0) :
+> État réel (version 2.3.1) :
 >
 > - l'interface est locale (127.0.0.1), sans authentification ; l'en-tête `Host` est vérifié
 >   (anti DNS rebinding) et la page ne peut pas être encadrée (`X-Frame-Options: DENY`) ;
@@ -17,7 +17,11 @@
 > - les commandes de développement ne s'exécutent que dans le projet courant ;
 > - le mot déclencheur « Whisp » limite ce qui est exécuté à ce qui lui est adressé ;
 > - les chemins de fichiers refusent toujours guillemets, apostrophe et caractères de
->   shell (les accents y sont acceptés depuis la 2.3.0).
+>   shell (les accents y sont acceptés depuis la 2.3.0) ;
+> - les raccourcis personnels créés à la voix rejouent une phrase Whisp (mêmes garde-fous
+>   que si elle était dite) : ils ne peuvent plus contenir une commande système ;
+> - une application est lancée par son entrée du menu Démarrer, plus par saisie du nom
+>   dans la recherche Windows.
 >
 > La liste des points restant à traiter figure dans le [CHANGELOG](../CHANGELOG.md) (2.2.0).
 

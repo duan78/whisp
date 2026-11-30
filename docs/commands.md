@@ -143,9 +143,12 @@ se contente de l'activer, sinon la signale introuvable.
 | `verrouille l'écran`, `lock` | Verrouille la session |
 | `capture la fenêtre active` | Capture de la fenêtre active |
 
-Lancement d'une application absente (Windows) : activation par PowerShell, sinon la touche
-Windows, la saisie du nom et Entrée, sinon un lancement direct. Un nom qui ne correspond à
-aucune application peut ouvrir la première suggestion de la recherche Windows.
+Lancement d'une application absente (Windows) : Whisp cherche son entrée dans la liste des
+applications du menu Démarrer (nom exact, puis début du nom, puis mots entiers du nom :
+`code` trouve Visual Studio Code) et la lance par son identifiant, **sans saisir le nom au
+clavier**. Un nom qui ne correspond à aucune application est signalé introuvable ; rien
+n'est ouvert. Auparavant le nom était tapé dans la recherche Windows, suivie de Entrée, qui
+ouvrait le premier résultat — souvent sur le web.
 
 ### Visioconférence (Google Meet, Zoom, Teams)
 
@@ -214,6 +217,7 @@ ce qu'on attend d'eux que si un navigateur est au premier plan.
 | `espace`, `retour`, `supprimer`, `échap`, `tabulation` | Touches |
 | `haut`, `bas`, `gauche`, `droite`, `flèche vers le haut`, `ligne suivante` | Flèches |
 | `début`, `fin`, `page haut`, `page bas`, `f5`…`f12`, `majuscule`, `ctrl`, `alt`, `windows` | Touches |
+| `monte le volume`, `augmente le volume`, `plus fort` (seul) ; `baisse le volume`, `moins fort` (seul) | Volume du système |
 | `copier`, `coller`, `couper`, `tout sélectionner` | Édition |
 | `annuler`, `rétablir` | Annuler (Ctrl+Z), rétablir |
 | `enregistrer`, `imprimer`, `rechercher` | Raccourcis usuels |
@@ -254,10 +258,13 @@ guillemets, apostrophe et caractères de shell sont refusés.
 | À dire | Effet |
 | --- | --- |
 | `crée un dossier toto`, `nouveau dossier toto` | Crée le dossier |
-| `crée un fichier texte rapport` | Crée `rapport.txt` |
+| `crée un fichier texte rapport`, `crée un fichier notes` | Crée `rapport.txt`, `notes.txt` |
+| `ouvre le dossier documents`, `ouvre le dossier téléchargements`, `ouvre le dossier projets` | Ouvre le dossier dans l'explorateur (`documents`, `bureau`, `téléchargements`, `images`, `musique`, `vidéos` : vos dossiers personnels) |
+| `ouvre le fichier rapport.txt` | Ouvre le fichier avec son application |
 | `copie le fichier a.txt vers b.txt`, `déplace le fichier a.txt vers b.txt` | Copie, déplace |
 | `renomme le fichier a.txt en b.txt` | Renomme |
-| `supprime le fichier a.txt`, `supprime le dossier toto` | Supprime |
+| `supprime le fichier a.txt` | Supprime le fichier |
+| `supprime le dossier toto` | Supprime le dossier s'il est vide ; sinon Whisp demande `confirme la suppression du dossier toto`. Vos dossiers principaux ne sont jamais supprimés par la voix |
 | `compresse le dossier toto`, `décompresse le fichier toto.zip` | Archive |
 | `ouvre le fichier rapport.txt` | Ouvre |
 | `liste les fichiers dans le dossier projets` | Liste |
@@ -339,15 +346,38 @@ dossier de Whisp. Sans projet courant, Whisp explique comment en choisir un.
 
 ## 11. ⚡ Raccourcis personnalisés
 
-Des phrases personnalisées s'associent à une action (touche, texte, adresse, application ou
-script `.py` de `~/.whisp/scripts`, 30 s maximum) depuis l'onglet **Commandes** de la page
-Configuration, ou à la voix : `crée un raccourci X pour Y`. `exécute le raccourci X`,
-`lance le raccourci X`.
+Une phrase courte déclenche une action plus longue. À la voix :
 
-Les alias d'une commande (`quitter`, `tout sélectionner`, `décris l'écran`, `lis l'écran`,
-`écris`, `fin de dictée`, `va sur`) sont reconnus tels quels. Les autres groupes d'alias
-de la page Commandes ne sont pas utilisés par la reconnaissance : une commande doit être
-prononcée sous l'une des formes de cette référence.
+```
+Whisp, crée un raccourci mail pour ouvre gmail
+→ « Raccourci « mail » créé : la commande « ouvre gmail ». Dites « mail » pour l'utiliser. »
+Whisp, crée un raccourci signature pour le texte Cordialement
+Whisp, crée un raccourci git pour le site github
+Whisp, crée un raccourci recherche pour les touches ctrl majuscule f
+Whisp, exécute le raccourci mail        Whisp, liste les raccourcis
+Whisp, supprime le raccourci mail
+```
+
+- « pour <commande Whisp> » : la phrase est traitée comme si vous la disiez, sans le mot
+  déclencheur (`coupe le micro dans Teams`, `git status`, `arrête le partage`…) ;
+- « pour le texte … » : le texte est saisi, accents compris ;
+- « pour le site … » : un site connu (`github`) ou une adresse (`exemple.com/page`) ;
+- « pour les touches … » : un raccourci clavier ;
+- dire le nom du raccourci (`Whisp, mail`) revient à `exécute le raccourci mail`.
+
+Les raccourcis se créent aussi depuis l'onglet **Raccourcis personnalisés** de la page
+Configuration, avec les mêmes types plus le lancement d'une application et l'exécution d'un
+script `.py` de `~/.whisp/scripts` (30 s maximum). Un raccourci ne peut pas se relancer
+lui-même.
+
+### Alias
+
+La page **Commandes** liste, pour chaque commande, les phrases qui la déclenchent. Toutes
+sont reconnues : un alias vaut la phrase de référence de sa commande (`copie ça` →
+`copier`, `ouvre un onglet` → `nouvel onglet`, `arrête de parler` → `stop`). La page
+signale par « Sans effet » les rares groupes qu'aucune commande n'exécute encore
+(déplacer ou redimensionner la fenêtre, glisser-déposer, éteindre ou redémarrer
+l'ordinateur, changer de moteur vocal).
 
 ## 12. 🚫 Ce que Whisp ne sait pas faire
 
@@ -355,14 +385,15 @@ Ces commandes n'existent pas dans le code. Les demander n'a aucun effet (ouvre a
 site) :
 
 - **météo** (seul `va sur meteo france` ouvre le site) ;
-- **musique et vidéo** : lecture, pause, piste suivante, volume (`plus fort`, `moins fort`,
-  un pourcentage) — seuls `muet`, `couper le son` coupent le son du système ;
+- **musique et vidéo** : lecture, pause, piste suivante, un volume chiffré (`volume à
+  40 %`) — le volume se règle par crans (`monte le volume`, `baisse le volume`) et
+  `muet`, `couper le son` coupent le son du système ;
 - **e-mail** : envoi, rédaction, lecture — seule l'ouverture de Gmail ou d'Outlook ;
 - **éteindre ou redémarrer l'ordinateur**, luminosité, Wi-Fi ;
 - **calcul** : `calcule`, `combien font…` (seule la calculatrice est ouverte) ;
 - **zoom** (loupe) ;
 - **agenda** (rendez-vous), **routines** ;
-- `bonjour`, `répète`, `arrête de parler` : utilisez `stop`, `tais-toi` ;
+- `bonjour`, `répète` ;
 - convertir des unités ou des devises.
 
 ---

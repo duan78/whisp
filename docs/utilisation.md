@@ -154,6 +154,21 @@ La recherche web passe par le navigateur et ne demande aucune clé :
 `cherche python tutorial`, `cherche lettre à Élise sur youtube`,
 `recherche sur wikipedia photosynthèse`, `définis photosynthèse`.
 
+### Des phrases plus courtes : les raccourcis personnels
+
+```
+Whisp, crée un raccourci mail pour ouvre gmail
+Whisp, mail                              → Gmail s'ouvre
+Whisp, crée un raccourci reunion pour coupe le micro dans Teams
+Whisp, crée un raccourci signature pour le texte Cordialement
+Whisp, liste les raccourcis
+Whisp, supprime le raccourci mail
+```
+
+Dites ensuite le nom du raccourci, précédé de « Whisp ». « pour … » accepte une commande
+Whisp, « le texte … », « le site … » ou « les touches … ». Les raccourcis se gèrent aussi
+dans Configuration → Raccourcis personnalisés.
+
 ## 7. Travailler sur un projet
 
 Les commandes de développement ne s'exécutent **jamais** dans le dossier de Whisp. Choisissez
@@ -243,8 +258,9 @@ Pour l'installation, le micro, le modèle Vosk et les moteurs vocaux, voir la se
   pas vérifiées.
 - La lecture d'écran nécessite Tesseract OCR ; la description d'écran par l'IA, une clé.
 - Les minuteurs ne survivent pas à un arrêt.
-- Les alias de la page Commandes autres que ceux de la dictée, de la lecture d'écran, de
-  la sortie et de la sélection ne sont pas utilisés par la reconnaissance.
+- La page Commandes signale « Sans effet » les groupes d'alias qu'aucune commande
+  n'exécute encore (déplacer ou redimensionner la fenêtre, glisser-déposer, éteindre ou
+  redémarrer l'ordinateur, changer de moteur vocal).
 - Whisp ne gère ni la météo, ni la musique, ni les e-mails, ni l'agenda : voir la liste
   dans la [référence](commands.md#12--ce-que-whisp-ne-sait-pas-faire).
 
