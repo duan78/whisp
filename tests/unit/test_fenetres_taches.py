@@ -15,10 +15,12 @@ import window.commands as fenetres
 
 @pytest.fixture
 def bureau():
-    """Touches simulées, aucune application ouverte, aucun lancement."""
+    """Touches simulées, aucune application ouverte, aucun lancement. Les raccourcis sont
+    ceux de Windows : la CI tourne aussi sous Ubuntu, où ils ne sont pas envoyés."""
     with contextlib.ExitStack() as pile:
         touches = pile.enter_context(patch.object(fenetres.pyautogui, "hotkey"))
         pile.enter_context(patch.object(fenetres.pyautogui, "press"))
+        pile.enter_context(patch.object(fenetres, "get_os_type", return_value="windows"))
         pile.enter_context(patch.object(fenetres, "obtenir_fenetres_ouvertes", return_value=[]))
         ouvertes = pile.enter_context(patch.object(fenetres, "obtenir_applications_ouvertes", return_value=[]))
         basculer = pile.enter_context(patch.object(fenetres, "basculer_vers_fenetre", return_value=False))
