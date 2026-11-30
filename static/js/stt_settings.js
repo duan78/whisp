@@ -180,6 +180,36 @@ function displaySTTSettings(settings, defaultSettings) {
         });
     });
     
+    // Enregistrement des phrases entendues (audio + transcription dans records/), pour
+    // constituer un jeu de données à corriger dans la page /finetune. Désactivé par défaut :
+    // vie privée et espace disque. Sans cette case, la page de fine-tuning était
+    // inutilisable depuis l'interface.
+    if ('record_samples' in settings) {
+        const groupRow = document.createElement('tr');
+        groupRow.className = 'group-header';
+        groupRow.innerHTML = '<td colspan="4"><strong>Apprentissage du modèle</strong></td>';
+        tbody.appendChild(groupRow);
+        
+        const row = document.createElement('tr');
+        row.innerHTML = `
+            <td><span title="Enregistre dans le dossier records/ l'audio et la transcription de chaque phrase entendue. Rien n'est enregistré tant que la case est décochée.">record_samples</span></td>
+            <td colspan="2">
+                <label class="config-checkbox">
+                    <input type="checkbox" id="stt-record_samples" ${settings.record_samples ? 'checked' : ''}>
+                    Enregistrer les phrases entendues
+                </label>
+                <span class="config-hint">
+                    — puis <a href="/finetune">corriger et exporter les échantillons</a>
+                </span>
+            </td>
+            <td></td>
+        `;
+        tbody.appendChild(row);
+        row.querySelector('input').addEventListener('change', function () {
+            updateRecordSamples(this.checked, this);
+        });
+    }
+    
     // Ajouter un bouton pour réinitialiser tous les paramètres
     const actionsDiv = document.createElement('div');
     actionsDiv.className = 'config-card-footer';
@@ -244,6 +274,28 @@ function saveSTTSettings() {
 }
 
 // Fonction pour mettre à jour un seul paramètre STT
+// Enregistrement des échantillons : seule valeur non numérique des paramètres STT
+function updateRecordSamples(value, checkbox) {
+    fetch('/update_stt_setting', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: 'record_samples', value: value })
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            showToast(`Enregistrement des phrases entendues ${value ? 'activé' : 'désactivé'}`, 'success');
+        } else {
+            checkbox.checked = !value;
+            showToast('Erreur: ' + data.error, 'error');
+        }
+    })
+    .catch(error => {
+        checkbox.checked = !value;
+        showToast('Erreur de communication avec le serveur', 'error');
+    });
+}
+
 function updateSingleSetting(param, value) {
     // Convertir la valeur au type approprié
     if (typeof value === 'string') {
@@ -362,13 +414,9 @@ function resetSTTMetrics() {
 
 // Fonction utilitaire pour afficher un toast
 function showToast(message, type = 'info') {
-    // Vérifier si la fonction existe déjà dans la page
-    if (typeof window.showToast === 'function') {
-        window.showToast(message, type);
-        return;
-    }
-    
-    // Créer un élément toast si la fonction n'existe pas
+    // Créer un élément toast. (Un contrôle « si window.showToast existe, l'appeler »
+    // la faisait s'appeler elle-même : une déclaration de fonction est window.showToast.
+    // Toutes les notifications de ce panneau débordaient la pile, sans jamais s'afficher.)
     const toast = document.createElement('div');
     toast.className = `toast toast-${type}`;
     toast.textContent = message;

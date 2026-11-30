@@ -547,7 +547,9 @@ def set_redemarrage_ecoute(fonction):
 def _run_web_command(command):
     """Exécute une commande envoyée depuis l'interface web dans un thread."""
     try:
-        get_command_processor().process_command(command)
+        # source="web" : la commande ne vient pas du micro, le mot déclencheur ne s'applique pas.
+        # Sans source, elle partait pour une phrase entendue et était ignorée en silence.
+        get_command_processor().process_command(command, source="web")
     except Exception as e:
         add_log(f"Erreur lors du traitement de la commande web: {e}", "error")
 

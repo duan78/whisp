@@ -1,56 +1,32 @@
 """Dispatcher principal des commandes de gestion de fenêtres."""
 
+import webbrowser
+
 from window._common import *  # noqa: F401,F403  (imports partagés + error_handler + SITES_POPULAIRES)
 from window.enumeration import obtenir_applications_ouvertes, obtenir_fenetres_ouvertes
 from window.focus import basculer_vers_fenetre
 from window.monitors import get_monitor_count, deplacer_fenetre_vers_ecran
 
-def executer_commande_fenetre(texte):
-    """Exécute des commandes de gestion de fenêtres en fonction du texte transcrit"""
-    texte = texte.lower()
-    os_type = get_os_type()
-    
-    # ===== VÉRIFICATION PRÉALABLE POUR LES SITES WEB =====
-    # Vérification spéciale pour Amazon
-    if "va sur amazon" in texte.lower() or "aller sur amazon" in texte.lower():
-        print("Commande 'va sur amazon' détectée dans window_manager")
-        return "SITE_WEB_CONNU"
-    
-    # Si la commande est "va sur X" ou "aller sur X", vérifier si X est un site web connu
-    if any(pattern in texte for pattern in ["va sur ", "aller sur "]):
-        # Extraire le nom du site
-        site_name = None
-        for pattern in ["va sur (.+)", "aller sur (.+)"]:
-            match = re.search(pattern, texte)
-            if match:
-                site_name = match.group(1).strip().lower()
-                break
-        
-        if site_name:
-            print(f"Vérification si '{site_name}' est un site web connu...")
-            
-            # Vérification directe pour Amazon (cas prioritaire)
-            if "amazon" in site_name:
-                print(f"Amazon détecté dans window_manager: {site_name}")
-                return "SITE_WEB_CONNU"
-            
-            # Vérifier si le site est dans notre dictionnaire de sites populaires
-            for key in SITES_POPULAIRES.keys():
-                # Vérification exacte ou si le nom du site est contenu dans la clé ou vice versa
-                # Utiliser des comparaisons plus strictes pour éviter les faux positifs
-                if key == site_name or (len(key) > 3 and key in site_name) or (len(site_name) > 3 and site_name in key):
-                    print(f"Site web trouvé dans SITES_POPULAIRES: {key} pour la commande '{texte}'")
-                    # Si c'est un site web connu, laisser browser_commands gérer cette commande
-                    return "SITE_WEB_CONNU"
-            
-            # Vérification supplémentaire pour les sites courants
-            common_sites = ["google", "facebook", "youtube", "twitter", "instagram", "linkedin"]
-            if any(site in site_name for site in common_sites):
-                print(f"Site web courant détecté: {site_name}")
-                return "SITE_WEB_CONNU"
-                
-            print(f"Site web non trouvé dans SITES_POPULAIRES pour: {site_name}")
-    
+def _sites_populaires():
+    """La table des sites connus, importée à l'usage.
+
+    Au chargement de ce module, browser_commands n'est pas encore initialisé (import
+    circulaire) : window._common prenait son secours, un dictionnaire vide, et la
+    reconnaissance des sites (« va sur github ») ne fonctionnait jamais ici.
+    """
+    from browser_commands import SITES_POPULAIRES
+    return SITES_POPULAIRES
+
+
+def _naviguer_vers_application(texte):
+    """« ouvre X », « va sur X », « bascule vers X »… : active l'application si elle est
+    ouverte, la lance si le verbe est un verbe d'ouverture.
+
+    Appelée en dernier : les commandes propres aux fenêtres (« affiche le bureau »,
+    « affiche toutes les fenêtres », « montre les applications ouvertes »…) commencent
+    elles aussi par un de ces verbes, et partaient d'ici comme le lancement d'une
+    application portant ce nom. « texte » est en minuscules.
+    """
     # ===== NAVIGATION ENTRE APPLICATIONS =====
     # « va sur X », « ouvre X », « bascule vers X »… Le motif est ancré en début de
     # phrase et capture toute la fin (« ouvre le bloc-notes », pas « ouvre le ») :
@@ -132,12 +108,64 @@ def executer_commande_fenetre(texte):
                     resultat = basculer_vers_fenetre(app_trouvee, par_titre=False, par_process=True, lancer=False)
                 if resultat:
                     return f"Navigation vers {app_trouvee} réussie"
+            elif not target_app_names and app_name_lower in _sites_populaires():
+                # « ouvre github » : un site connu, pas une application à lancer. Son nom se
+                # saisissait dans la recherche Windows, suivie de Entrée.
+                webbrowser.open(_sites_populaires()[app_name_lower])
+                return f"Ouverture de {app_name}"
             elif demande_ouverture:
                 # Application non ouverte : « ouvre X » autorise à la lancer
                 if basculer_vers_fenetre(app_name, lancer=True):
                     return f"{app_name} ouvert ou activé"
                 return None   # introuvable : un autre handler peut connaître cette commande
             return f"Application ou fenêtre {app_name} introuvable. Dites « liste les applications » pour voir celles qui sont ouvertes."
+    
+
+def executer_commande_fenetre(texte):
+    """Exécute des commandes de gestion de fenêtres en fonction du texte transcrit"""
+    texte = texte.lower()
+    os_type = get_os_type()
+    
+    # ===== VÉRIFICATION PRÉALABLE POUR LES SITES WEB =====
+    # Vérification spéciale pour Amazon
+    if "va sur amazon" in texte.lower() or "aller sur amazon" in texte.lower():
+        print("Commande 'va sur amazon' détectée dans window_manager")
+        return "SITE_WEB_CONNU"
+    
+    # Si la commande est "va sur X" ou "aller sur X", vérifier si X est un site web connu
+    if any(pattern in texte for pattern in ["va sur ", "aller sur "]):
+        # Extraire le nom du site
+        site_name = None
+        for pattern in ["va sur (.+)", "aller sur (.+)"]:
+            match = re.search(pattern, texte)
+            if match:
+                site_name = match.group(1).strip().lower()
+                break
+        
+        if site_name:
+            print(f"Vérification si '{site_name}' est un site web connu...")
+            
+            # Vérification directe pour Amazon (cas prioritaire)
+            if "amazon" in site_name:
+                print(f"Amazon détecté dans window_manager: {site_name}")
+                return "SITE_WEB_CONNU"
+            
+            # Vérifier si le site est dans notre dictionnaire de sites populaires
+            for key in _sites_populaires().keys():
+                # Vérification exacte ou si le nom du site est contenu dans la clé ou vice versa
+                # Utiliser des comparaisons plus strictes pour éviter les faux positifs
+                if key == site_name or (len(key) > 3 and key in site_name) or (len(site_name) > 3 and site_name in key):
+                    print(f"Site web trouvé dans SITES_POPULAIRES: {key} pour la commande '{texte}'")
+                    # Si c'est un site web connu, laisser browser_commands gérer cette commande
+                    return "SITE_WEB_CONNU"
+            
+            # Vérification supplémentaire pour les sites courants
+            common_sites = ["google", "facebook", "youtube", "twitter", "instagram", "linkedin"]
+            if any(site in site_name for site in common_sites):
+                print(f"Site web courant détecté: {site_name}")
+                return "SITE_WEB_CONNU"
+                
+            print(f"Site web non trouvé dans SITES_POPULAIRES pour: {site_name}")
     
     # Commande pour lister les applications ouvertes
     if any(cmd in texte for cmd in ["liste les applications", "lister les applications", 
@@ -152,8 +180,7 @@ def executer_commande_fenetre(texte):
     # Commande pour lister toutes les fenêtres ouvertes
     if any(cmd in texte for cmd in ["liste les fenêtres", "lister les fenêtres", 
                                    "quelles fenêtres sont ouvertes", "fenêtres ouvertes",
-                                   "montre les fenêtres", "affiche les fenêtres",
-                                   "montre toutes les fenêtres", "affiche toutes les fenêtres"]):
+                                   "montre les fenêtres", "affiche les fenêtres"]):
         fenetres = obtenir_fenetres_ouvertes()
         if fenetres:
             # Formater la liste des fenêtres
@@ -371,6 +398,27 @@ def executer_commande_fenetre(texte):
             
         return "Fenêtre fermée"
         
+    # Bureaux virtuels avant « bureau » : « bureau suivant » contient « bureau »
+    elif any(cmd in texte for cmd in ["bureau suivant", "bureau virtuel suivant", "espace suivant", 
+                                     "espace de travail suivant", "desktop suivant"]):
+        pyautogui.hotkey('win', 'ctrl', 'right')
+        return "Passage au bureau virtuel suivant"
+        
+    elif any(cmd in texte for cmd in ["bureau précédent", "bureau virtuel précédent", "espace précédent", 
+                                     "espace de travail précédent", "desktop précédent"]):
+        pyautogui.hotkey('win', 'ctrl', 'left')
+        return "Passage au bureau virtuel précédent"
+        
+    elif any(cmd in texte for cmd in ["nouveau bureau", "nouveau bureau virtuel", "nouvel espace", 
+                                     "nouvel espace de travail", "crée un bureau", "crée un espace"]):
+        pyautogui.hotkey('win', 'ctrl', 'd')
+        return "Nouveau bureau virtuel créé"
+        
+    elif any(cmd in texte for cmd in ["ferme le bureau", "ferme bureau virtuel", "ferme cet espace", 
+                                     "ferme espace de travail", "supprime ce bureau", "supprime cet espace"]):
+        pyautogui.hotkey('win', 'ctrl', 'f4')
+        return "Bureau virtuel fermé"
+    
     elif any(cmd in texte for cmd in ["affiche le bureau", "montre le bureau", "va au bureau", 
                                      "retourne au bureau", "bureau", "afficher bureau"]):
         if os_type == 'windows':
@@ -394,26 +442,6 @@ def executer_commande_fenetre(texte):
         pyautogui.hotkey('win', 'tab')
         return "Affichage de toutes les fenêtres"
         
-    elif any(cmd in texte for cmd in ["bureau suivant", "bureau virtuel suivant", "espace suivant", 
-                                     "espace de travail suivant", "desktop suivant"]):
-        pyautogui.hotkey('win', 'ctrl', 'right')
-        return "Passage au bureau virtuel suivant"
-        
-    elif any(cmd in texte for cmd in ["bureau précédent", "bureau virtuel précédent", "espace précédent", 
-                                     "espace de travail précédent", "desktop précédent"]):
-        pyautogui.hotkey('win', 'ctrl', 'left')
-        return "Passage au bureau virtuel précédent"
-        
-    elif any(cmd in texte for cmd in ["nouveau bureau", "nouveau bureau virtuel", "nouvel espace", 
-                                     "nouvel espace de travail", "crée un bureau", "crée un espace"]):
-        pyautogui.hotkey('win', 'ctrl', 'd')
-        return "Nouveau bureau virtuel créé"
-        
-    elif any(cmd in texte for cmd in ["ferme le bureau", "ferme bureau virtuel", "ferme cet espace", 
-                                     "ferme espace de travail", "supprime ce bureau", "supprime cet espace"]):
-        pyautogui.hotkey('win', 'ctrl', 'f4')
-        return "Bureau virtuel fermé"
-    
     # ===== COMMANDES MULTIÉCRAN =====
     elif any(cmd in texte for cmd in ["déplace vers écran", "déplace sur écran", "envoie vers écran", 
                                      "envoie sur écran", "mets sur écran", "place sur écran", 
@@ -485,4 +513,5 @@ def executer_commande_fenetre(texte):
         pyautogui.hotkey('win', 'up')
         return "Fenêtre maximisée (note: l'extension sur tous les écrans peut nécessiter un logiciel spécifique)"
     
-    return None  # Commande non reconnue
+    # « ouvre X », « va sur X »… : en dernier (voir _naviguer_vers_application)
+    return _naviguer_vers_application(texte)

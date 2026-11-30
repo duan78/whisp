@@ -139,6 +139,10 @@ class InputValidator:
 
         # Normaliser le chemin
         expanded_path = os.path.expanduser(path)
+        # Un chemin relatif (« toto », « projets/site ») se comprend dans ~/Documents :
+        # dans le dossier de l'assistant, il y était refusé, ou y créait les fichiers.
+        if not os.path.isabs(expanded_path) and expanded_path == path.strip():
+            expanded_path = os.path.join(os.path.expanduser("~/Documents"), expanded_path)
         normalized_path = os.path.normpath(expanded_path)
         abs_path = os.path.abspath(normalized_path)
 

@@ -198,9 +198,12 @@ def executer_commande_projet(texte):
     texte = texte.lower()
     
     # ===== GESTION DES TÂCHES =====
-    if "ajoute tâche" in texte or "nouvelle tâche" in texte or "crée tâche" in texte:
+    # Avec ou sans article (« ajoute une tâche », « liste les tâches », « termine la tâche 3 »)
+    ARTICLE = r"(?:une\s+|un\s+|la\s+|le\s+|les\s+|ma\s+|mes\s+)?"
+    TACHE = r"t[âa]che"
+    if re.search(rf"\b(?:ajoute[rz]?|cr[ée]e?r?|creer?|nouvel(?:le)?)\s+{ARTICLE}{TACHE}\b", texte):
         # Extraire la description de la tâche
-        match = re.search(r"(?:tâche|todo)\s+(?:nommée|appelée|:)?\s*[:\"]?(.+?)[\"]?$", texte)
+        match = re.search(rf"(?:{TACHE}|todo)\s+(?:nomm[ée]e|appel[ée]e|:)?\s*[:\"]?(.+?)[\"]?$", texte)
         if match:
             task_desc = match.group(1).strip()
             
@@ -226,8 +229,8 @@ def executer_commande_projet(texte):
         else:
             return "Description de tâche non spécifiée"
     
-    elif any(cmd in texte for cmd in ["liste des tâches", "affiche les tâches", "montre les tâches",
-                                      "quelles sont mes tâches", "quels sont mes tâches", "mes tâches"]):
+    elif re.search(rf"\b(?:liste[rz]?|affiche[rz]?|montre[rz]?)\s+(?:des\s+|les\s+|mes\s+)?{TACHE}s\b"
+                   rf"|\bquell?es?\s+(?:sont\s+)?(?:les\s+|mes\s+)?{TACHE}s\b|\bmes\s+{TACHE}s\b", texte):
         # Charger les tâches
         tasks_data = load_tasks()
         
@@ -253,9 +256,10 @@ def executer_commande_projet(texte):
         
         return "Liste des tâches :\n" + "\n".join(tasks_list)
     
-    elif "termine tâche" in texte or "marque tâche comme terminée" in texte or "complète tâche" in texte:
+    elif re.search(rf"\b(?:termine[rz]?|compl[èe]te[rz]?)\s+{ARTICLE}{TACHE}\b"
+                   rf"|\bmarque[rz]?\s+{ARTICLE}{TACHE}\s+comme\s+termin[ée]e", texte):
         # Extraire l'ID de la tâche
-        match = re.search(r"tâche\s+(?:numéro|id|identifiant)?\s*[:\"]?(\d+)[\"]?", texte)
+        match = re.search(rf"{TACHE}\s+(?:(?:num[ée]ro|id|identifiant)\s+)?[:\"]?(\d+)", texte)
         if match:
             task_id = int(match.group(1))
             
@@ -277,9 +281,9 @@ def executer_commande_projet(texte):
         else:
             return "ID de tâche non spécifié"
     
-    elif "supprime tâche" in texte or "efface tâche" in texte:
+    elif re.search(rf"\b(?:supprime[rz]?|efface[rz]?)\s+{ARTICLE}{TACHE}\b", texte):
         # Extraire l'ID de la tâche
-        match = re.search(r"tâche\s+(?:numéro|id|identifiant)?\s*[:\"]?(\d+)[\"]?", texte)
+        match = re.search(rf"{TACHE}\s+(?:(?:num[ée]ro|id|identifiant)\s+)?[:\"]?(\d+)", texte)
         if match:
             task_id = int(match.group(1))
             

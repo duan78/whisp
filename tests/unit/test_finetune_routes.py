@@ -11,6 +11,7 @@ import os
 import tempfile
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -236,3 +237,18 @@ class TestDataset:
         reponse = client.get("/api/finetune/export")
         assert reponse.status_code == 404
         assert reponse.get_json()["success"] is False
+
+
+class TestEnregistrementDesEchantillons:
+    def test_option_accessible_depuis_l_interface(self, client):
+        """L'enregistrement des phrases entendues est désactivé par défaut (vie privée) et
+        n'était proposé nulle part dans l'interface : la page de fine-tuning ne recevait
+        jamais d'échantillon. La case figure dans les réglages de reconnaissance."""
+        assert "record_samples" in client.get("/get_stt_settings").get_json()["settings"]
+        with patch("speech_recognition_module.update_stt_setting", return_value=True) as maj:
+            reponse = client.post("/update_stt_setting", json={"key": "record_samples", "value": True})
+        assert reponse.get_json() == {"success": True, "key": "record_samples", "value": True}
+        maj.assert_called_once_with("record_samples", True)
+
+    def test_la_page_de_finetuning_existe(self, client, echantillons):
+        assert client.get("/finetune").status_code == 200

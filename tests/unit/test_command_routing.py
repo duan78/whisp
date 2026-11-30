@@ -478,3 +478,28 @@ class TestRappelsEtMinuteursEnTete:
         processeur._fenetre.assert_not_called()
         processeur._sims["executer_commande_analyse"].assert_not_called()
         processeur._sims["executer_commande_productivite"].assert_not_called()
+
+
+class TestChatWeb:
+    """La route du chat s'exécute dans un fil de son pool, avec le processeur réel : un test
+    qui simule ce processeur ne voit pas ce qu'il reçoit."""
+
+    def test_une_commande_du_chat_ne_demande_pas_le_mot_declencheur(self, processeur):
+        """Le chat web appelait process_command sans préciser la source : la commande partait
+        pour une phrase du micro et, sans mot déclencheur, était ignorée en silence."""
+        import time
+
+        import web_interface
+
+        processeur._pile.enter_context(patch("mot_declencheur.est_actif", return_value=True))
+        processeur._sims["executer_commande_systeme"].return_value = "Il est 21 h 07"
+        web_interface.set_command_processor(processeur)
+        try:
+            reponse = web_interface.app.test_client().post("/process_command", json={"command": "quelle heure est-il"})
+            assert reponse.get_json() == {"success": True}
+            limite = time.monotonic() + 5
+            while not processeur._sims["executer_commande_systeme"].called and time.monotonic() < limite:
+                time.sleep(0.01)
+        finally:
+            web_interface.set_command_processor(None)
+        processeur._sims["executer_commande_systeme"].assert_called_once_with("quelle heure est-il")

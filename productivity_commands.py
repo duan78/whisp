@@ -649,7 +649,8 @@ def executer_commande_productivite(texte):
     
     # ===== COMMANDES DE FOCUS ET CONCENTRATION =====
     elif "mode concentration" in texte or "mode focus" in texte:
-        if "active" in texte or "démarre" in texte:
+        # « confirme mode concentration » : la phrase conseillée par l'assistant
+        if "active" in texte or "démarre" in texte or "confirme" in texte:
             if "confirme" not in texte:
                 return ("Le mode concentration ferme vos navigateurs et messageries "
                         "(Chrome, Firefox, Edge, Slack, Teams, Outlook). "

@@ -3,6 +3,8 @@ Tests du chat web : endpoints /process_command et /clear_logs,
 et du routage questions locales vs IA.
 """
 
+import time
+
 import pytest
 
 from flask import Flask
@@ -20,8 +22,8 @@ def client():
     commands = []
 
     class FakeProcessor:
-        def process_command(self, texte):
-            commands.append(texte)
+        def process_command(self, texte, source="voice"):
+            commands.append((texte, source))
             return f"Réponse factice: {texte}"
 
     set_command_processor(FakeProcessor())
@@ -37,7 +39,13 @@ class TestProcessCommand:
         resp = c.post("/process_command", json={"command": "quelle heure est-il"})
         assert resp.status_code == 200
         assert resp.get_json()["success"] is True
-        assert commands == ["quelle heure est-il"]
+        # La commande s'exécute dans un fil du pool : on attend qu'elle y arrive
+        limite = time.monotonic() + 5
+        while not commands and time.monotonic() < limite:
+            time.sleep(0.01)
+        # Avec sa source « web » : sinon la commande part pour une phrase du micro et,
+        # sans mot déclencheur, elle est ignorée
+        assert commands == [("quelle heure est-il", "web")]
 
     def test_commande_vide(self, client):
         c, commands = client

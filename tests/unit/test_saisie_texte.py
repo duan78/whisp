@@ -139,6 +139,14 @@ class TestCheminsAccentes:
         resultat = self.valide("~/Documents/Été/rapport été.txt")
         assert resultat.replace("\\", "/").endswith("Documents/Été/rapport été.txt")
 
+    def test_nom_seul_dans_documents(self):
+        """« crée un dossier toto » : résolu dans le dossier de l'assistant, le nom seul y était
+        refusé, ou y créait le dossier selon l'emplacement de l'installation."""
+        import os
+        documents = os.path.normpath(os.path.expanduser("~/Documents"))
+        assert os.path.normpath(self.valide("toto")) == os.path.join(documents, "toto")
+        assert os.path.normpath(self.valide("projets/site")) == os.path.join(documents, "projets", "site")
+
     def test_reste_refuse(self):
         """Guillemets, apostrophe et caractères de shell restent refusés."""
         from input_validation import InputValidator, ValidationError
