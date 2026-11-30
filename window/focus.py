@@ -473,8 +473,9 @@ def basculer_vers_fenetre(recherche, par_titre=True, par_process=True, exact=Fal
                 pyautogui.press('win')
                 time.sleep(0.3)
                 
-                # Taper le nom de l'application
-                pyautogui.write(recherche)
+                # Taper le nom de l'application (accents compris)
+                from text_processing import ecrire_texte_avec_accents
+                ecrire_texte_avec_accents(recherche)
                 time.sleep(0.5)
                 
                 # Appuyer sur Entrée pour ouvrir la première suggestion

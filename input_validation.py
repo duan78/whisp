@@ -131,8 +131,10 @@ class InputValidator:
         if path.startswith(('/etc', '/sys', '/proc', '/root', '/boot')):
             raise ValidationError("Chemin de fichier non autorisé")
 
-        # Vérifier les caractères autorisés (ajout de ~ pour les chemins home)
-        if not re.match(r'^[~a-zA-Z0-9_\-\./\\: ]+$', path):
+        # Lettres (accents compris : « Été », « année »), chiffres, et les caractères d'un
+        # chemin. Restent refusés : guillemets, parenthèses et autres caractères de shell,
+        # qui permettraient d'injecter une commande si le chemin en compose une.
+        if not re.match(r'^[~\w\-\./\\: ]+$', path):
             raise ValidationError("Caractères non autorisés dans le chemin")
 
         # Normaliser le chemin
