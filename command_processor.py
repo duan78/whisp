@@ -28,7 +28,7 @@ try:
 except ImportError as e:
     print(f"Numba math non disponible, utilisation des fonctions standards: {e}")
     NUMBA_MATH_AVAILABLE = False
-from command_aliases import is_command_alias
+from command_aliases import is_command_alias, phrase_de_reference
 
 # Helper functions pour l'interface web
 def _log_command_to_web(command_text):
@@ -63,6 +63,7 @@ from web_dev_commands import executer_commande_web_dev
 from database_commands import executer_commande_database
 from reminder_commands import executer_commande_rappel, start_reminder_checker
 from timers import executer_commande as executer_commande_minuteur
+from shortcuts_database import executer_commande_raccourci
 from search_commands import executer_commande_recherche
 from file_commands import executer_commande_fichier
 from screen_context import decrire_contexte_ecran
@@ -448,6 +449,12 @@ class CommandProcessor:
                 )
                 # Continuer avec les autres types de commandes
             
+            # Un alias de la page Commandes vaut la phrase de référence de sa commande
+            # (« copie ça » → « copier »)
+            reference = phrase_de_reference(texte)
+            if reference:
+                texte = reference
+
             # Essayer les différents types de commandes dans l'ordre
             commandes = [
                 # Projet courant (« ouvre le projet X ») en premier : commence par « ouvre »
@@ -463,6 +470,9 @@ class CommandProcessor:
                 # Minuteurs, pomodoro, chronomètre : avant la navigation, qui lisait
                 # « lance un pomodoro » comme le lancement d'une application
                 executer_commande_minuteur,
+                # Raccourcis personnels (« crée un raccourci … pour ouvre gmail ») : avant le
+                # navigateur, qui ouvrait le site au lieu de créer le raccourci
+                executer_commande_raccourci,
                 # Commandes d'analyse (prioritaires pour éviter les conflits)
                 executer_commande_analyse,
                 # Commandes de navigateur (prioritaires pour les opérations sur les onglets et sites web)

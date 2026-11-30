@@ -17,6 +17,7 @@ def get_command_aliases_route():
     """Récupère les alias de commandes"""
     try:
         # Importer le module des alias de commandes
+        from command_aliases import commande_sans_effet
         from command_aliases import command_aliases
 
         # Récupérer une commande spécifique si demandée
@@ -38,9 +39,13 @@ def get_command_aliases_route():
         for command, alias_list in all_aliases.items():
             formatted_aliases[command] = sorted(alias_list)
 
+        # Groupes dont aucune commande n'exécute les phrases : la page les signale
+        sans_effet = sorted(commande for commande in formatted_aliases if commande_sans_effet(commande))
+
         return jsonify({
             "success": True,
-            "aliases": formatted_aliases
+            "aliases": formatted_aliases,
+            "sans_effet": sans_effet
         })
     except Exception as e:
         print(f"Erreur lors de la récupération des alias: {str(e)}")

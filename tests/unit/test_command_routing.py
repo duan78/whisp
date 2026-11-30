@@ -22,7 +22,7 @@ from command_processor import CommandProcessor, COMMANDE_NON_RECONNUE, MESSAGE_P
 
 HANDLERS = [
     "executer_commande_projet_courant", "executer_commande_accessibilite", "executer_commande_traduction",
-    "executer_commande_rappel", "executer_commande_minuteur",
+    "executer_commande_rappel", "executer_commande_minuteur", "executer_commande_raccourci",
     "executer_commande_analyse", "executer_commande_navigateur", "executer_commande_souris",
     "executer_commande_recherche", "executer_commande_lecture_ecran", "executer_commande_clavier",
     "executer_commande_systeme", "executer_commande_productivite", "executer_commande_git",
@@ -357,10 +357,10 @@ class TestNavigationFenetres:
         import window.commands as wc
         with patch.object(wc, "obtenir_applications_ouvertes", return_value=[]), \
              patch.object(wc, "basculer_vers_fenetre", return_value=False) as basculer:
-            assert wc.executer_commande_fenetre("ouvre le fichier rapport.txt") is None
+            assert wc.executer_commande_fenetre("ouvre le tableur mystere") is None
         # Une ouverture ne tente de lancer que la cible, après les articles
         assert basculer.call_args.kwargs.get("lancer") is True
-        assert "fichier rapport.txt" in str(basculer.call_args)
+        assert "tableur mystere" in str(basculer.call_args)
 
     def test_bascule_introuvable_est_signalee(self):
         import window.commands as wc
@@ -503,3 +503,12 @@ class TestChatWeb:
         finally:
             web_interface.set_command_processor(None)
         processeur._sims["executer_commande_systeme"].assert_called_once_with("quelle heure est-il")
+
+
+class TestRaccourcisPersonnelsEnTete:
+    def test_avant_le_navigateur(self, processeur):
+        """« crée un raccourci mail pour ouvre gmail » ouvrait Gmail au lieu de créer le raccourci."""
+        processeur._sims["executer_commande_raccourci"].return_value = "Raccourci « mail » créé"
+        assert processeur._executer("crée un raccourci mail pour ouvre gmail", "web") == "Raccourci « mail » créé"
+        processeur._sims["executer_commande_navigateur"].assert_not_called()
+        processeur._sims["executer_commande_clavier"].assert_not_called()

@@ -540,3 +540,59 @@ def extract_command_parameters(text, command_type):
                 break
     
     return params
+
+
+# ---------------------------------------------------------------- prise en charge des alias
+# Un alias est reconnu quand il est remplacé, avant traitement, par la phrase de référence
+# de sa commande : « copie ça » → « copier ». Seuls huit groupes étaient examinés par le
+# code ; les autres phrases de cette page n'avaient d'effet que si un handler les
+# reconnaissait mot pour mot.
+PHRASES_REFERENCE = {
+    "copy": "copier", "paste": "coller", "cut": "couper", "undo": "annuler", "redo": "rétablir",
+    "save": "enregistrer", "find": "rechercher", "print": "imprimer",
+    "click": "clic", "double_click": "double clic", "right_click": "clic droit",
+    "scroll_up": "défile vers le haut", "scroll_down": "défile vers le bas",
+    "maximize_window": "maximise la fenêtre", "minimize_window": "minimise la fenêtre",
+    "close_window": "ferme la fenêtre", "switch_window": "change de fenêtre",
+    "new_tab": "nouvel onglet", "close_tab": "ferme l'onglet", "next_tab": "onglet suivant",
+    "previous_tab": "onglet précédent", "switch_tab": "change d'onglet",
+    "lock_screen": "verrouille l'écran", "sleep_mode": "mets en veille",
+    "volume_up": "monte le volume", "volume_down": "baisse le volume", "mute": "couper le son",
+    "stop_tts": "stop",
+}
+# Groupes examinés par le code lui-même (sortie, dictée, lecture d'écran, sites, rappels)
+COMMANDES_PRIS_EN_CHARGE = frozenset({
+    "exit", "select_all", "screen_context", "screen_read", "screen_read_from",
+    "start_dictation", "end_dictation", "start_translation", "end_translation", "go_to_website",
+    "set_reminder", "show_reminders", "delete_reminder",
+})
+# Groupes de cette page qu'aucune commande de Whisp n'exécute : la page les signale
+COMMANDES_SANS_EFFET = frozenset({
+    "drag", "drop", "move_window", "resize_window", "shutdown", "restart",
+    "change_tts_engine", "change_stt_engine",
+})
+# Alias laissés tels quels : une commande plus précise les prend déjà en charge
+# (« plein écran » : F11 dans le navigateur), ou le mot seul est trop facile à confondre.
+ALIAS_CONSERVES = frozenset({"plein écran", "veille"})
+
+
+def commande_sans_effet(commande):
+    """Vrai si aucune commande de Whisp n'exécute les phrases de ce groupe."""
+    return commande in COMMANDES_SANS_EFFET or (
+        commande not in PHRASES_REFERENCE and commande not in COMMANDES_PRIS_EN_CHARGE)
+
+
+def phrase_de_reference(texte):
+    """La phrase de référence de la commande dont « texte » est un alias, ou None."""
+    from text_processing import nettoyer_commande
+
+    nettoyee = nettoyer_commande(texte or "")
+    if nettoyee in ALIAS_CONSERVES:
+        return None
+    commande = command_aliases.get_command_from_alias(nettoyee)
+    if commande is None or commande_sans_effet(commande):
+        return None
+    reference = PHRASES_REFERENCE.get(commande)
+    if reference and reference != nettoyee:
+        return reference
+    return None

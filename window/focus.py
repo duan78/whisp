@@ -3,8 +3,121 @@
 from window._common import *  # noqa: F401,F403  (imports partagés + error_handler)
 from window.enumeration import obtenir_fenetres_ouvertes
 from window.active_app import get_active_application
+import json
+import re
+import threading
+import unicodedata
 
-def basculer_vers_fenetre(recherche, par_titre=True, par_process=True, exact=False, lancer=True):
+# ---------------------------------------------------------------- lancement par le menu Démarrer
+# Une application absente est ouverte par son entrée du menu Démarrer, sans simuler la
+# moindre touche. Auparavant son nom était saisi dans la recherche Windows, suivie de
+# Entrée : « ouvre le rapport » ouvrait le premier résultat — souvent sur le web.
+
+_DUREE_CACHE_APPS = 600.0       # secondes ; la lecture de la liste dure une à deux secondes
+_apps_demarrage = {"liste": None, "heure": 0.0}
+_apps_demarrage_verrou = threading.Lock()
+# Entrées d'aide, de désinstallation ou de licence : proposées seulement à défaut
+_ENTREES_SECONDAIRES = re.compile(r"aide|help|uninstall|desinstall|lisezmoi|readme|licence|license")
+
+
+def _normaliser_nom(nom):
+    """Minuscules, sans accents, espaces ni ponctuation : « Bloc-notes » → « blocnotes »."""
+    sans_accents = "".join(c for c in unicodedata.normalize("NFKD", nom) if not unicodedata.combining(c))
+    return re.sub(r"[^a-z0-9]", "", sans_accents.lower())
+
+
+def _applications_demarrage(rafraichir=False):
+    """Applications du menu Démarrer : liste de (nom, identifiant), ou [] si la liste est
+    indisponible. Le nom demandé n'entre pas dans la commande : la liste entière est lue."""
+    with _apps_demarrage_verrou:
+        liste, heure = _apps_demarrage["liste"], _apps_demarrage["heure"]
+    if liste is not None and not rafraichir and time.monotonic() - heure < _DUREE_CACHE_APPS:
+        return liste
+    script = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-StartApps | ConvertTo-Json -Compress"
+    try:
+        resultat = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+                                  capture_output=True, timeout=20)
+        brut = resultat.stdout.decode("utf-8", errors="replace") if isinstance(resultat.stdout, bytes) else ""
+        contenu = json.loads(brut) if brut.strip() else []
+        if isinstance(contenu, dict):
+            contenu = [contenu]
+        liste = [(str(entree["Name"]), str(entree["AppID"])) for entree in contenu
+                 if isinstance(entree, dict) and entree.get("Name") and entree.get("AppID")]
+    except Exception as e:
+        print(f"Liste des applications du menu Démarrer indisponible : {e}")
+        return []
+    with _apps_demarrage_verrou:
+        _apps_demarrage.update(liste=liste, heure=time.monotonic())
+    return liste
+
+
+def _correspondance_demarrage(recherche, applications):
+    """L'entrée du menu Démarrer demandée : (nom, identifiant) ou None. Par nom exact, puis
+    par début de nom, puis par mots entiers du nom, puis par inclusion (à partir de quatre
+    lettres) : « code » désigne Visual Studio Code (son dernier mot), non ZCode."""
+    cible = _normaliser_nom(recherche)
+    if len(cible) < 2:
+        return None
+    entrees = [(nom, identifiant, _normaliser_nom(nom), [_normaliser_nom(mot) for mot in nom.split()])
+               for nom, identifiant in applications]
+    entrees = [entree for entree in entrees if entree[2]]
+
+    def portee(entree):
+        _, _, normalise, mots = entree
+        if normalise == cible:
+            return 0
+        if normalise.startswith(cible):
+            return 1
+        suite = ("".join(mots[i:i + nombre]) == cible
+                 for nombre in range(1, len(mots) + 1) for i in range(0, len(mots) - nombre + 1))
+        if any(suite):
+            return 2
+        if len(cible) >= 4 and cible in normalise:
+            return 3
+        return None
+
+    trouvees = [(portee(entree), entree) for entree in entrees]
+    trouvees = [(p, entree) for p, entree in trouvees if p is not None]
+    if not trouvees:
+        return None
+    meilleure = min(p for p, _ in trouvees)
+    candidats = [entree for p, entree in trouvees if p == meilleure]
+    principaux = [t for t in candidats if not _ENTREES_SECONDAIRES.search(t[2])] or candidats
+    nom, identifiant = min(principaux, key=lambda t: len(t[2]))[:2]
+    return nom, identifiant
+
+
+def _ouvrir_application_demarrage(recherches):
+    """Ouvre la première application du menu Démarrer qui porte un des noms demandés.
+    True si un lancement a été demandé, False si aucune ne correspond."""
+    def premiere(liste):
+        for nom in recherches:
+            entree = _correspondance_demarrage(nom, liste)
+            if entree:
+                return entree
+        return None
+
+    applications = _applications_demarrage()
+    entree = premiere(applications)
+    if entree is None and applications and time.monotonic() - _apps_demarrage["heure"] > 60:
+        entree = premiere(_applications_demarrage(rafraichir=True))
+    if entree is None:
+        print(f"Aucune application du menu Démarrer ne correspond à « {recherches[0]} »")
+        return False
+    nom, identifiant = entree
+    try:
+        subprocess.Popen(["explorer.exe", f"shell:AppsFolder\\{identifiant}"], shell=False)
+    except (OSError, subprocess.SubprocessError) as e:
+        error_handler.log_error(ErrorCategory.WINDOW_MANAGEMENT, f"Failed to open app from Start menu: {e}", ErrorSeverity.LOW)
+        return False
+    print(f"Application « {nom} » ouverte depuis le menu Démarrer")
+    return True
+
+
+def basculer_vers_fenetre(recherche, par_titre=True, par_process=True, exact=False, lancer=True,
+                          synonymes=()):
+    """Active la fenêtre de « recherche », ou la lance (si « lancer ») par son entrée du
+    menu Démarrer. « synonymes » : autres noms acceptés pour l'application à lancer."""
     """
     Bascule vers une fenêtre spécifique en recherchant par titre ou par nom de processus
     
@@ -465,51 +578,9 @@ def basculer_vers_fenetre(recherche, par_titre=True, par_process=True, exact=Fal
             except Exception as e:
                 print(f"Erreur avec WScript.Shell.AppActivate: {e}")
             
-            # Méthode 2: Utiliser la recherche Windows pour ouvrir l'application
-            try:
-                print(f"Tentative d'ouverture via la recherche Windows pour {recherche}")
-                
-                # Méthode 1: Utiliser directement la touche Windows (méthode la plus rapide et discrète)
-                pyautogui.press('win')
-                time.sleep(0.3)
-                
-                # Taper le nom de l'application (accents compris)
-                from text_processing import ecrire_texte_avec_accents
-                ecrire_texte_avec_accents(recherche)
-                time.sleep(0.5)
-                
-                # Appuyer sur Entrée pour ouvrir la première suggestion
-                pyautogui.press('enter')
-                time.sleep(1)
-                
-                # Vérifier si une nouvelle fenêtre correspondante est maintenant active
-                app_name, window_title, exe_path = get_active_application()
-                if (recherche_lower in app_name.lower() or 
-                    recherche_lower in window_title.lower()):
-                    print(f"Application {recherche} ouverte via touche Windows")
-                    return True
-                
-                # Méthode supprimée: Win+R n'est plus utilisé comme demandé
-                
-                # Méthode 3: Essayer de lancer directement via subprocess (silencieux)
-                # shell=False pour éviter l'injection de commandes via recherche
-                try:
-                    subprocess.Popen(recherche, shell=False)
-                    time.sleep(1)
-                    
-                    # Vérifier si une nouvelle fenêtre correspondante est maintenant active
-                    app_name, window_title, exe_path = get_active_application()
-                    if (recherche_lower in app_name.lower() or
-                        recherche_lower in window_title.lower()):
-                        print(f"Application {recherche} ouverte via subprocess")
-                        return True
-                except (subprocess.SubprocessError, FileNotFoundError, OSError, AttributeError) as e:
-                    error_handler.log_error(ErrorCategory.WINDOW_MANAGEMENT, f"Failed to open app via subprocess: {e}", ErrorSeverity.LOW)
-                
-                return False
-            except Exception as e:
-                print(f"Erreur lors de l'ouverture via la recherche Windows: {e}")
-                return False
+            # Méthode 2 : ouvrir l'application par son entrée du menu Démarrer. Le nom n'est
+            # plus saisi dans la recherche Windows, où Entrée ouvrait le premier résultat.
+            return _ouvrir_application_demarrage([recherche] + [s for s in synonymes if s])
             
         elif os_type == 'mac':
             # Méthode macOS

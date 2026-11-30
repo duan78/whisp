@@ -1391,7 +1391,10 @@ def est_commande_arret_tts(texte):
     commandes_arret_exactes = [
         "stop", "arrête", "pause", "ok", "j'ai compris",
         "ça suffit", "c'est bon", "merci", "tais-toi",
-        "silence", "chut", "assez", "stop tts", "arrête tts"
+        "silence", "chut", "assez", "stop tts", "arrête tts",
+        # Alias de la page Commandes, annoncés par elle
+        "arrêter de parler", "stop parole", "stop voix", "arrête la lecture", "arrêter la lecture",
+        "stop lecture", "arrêter tts"
     ]
     return texte_lower in commandes_arret_exactes
 

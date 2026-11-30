@@ -195,6 +195,20 @@
             font-weight: 600;
         }
         
+        .command-state {
+            display: inline-block;
+            margin-left: 0.5rem;
+            padding: 0.15rem 0.5rem;
+            border-radius: 1rem;
+            font-size: 0.7rem;
+            font-weight: 600;
+        }
+
+        .command-state.reconnue { background-color: #c6f6d5; color: #22543d; }
+        .command-state.sans-effet { background-color: #fed7d7; color: #822727; }
+        .dark-mode .command-state.reconnue { background-color: #22543d; color: #c6f6d5; }
+        .dark-mode .command-state.sans-effet { background-color: #822727; color: #fed7d7; }
+
         .dark-mode .command-count {
             background-color: #4b5563;
             color: #e2e8f0;
@@ -515,6 +529,8 @@ function escHtml(s) {
         document.addEventListener('DOMContentLoaded', function() {
             // Variables globales
             let allAliases = {};
+            // Groupes de cette page qu'aucune commande de Whisp n'exécute (signalés par un badge)
+            let commandesSansEffet = new Set();
             let currentFilter = '';
             let confirmCallback = null;
             
@@ -628,6 +644,7 @@ function escHtml(s) {
                         
                         // Mettre à jour les alias
                         allAliases = data.aliases || {};
+                        commandesSansEffet = new Set(data.sans_effet || []);
                         displayAliases(allAliases, currentFilter);
                         populateCommandSelect(allAliases);
                         showNotification(`Interface mise à jour avec ${apiAliasCount} commandes.`, 'success');
@@ -679,6 +696,7 @@ function escHtml(s) {
                     console.log("Données reçues:", data);
                     if (data.success) {
                         allAliases = data.aliases || {};
+                        commandesSansEffet = new Set(data.sans_effet || []);
                         
                         // Vérifier si des alias ont été récupérés
                         if (Object.keys(allAliases).length === 0) {
@@ -816,9 +834,14 @@ function escHtml(s) {
                         displayCommand = displayCommand.replace(regex, '<span class="highlight">$1</span>');
                     }
                     
+                    const sansEffet = commandesSansEffet.has(command);
                     commandHeader.innerHTML = `
                         <div class="command-name">${displayCommand}</div>
                         <div class="command-count">${filteredAliases.length} alias</div>
+                        <span class="command-state ${sansEffet ? 'sans-effet' : 'reconnue'}"
+                              title="${sansEffet ? 'Aucune commande de Whisp n\u2019exécute encore ces phrases' : 'Reconnue par Whisp'}">
+                            ${sansEffet ? 'Sans effet' : 'Reconnue'}
+                        </span>
                     `;
                     
                     // Ajouter un gestionnaire d'événements pour afficher/masquer les alias

@@ -271,6 +271,19 @@ class TestSouris:
                 assert mouse_commands.executer_commande_souris(phrase) is None, phrase
         clic.assert_not_called()
 
+    @pytest.mark.parametrize("phrase", ["monte le volume", "monte le son", "descends le prix",
+                                        "monte dans le train", "descendre l'escalier"])
+    def test_monte_et_descends_ne_defilent_que_dits_seuls(self, phrase):
+        """« monte » et « descends » ne défilent la page que seuls, pas au début d'une phrase."""
+        assert mouse_commands.executer_commande_souris(phrase) is None
+
+    @pytest.mark.parametrize("phrase, unites", [("monte", 3), ("descends", -3), ("vers le haut", 3)])
+    def test_mots_seuls_defilent(self, phrase, unites):
+        with patch.object(mouse_commands, "get_os_type", return_value="linux"), \
+                patch.object(mouse_commands.pyautogui, "scroll") as defile:
+            assert mouse_commands.executer_commande_souris(phrase) is not None
+        defile.assert_called_once_with(unites)
+
     @pytest.mark.parametrize("systeme, unites", [("windows", -360), ("linux", -3)])
     def test_defilement_de_trois_crans(self, systeme, unites):
         """Sous Windows, pyautogui.scroll attend le delta brut de la molette : 120 par cran."""

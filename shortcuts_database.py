@@ -5,6 +5,9 @@ Base de données des raccourcis clavier pour l'assistant Whisp
 import json
 import os
 import subprocess
+import re
+import threading
+import unicodedata
 from pathlib import Path
 from os_detection import get_os_type, adapt_shortcut
 
@@ -14,7 +17,7 @@ from database_manager import ensure_connection
 # 'script' est sécurisé : exécution isolée par subprocess d'un fichier .py
 # situé dans un répertoire de confiance (SCRIPTS_DIR), avec path traversal
 # bloqué et timeout de 30s.
-ALLOWED_ACTION_TYPES = frozenset({"keyboard", "text", "url", "app", "script"})
+ALLOWED_ACTION_TYPES = frozenset({"keyboard", "text", "url", "app", "script", "command"})
 
 # Répertoire de confiance pour les scripts utilisateurs
 # Seuls les scripts dans ce répertoire peuvent être exécutés
@@ -522,151 +525,353 @@ def executer_raccourci_personnalise(voice_command):
 execute_custom_shortcut = executer_raccourci_personnalise
 
 def _executer_raccourci_personnalise_impl(voice_command):
-    """
-    Exécute un raccourci personnalisé en fonction de la commande vocale
-    
-    Args:
-        voice_command: Commande vocale à exécuter
-        
-    Returns:
-        bool: True si un raccourci a été exécuté, False sinon
-    """
+    """Exécute le raccourci dont la commande vocale est celle dite. True s'il a été exécuté."""
     try:
-        # Importer le module de base de données
         from database_manager import get_custom_shortcut_by_command, update_custom_shortcut_usage, get_custom_shortcuts
-        
-        # Nettoyer la commande vocale pour améliorer la correspondance
+
         voice_command = voice_command.lower().strip()
         if voice_command.endswith((".", "!", "?")):
             voice_command = voice_command[:-1].strip()
-        
+
         print(f"Recherche de raccourci personnalisé pour: '{voice_command}'")
-        
-        # Rechercher le raccourci correspondant à la commande vocale
+
         shortcut = get_custom_shortcut_by_command(voice_command)
         if not shortcut:
-            # Essayer une recherche plus souple (contient la commande)
-            try:
-                all_shortcuts = get_custom_shortcuts()
-                for s in all_shortcuts:
-                    # Vérifier si la commande vocale est contenue dans le texte
-                    if s["voice_command"].lower() == voice_command:
-                        shortcut = s
-                        print(f"Raccourci trouvé par correspondance exacte: {s['name']}")
-                        break
-            except Exception as e:
-                print(f"Erreur lors de la recherche étendue de raccourcis: {e}")
-                
-            # Si toujours pas trouvé, retourner False
-            if not shortcut:
-                return False
-        
+            # Correspondance exacte sur la commande vocale, accents et casse compris
+            cible = _sans_accents(voice_command)
+            shortcut = next((s for s in get_custom_shortcuts()
+                             if _sans_accents(s["voice_command"].lower()) == cible), None)
+        if not shortcut:
+            return False
+
         # Mettre à jour les statistiques d'utilisation
         update_custom_shortcut_usage(shortcut['id'])
-        
-        # Exécuter l'action en fonction du type
-        action_type = shortcut['action_type']
-        action_data = shortcut['action_data']
-        
-        if action_type == 'keyboard':
-            # Simuler un raccourci clavier
-            import pyautogui
-            keys = action_data.split('+')
-            pyautogui.hotkey(*keys)
-            return True
-            
-        elif action_type == 'text':
-            # Saisir du texte
-            import pyautogui
-            pyautogui.write(action_data)
-            return True
-            
-        elif action_type == 'url':
-            # Ouvrir une URL
-            import webbrowser
-            webbrowser.open(action_data)
-            return True
-            
-        elif action_type == 'app':
-            # Lancer une application
-            # Vérifier si le chemin existe
-            if not os.path.exists(action_data):
-                print(f"Chemin d'application non trouvé: {action_data}")
-                return False
+        return executer_action_raccourci(shortcut)
 
-            # Lancer l'application sans interpréteur de commande (shell=False)
-            # pour éviter l'injection de commandes via action_data.
-            if os.name == 'nt':  # Windows : os.startfile évite le shell
-                try:
-                    os.startfile(action_data)  # pylint: disable=no-member
-                except (OSError, AttributeError):
-                    subprocess.Popen([action_data], shell=False)
-            else:  # Linux/Mac
-                opener = 'open' if os.name == 'darwin' else 'xdg-open'
-                subprocess.Popen([opener, action_data], shell=False)
-
-            return True
-
-        elif action_type == 'script':
-            # Exécuter un script Python de manière sécurisée
-            try:
-                # Valider et normaliser le chemin du script
-                script_name = Path(action_data).name  # Uniquement le nom de fichier, pas le chemin
-
-                # Empêcher les attaques par path traversal
-                if '/' in action_data or '\\' in action_data or '..' in action_data:
-                    print(f"Erreur: chemin de script non autorisé (path traversal détecté)")
-                    return False
-
-                # Construire le chemin complet dans le répertoire de confiance
-                script_path = SCRIPTS_DIR / script_name
-
-                # Vérifier que le fichier est dans le répertoire de confiance
-                if not str(script_path.resolve()).startswith(str(SCRIPTS_DIR.resolve())):
-                    print(f"Erreur: tentative de sortir du répertoire de confiance")
-                    return False
-
-                # Vérifier que le script existe
-                if not script_path.exists():
-                    print(f"Script introuvable: {script_name}")
-                    print(f"Les scripts doivent être placés dans: {SCRIPTS_DIR}")
-                    return False
-
-                # Vérifier que c'est bien un fichier .py
-                if not script_path.suffix == '.py':
-                    print(f"Erreur: seuls les fichiers .py sont autorisés")
-                    return False
-
-                # Exécuter le script dans un subprocess séparé (isolation)
-                result = subprocess.run(
-                    ['python', str(script_path)],
-                    capture_output=True,
-                    text=True,
-                    timeout=30  # Timeout de 30 secondes pour éviter les scripts qui bloquent
-                )
-
-                if result.returncode != 0:
-                    print(f"Erreur lors de l'exécution du script: {result.stderr}")
-                    return False
-
-                # Afficher la sortie si nécessaire
-                if result.stdout:
-                    print(result.stdout)
-
-                return True
-
-            except subprocess.TimeoutExpired:
-                print(f"Erreur: le script a dépassé le temps limite (30s)")
-                return False
-            except Exception as e:
-                print(f"Erreur lors de l'exécution du script: {e}")
-                return False
-
-        # Type d'action non reconnu
-        return False
     except Exception as e:
         print(f"Erreur lors de l'exécution du raccourci personnalisé: {e}")
         return False
+
+
+_pile_raccourcis = threading.local()
+
+
+def executer_action_raccourci(shortcut):
+    """Exécute l'action d'un raccourci personnel. True si elle a été exécutée."""
+    action_type = shortcut['action_type']
+    action_data = shortcut['action_data']
+
+    if action_type == 'keyboard':
+        # Simuler un raccourci clavier
+        import pyautogui
+        touches = [touche.strip() for touche in action_data.split('+') if touche.strip()]
+        if not touches:
+            return False
+        pyautogui.hotkey(*touches)
+        return True
+
+    elif action_type == 'text':
+        # Saisir du texte, accents compris (pyautogui.write les laissait tomber)
+        from text_processing import ecrire_texte_avec_accents
+        ecrire_texte_avec_accents(action_data)
+        return True
+
+    elif action_type == 'url':
+        # Ouvrir une URL
+        import webbrowser
+        webbrowser.open(action_data)
+        return True
+
+    elif action_type == 'command':
+        # Rejouer une phrase Whisp
+        return _rejouer_commande(shortcut)
+
+    elif action_type == 'app':
+        # Lancer une application
+        # Vérifier si le chemin existe
+        if not os.path.exists(action_data):
+            print(f"Chemin d'application non trouvé: {action_data}")
+            return False
+
+        # Lancer l'application sans interpréteur de commande (shell=False)
+        # pour éviter l'injection de commandes via action_data.
+        if os.name == 'nt':  # Windows : os.startfile évite le shell
+            try:
+                os.startfile(action_data)  # pylint: disable=no-member
+            except (OSError, AttributeError):
+                subprocess.Popen([action_data], shell=False)
+        else:  # Linux/Mac
+            opener = 'open' if os.name == 'darwin' else 'xdg-open'
+            subprocess.Popen([opener, action_data], shell=False)
+
+        return True
+
+    elif action_type == 'script':
+        # Exécuter un script Python de manière sécurisée
+        try:
+            # Valider et normaliser le chemin du script
+            script_name = Path(action_data).name  # Uniquement le nom de fichier, pas le chemin
+
+            # Empêcher les attaques par path traversal
+            if '/' in action_data or '\\' in action_data or '..' in action_data:
+                print(f"Erreur: chemin de script non autorisé (path traversal détecté)")
+                return False
+
+            # Construire le chemin complet dans le répertoire de confiance
+            script_path = SCRIPTS_DIR / script_name
+
+            # Vérifier que le fichier est dans le répertoire de confiance
+            if not str(script_path.resolve()).startswith(str(SCRIPTS_DIR.resolve())):
+                print(f"Erreur: tentative de sortir du répertoire de confiance")
+                return False
+
+            # Vérifier que le script existe
+            if not script_path.exists():
+                print(f"Script introuvable: {script_name}")
+                print(f"Les scripts doivent être placés dans: {SCRIPTS_DIR}")
+                return False
+
+            # Vérifier que c'est bien un fichier .py
+            if not script_path.suffix == '.py':
+                print(f"Erreur: seuls les scripts .py sont autorisés")
+                return False
+
+            # Exécuter le script dans un subprocess séparé (isolation)
+            result = subprocess.run(
+                ['python', str(script_path)],
+                capture_output=True,
+                text=True,
+                timeout=30  # Timeout de 30 secondes pour éviter les scripts qui bloquent
+            )
+
+            if result.returncode != 0:
+                print(f"Erreur lors de l'exécution du script: {result.stderr}")
+                return False
+
+            # Afficher la sortie si nécessaire
+            if result.stdout:
+                print(result.stdout)
+
+            return True
+
+        except subprocess.TimeoutExpired:
+            print(f"Erreur: le script a dépassé le temps limite (30s)")
+            return False
+        except Exception as e:
+            print(f"Erreur lors de l'exécution du script: {e}")
+            return False
+
+    # Type d'action non reconnu
+    return False
+
+
+def _rejouer_commande(shortcut):
+    """Rejoue la phrase Whisp d'un raccourci « commande », comme si elle était dite
+    (sans le mot déclencheur). Un raccourci ne peut pas se relancer lui-même, ni s'imbriquer
+    au-delà de cinq niveaux."""
+    en_cours = getattr(_pile_raccourcis, "ids", None)
+    if en_cours is None:
+        en_cours = _pile_raccourcis.ids = set()
+    if shortcut['id'] in en_cours or len(en_cours) >= 5:
+        print("Raccourci récursif : non exécuté")
+        return False
+    phrase = str(shortcut['action_data'] or "").strip()
+    if not phrase:
+        return False
+    en_cours.add(shortcut['id'])
+    try:
+        from web_interface import get_command_processor
+        get_command_processor().process_command(phrase, source="raccourci")
+        return True
+    except Exception as e:
+        print(f"Erreur lors du raccourci « {shortcut['name']} » : {e}")
+        return False
+    finally:
+        en_cours.discard(shortcut['id'])
+
+
+# ---------------------------------------------------------------- gestion à la voix
+# Les phrases de gestion commencent par un verbe : « raccourci word gras », qui demande un
+# raccourci clavier d'application, n'est pas concerné.
+_RE_CREATION_RACCOURCI = re.compile(
+    r"(?:cr[ée]e?r?|nouveau|nouvelle|ajoute[rz]?)\s+(?:un\s+|une\s+|le\s+|la\s+)?raccourci\s+"
+    r"(?:nomm[ée]|appel[ée])?\s*[\"'«]?(?P<nom>.+?)[\"'»]?\s+(?:pour|qui|avec)\s+(?P<action>.+)$")
+_RE_EXECUTION_RACCOURCI = re.compile(
+    r"(?:ex[ée]cute[rz]?|lance[rz]?|joue[rz]?)\s+(?:le\s+|mon\s+|ma\s+)?raccourci\s+"
+    r"(?:nomm[ée]|appel[ée])?\s*[\"'«]?(?P<nom>.+?)\s*[\"'»]?$")
+_RE_SUPPRESSION_RACCOURCI = re.compile(
+    r"(?:supprime[rz]?|efface[rz]?|enl[èe]ve[rz]?)\s+(?:le\s+|mon\s+|ma\s+)?raccourci\s+"
+    r"(?:nomm[ée]|appel[ée])?\s*[\"'«]?(?P<nom>.+?)\s*[\"'»]?$")
+_RE_LISTE_RACCOURCIS = re.compile(
+    r"(?:(?:liste[rz]?|affiche[rz]?|montre[rz]?|vois)\s+(?:les\s+|mes\s+)?raccourcis"
+    r"|quels?\s+sont\s+(?:mes\s+|les\s+)?raccourcis)$")
+
+_TOUCHES_PARLEES = {
+    "ctrl": "ctrl", "control": "ctrl", "contrôle": "ctrl", "maj": "shift", "majuscule": "shift",
+    "shift": "shift", "alt": "alt", "option": "alt", "win": "win", "windows": "win",
+    "super": "win", "cmd": "command", "commande": "command", "entrée": "enter", "enter": "enter",
+    "espace": "space", "tab": "tab", "échap": "escape", "escape": "escape", "supprimer": "delete",
+    "delete": "delete", "flèche haut": "up", "flèche bas": "down", "flèche gauche": "left",
+    "flèche droite": "right", "haut": "up", "bas": "down", "gauche": "left", "droite": "right",
+}
+
+
+def _sans_accents(texte):
+    return "".join(c for c in unicodedata.normalize("NFKD", str(texte)) if not unicodedata.combining(c))
+
+
+def _touches(texte):
+    """« ctrl majuscule f », « ctrl plus v » → « ctrl+shift+f », « ctrl+v » ; vide si une
+    touche n'est pas reconnue."""
+    mots = texte.lower().replace("+", " plus ").replace(",", " puis ").split()
+    touches = []
+    i = 0
+    while i < len(mots):
+        if mots[i] in ("plus", "puis", "et"):
+            i += 1
+            continue
+        deux_mots = " ".join(mots[i:i + 2])
+        if deux_mots in _TOUCHES_PARLEES:
+            touches.append(_TOUCHES_PARLEES[deux_mots])
+            i += 2
+        elif mots[i] in _TOUCHES_PARLEES:
+            touches.append(_TOUCHES_PARLEES[mots[i]])
+            i += 1
+        elif re.fullmatch(r"[a-z0-9]{1,2}|f\d{1,2}", mots[i]):
+            touches.append(mots[i])
+            i += 1
+        else:
+            return ""
+    return "+".join(touches)
+
+
+def _url_du_site(nom):
+    """L'adresse d'un site connu (« github ») ou d'une adresse (« exemple.com/page »)."""
+    from browser_commands import SITES_POPULAIRES
+    nom = nom.strip()
+    if nom.lower().startswith(("http://", "https://")):
+        return nom
+    cible = _sans_accents(nom.lower())
+    for cle, url in SITES_POPULAIRES.items():
+        if _sans_accents(cle.lower()) == cible:
+            return url
+    if re.fullmatch(r"[\w.-]+\.[a-z]{2,}(?:/[\w\-./?=&%+#]*)?", nom):
+        return "https://" + nom
+    return None
+
+
+def _analyser_action(action):
+    """(type, données, erreur) pour la partie « pour … » d'une création de raccourci."""
+    action = action.strip().strip("\"'“”«»").strip()
+    faible = action.lower()
+    for prefixe in ("le texte ", "du texte ", "un texte ", "texte ", "le message "):
+        if faible.startswith(prefixe):
+            donnees = action[len(prefixe):].strip()
+            return "text", donnees, None if donnees else "texte vide"
+    for prefixe in ("le site web ", "le site ", "l'adresse ", "l'url ", "le lien ", "site "):
+        if faible.startswith(prefixe):
+            url = _url_du_site(action[len(prefixe):])
+            return "url", url, None if url else "site inconnu (donnez une adresse complète, comme exemple.com)"
+    for prefixe in ("le raccourci clavier ", "les touches ", "la combinaison "):
+        if faible.startswith(prefixe):
+            touches = _touches(action[len(prefixe):])
+            return "keyboard", touches, None if touches else "touches non reconnues"
+    for prefixe in ("l'application ", "l'appli ", "le programme "):
+        if faible.startswith(prefixe):
+            action = "ouvre " + action[len(prefixe):].strip()
+            break
+    if len(action) > 300:
+        return None, None, "commande trop longue"
+    # Tout le reste est une phrase Whisp, rejouée telle quelle quand le raccourci est dit
+    return "command", action, None if len(action) >= 2 else "commande vide"
+
+
+def _description_action(type_action, donnees):
+    return {
+        "keyboard": f"les touches {donnees}",
+        "text": "la saisie d'un texte",
+        "url": f"l'ouverture de {donnees}",
+        "app": "le lancement d'une application",
+        "script": "l'exécution d'un script",
+        "command": f"la commande « {donnees} »",
+    }.get(type_action, str(donnees))
+
+
+def _trouver_par_nom(nom, raccourcis):
+    cible = _sans_accents(nom.lower().strip())
+    for raccourci in raccourcis:
+        if cible in (_sans_accents(raccourci["voice_command"].lower()),
+                     _sans_accents(str(raccourci.get("name", "")).lower())):
+            return raccourci
+    return None
+
+
+_EXEMPLES = ("Exemples : « crée un raccourci mail pour ouvre gmail », « crée un raccourci signature "
+             "pour le texte cordialement », « crée un raccourci git pour git status ».")
+
+
+def executer_commande_raccourci(texte):
+    """Gestion des raccourcis personnels : « crée un raccourci <nom> pour <action> »,
+    « exécute le raccourci <nom> », « supprime le raccourci <nom> », « liste les raccourcis ».
+    None si le texte n'est pas une de ces commandes."""
+    from database_manager import (delete_custom_shortcut, get_custom_shortcut_by_command,
+                                  get_custom_shortcuts, save_custom_shortcut, update_custom_shortcut,
+                                  update_custom_shortcut_usage)
+
+    texte_min = texte.lower().strip(" .!?")
+    texte_net = texte.strip(" .!?")
+
+    match = _RE_CREATION_RACCOURCI.match(texte_min)
+    if match:
+        nom = " ".join(match.group("nom").split()).strip("\"'«»").strip()
+        if not nom or len(nom) > 60:
+            return f"Donnez un nom court au raccourci. {_EXEMPLES}"
+        # La partie « pour … » garde sa casse : c'est un texte à saisir ou une commande
+        action = (texte_net[match.start("action"):match.end("action")]
+                  if len(texte_net) == len(texte_min) else match.group("action"))
+        type_action, donnees, erreur = _analyser_action(action)
+        if erreur:
+            return f"Raccourci non créé : {erreur}. {_EXEMPLES}"
+        existant = get_custom_shortcut_by_command(nom)
+        if existant:
+            if not update_custom_shortcut(existant["id"], name=nom, action_type=type_action, action_data=donnees):
+                return f"Le raccourci « {nom} » n'a pas pu être mis à jour."
+            return f"Raccourci « {nom} » mis à jour : {_description_action(type_action, donnees)}."
+        if save_custom_shortcut(nom, nom, type_action, donnees) is None:
+            return f"Le raccourci « {nom} » n'a pas pu être enregistré."
+        return (f"Raccourci « {nom} » créé : {_description_action(type_action, donnees)}. "
+                f"Dites « {nom} » pour l'utiliser.")
+
+    match = _RE_EXECUTION_RACCOURCI.match(texte_min)
+    if match:
+        raccourci = _trouver_par_nom(match.group("nom"), get_custom_shortcuts())
+        if not raccourci:
+            return f"Aucun raccourci nommé « {match.group('nom').strip()} ». Dites « liste les raccourcis »."
+        update_custom_shortcut_usage(raccourci["id"])
+        if executer_action_raccourci(raccourci):
+            return (f"Raccourci « {raccourci['name']} » exécuté : "
+                    f"{_description_action(raccourci['action_type'], raccourci['action_data'])}.")
+        return f"Le raccourci « {raccourci['name']} » n'a pas pu être exécuté."
+
+    match = _RE_SUPPRESSION_RACCOURCI.match(texte_min)
+    if match:
+        raccourci = _trouver_par_nom(match.group("nom"), get_custom_shortcuts())
+        if not raccourci:
+            return f"Aucun raccourci nommé « {match.group('nom').strip()} »."
+        delete_custom_shortcut(raccourci["id"])
+        return f"Raccourci « {raccourci['name']} » supprimé."
+
+    if _RE_LISTE_RACCOURCIS.search(texte_min):
+        raccourcis = get_custom_shortcuts()
+        if not raccourcis:
+            return "Vous n'avez aucun raccourci personnel. " + _EXEMPLES
+        return ("Vos raccourcis : "
+                + " ; ".join(f"{r['voice_command']} ({_description_action(r['action_type'], r['action_data'])})"
+                             for r in raccourcis[:15])
+                + ("…" if len(raccourcis) > 15 else "") + ".")
+
+    return None
+
 
 def initialize_scripts_directory():
     """Initialise le répertoire de confiance pour les scripts utilisateurs"""

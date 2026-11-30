@@ -27,6 +27,8 @@ def _naviguer_vers_application(texte):
     elles aussi par un de ces verbes, et partaient d'ici comme le lancement d'une
     application portant ce nom. « texte » est en minuscules.
     """
+    # « ouvre le fichier X », « ouvre le dossier X » sont des commandes de fichiers (dernier
+    # handler de la chaîne) : elles partaient pour le lancement d'une application de ce nom.
     # ===== NAVIGATION ENTRE APPLICATIONS =====
     # « va sur X », « ouvre X », « bascule vers X »… Le motif est ancré en début de
     # phrase et capture toute la fin (« ouvre le bloc-notes », pas « ouvre le ») :
@@ -41,6 +43,11 @@ def _naviguer_vers_application(texte):
     )
     if match:
         app_name = match.group("cible").strip().strip(".!?")
+        if re.match(r"^(?:le |la |les |l['’]|un |une |du |des |mon |ma |mes |ce |cette )?"
+                    r"(?:fichier|dossier|r[ée]pertoire)\b", app_name):
+            # « ouvre le fichier X », « ouvre le dossier X » : commandes de fichiers (dernier
+            # handler de la chaîne) ; elles partaient pour le lancement d'une application.
+            return None
         app_name = re.sub(r"^(?:(?:le|la|les|l|un|une|du|des|mon|ma|mes|au|aux|à)\s+)+", "", app_name,
                           flags=re.IGNORECASE).strip()
         demande_ouverture = match.group("ouverture") is not None
@@ -115,8 +122,8 @@ def _naviguer_vers_application(texte):
                 return f"Ouverture de {app_name}"
             elif demande_ouverture:
                 # Application non ouverte : « ouvre X » autorise à la lancer
-                if basculer_vers_fenetre(app_name, lancer=True):
-                    return f"{app_name} ouvert ou activé"
+                if basculer_vers_fenetre(app_name, lancer=True, synonymes=target_app_names):
+                    return f"{app_name} : lancement demandé"
                 return None   # introuvable : un autre handler peut connaître cette commande
             return f"Application ou fenêtre {app_name} introuvable. Dites « liste les applications » pour voir celles qui sont ouvertes."
     

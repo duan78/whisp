@@ -4,6 +4,8 @@ Module de gestion des fichiers pour l'assistant Whisp
 
 import os
 import shutil
+import sys
+import unicodedata
 import re
 import glob
 import datetime
@@ -14,6 +16,32 @@ import subprocess
 from input_validation import InputValidator, ValidationError
 
 validator = InputValidator()
+
+# Dossiers personnels désignés par leur seul nom (« ouvre le dossier documents ») ; clés sans accents
+DOSSIERS_PERSONNELS = {
+    "documents": "~/Documents", "bureau": "~/Desktop", "desktop": "~/Desktop",
+    "telechargements": "~/Downloads", "downloads": "~/Downloads",
+    "images": "~/Pictures", "photos": "~/Pictures", "musique": "~/Music",
+    "videos": "~/Videos", "onedrive": "~/OneDrive",
+}
+
+
+def _sans_accents(texte):
+    return "".join(c for c in unicodedata.normalize("NFKD", texte) if not unicodedata.combining(c))
+
+
+def ouvrir_chemin(chemin):
+    """Ouvre un fichier ou un dossier avec l'application par défaut du système."""
+    if hasattr(os, "startfile"):
+        os.startfile(chemin)  # nosec B606 (pas d'interpréteur de commande sous Windows)
+    else:
+        subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", chemin], shell=False)
+
+
+def _est_dossier_racine(chemin, racines):
+    """Vrai si le chemin est un des dossiers autorisés lui-même (Documents, Bureau…)."""
+    chemin = os.path.normcase(os.path.realpath(chemin))
+    return any(chemin == os.path.normcase(os.path.realpath(racine)) for racine in racines)
 
 def executer_commande_fichier(texte):
     """Exécute des commandes de gestion de fichiers"""
@@ -45,9 +73,9 @@ def executer_commande_fichier(texte):
         else:
             return "Nom de dossier non spécifié"
 
-    elif "crée un fichier texte" in texte or "nouveau fichier texte" in texte:
+    elif any(cmd in texte for cmd in ["crée un fichier", "nouveau fichier"]):
         # Extraire le nom du fichier
-        match = re.search(r"(?:fichier|texte)\s+(?:nommé|appelé)?\s*[:\"]?(.+?)[\"]?$", texte)
+        match = re.search(r"(?:fichier texte|fichier|texte)\s+(?:nommé|appelé)?\s*[:\"]?(.+?)[\"]?$", texte)
         if match:
             file_name = match.group(1).strip()
             if not file_name.endswith('.txt'):
@@ -172,7 +200,7 @@ def executer_commande_fichier(texte):
         else:
             return "Nom de fichier non spécifié"
     
-    elif "supprime le dossier" in texte:
+    elif "supprime le dossier" in texte or "suppression du dossier" in texte:
         # Extraire le nom du dossier
         match = re.search(r"dossier\s+(?:nommé|appelé)?\s*[:\"]?(.+?)[\"]?$", texte)
         if match:
@@ -182,7 +210,17 @@ def executer_commande_fichier(texte):
                 # Valider et sécuriser le chemin
                 safe_path = validator.validate_file_path(folder_name)
 
-                # Supprimer le dossier avec le chemin sécurisé
+                # Supprimer le dossier avec le chemin sécurisé. Un dossier qui contient
+                # quelque chose demande à être confirmé ; un dossier principal (Documents,
+                # Bureau…) n'est jamais supprimé par la voix.
+                if not os.path.isdir(safe_path):
+                    return f"Le dossier « {safe_path} » n'existe pas"
+                if _est_dossier_racine(safe_path, validator.allowed_directories):
+                    return f"« {safe_path} » est un de vos dossiers principaux : il ne peut pas être supprimé par la voix"
+                contenu = os.listdir(safe_path)
+                if contenu and "confirme" not in texte:
+                    return (f"Le dossier « {safe_path} » contient {len(contenu)} élément{'s' if len(contenu) > 1 else ''}. "
+                            f"Dites « confirme la suppression du dossier {folder_name} » pour le supprimer.")
                 shutil.rmtree(safe_path)
                 return f"Dossier '{safe_path}' supprimé"
             except ValidationError as e:
@@ -253,6 +291,33 @@ def executer_commande_fichier(texte):
         else:
             return "Nom de fichier non spécifié"
     
+    # ===== OUVERTURE DE DOSSIERS =====
+    elif "ouvre le dossier" in texte or "ouvre le répertoire" in texte:
+        # Extraire le nom du dossier
+        match = re.search(r"(?:dossier|r[ée]pertoire)\s+(?:nommé|appelé)?\s*[:\"]?(.+?)[\"]?$", texte)
+        if match:
+            folder_name = match.group(1).strip()
+
+            try:
+                # « documents », « bureau », « téléchargements »… : les dossiers personnels
+                cible = _sans_accents(folder_name.lower()).strip()
+                if cible in DOSSIERS_PERSONNELS:
+                    safe_path = os.path.expanduser(DOSSIERS_PERSONNELS[cible])
+                else:
+                    safe_path = validator.validate_file_path(folder_name)
+
+                if not os.path.isdir(safe_path):
+                    return (f"Le dossier « {safe_path} » n'existe pas. "
+                            f"Dites « crée un dossier {folder_name} » pour le créer")
+                ouvrir_chemin(safe_path)
+                return f"Dossier « {safe_path} » ouvert"
+            except ValidationError as e:
+                return f"Chemin non autorisé: {str(e)}"
+            except (PermissionError, OSError) as e:
+                return f"Erreur: {str(e)}"
+        else:
+            return "Nom de dossier non spécifié"
+
     # ===== OUVERTURE DE FICHIERS =====
     elif "ouvre le fichier" in texte:
         # Extraire le nom du fichier
@@ -265,7 +330,7 @@ def executer_commande_fichier(texte):
                 safe_path = validator.validate_file_path(file_name)
 
                 # Ouvrir le fichier avec le chemin sécurisé
-                os.startfile(safe_path)
+                ouvrir_chemin(safe_path)
                 return f"Fichier '{safe_path}' ouvert"
             except ValidationError as e:
                 return f"Chemin non autorisé: {str(e)}"

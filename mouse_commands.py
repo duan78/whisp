@@ -250,7 +250,7 @@ def executer_commande_souris(texte):
                                      "scrolle vers le bas", "scroll down", "scrolle down", "défile en bas",
                                      "défiler en bas", "descends la page", "descendre la page",
                                      "fais défiler vers le bas", "faire défiler vers le bas",
-                                     "va plus bas", "aller plus bas", "descends", "descendre",
+                                     "va plus bas", "aller plus bas",
                                      "page vers le bas", "molette vers le bas", "page down",
                                      "bas de page", "défiler en bas",
                                      "défilé en bas", "défilement bas", "défilement vers le bas"]) \
@@ -268,7 +268,7 @@ def executer_commande_souris(texte):
                                      "scrolle vers le haut", "scroll up", "scrolle up", "défile en haut",
                                      "défiler en haut", "monte la page", "monter la page",
                                      "fais défiler vers le haut", "faire défiler vers le haut",
-                                     "va plus haut", "aller plus haut", "monte", "monter",
+                                     "va plus haut", "aller plus haut",
                                      "page vers le haut", "molette vers le haut", "page up",
                                      "haut de page", "défiler en haut",
                                      "défilé en haut", "défilement haut", "défilement vers le haut"]) \

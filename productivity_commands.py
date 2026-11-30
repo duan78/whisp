@@ -573,80 +573,10 @@ def executer_commande_productivite(texte):
         # Afficher un message
         return f"Pause de {duree} minutes démarrée. Fin à {end_time_str}. Profitez de votre pause !"
     
-    # ===== COMMANDES DE RACCOURCIS PERSONNALISÉS =====
-    elif "crée un raccourci" in texte or "nouveau raccourci" in texte:
-        # Extraire le nom et la commande du raccourci
-        match_name = re.search(r"raccourci\s+(?:nommé|appelé)?\s*[:\"]?(.+?)[\"]?(?:\s+pour|\s+qui|\s+avec)", texte)
-        match_cmd = re.search(r"(?:pour|qui|avec)\s+[:\"]?(.+?)[\"]?$", texte)
-        
-        if match_name and match_cmd:
-            shortcut_name = match_name.group(1).strip()
-            shortcut_cmd = match_cmd.group(1).strip()
-            
-            # Créer le fichier de raccourcis s'il n'existe pas
-            shortcuts_file = "whisp_shortcuts.json"
-            shortcuts = {}
-            
-            if os.path.exists(shortcuts_file):
-                try:
-                    with open(shortcuts_file, 'r', encoding='utf-8') as f:
-                        shortcuts = json.load(f)
-                except (OSError, IOError, PermissionError, ValueError) as e:
-                    error_handler.log_error(ErrorCategory.PRODUCTIVITY, f"File/OS error: {e}", ErrorSeverity.MEDIUM)
-                    pass
-            
-            # Ajouter le nouveau raccourci
-            shortcuts[shortcut_name] = shortcut_cmd
-            
-            try:
-                with open(shortcuts_file, 'w', encoding='utf-8') as f:
-                    json.dump(shortcuts, f, ensure_ascii=False, indent=2)
-                return f"Raccourci '{shortcut_name}' créé pour la commande : {shortcut_cmd}"
-            except (OSError, IOError, PermissionError, ValueError) as e:
-                error_handler.log_error(ErrorCategory.PRODUCTIVITY, f"File/OS error: {e}", ErrorSeverity.MEDIUM)
-                return "Erreur lors de la création du raccourci"
-        else:
-            return "Nom ou commande du raccourci non spécifié"
-    
-    elif "exécute le raccourci" in texte or "lance le raccourci" in texte:
-        # Extraire le nom du raccourci
-        match = re.search(r"raccourci\s+(?:nommé|appelé)?\s*[:\"]?(.+?)[\"]?$", texte)
-        
-        if match:
-            shortcut_name = match.group(1).strip()
-            
-            # Charger les raccourcis
-            shortcuts_file = "whisp_shortcuts.json"
-            
-            if os.path.exists(shortcuts_file):
-                try:
-                    with open(shortcuts_file, 'r', encoding='utf-8') as f:
-                        shortcuts = json.load(f)
-                    
-                    if shortcut_name in shortcuts:
-                        shortcut_cmd = shortcuts[shortcut_name]
-                        
-                        # Exécuter la commande
-                        if shortcut_cmd.startswith("http"):
-                            # Si c'est une URL, l'ouvrir dans le navigateur
-                            webbrowser.open(shortcut_cmd)
-                            return f"Raccourci '{shortcut_name}' exécuté : URL ouverte"
-                        else:
-                            # Sinon, essayer de l'exécuter comme une commande système.
-                            # shell=False + shlex.split pour éviter l'injection de
-                            # commandes shell via le contenu du fichier de raccourcis.
-                            subprocess.Popen(shlex.split(shortcut_cmd), shell=False)
-                            return f"Raccourci '{shortcut_name}' exécuté"
-                    else:
-                        return f"Raccourci '{shortcut_name}' non trouvé"
-                except (subprocess.SubprocessError, FileNotFoundError, PermissionError, OSError) as e:
-                    error_handler.log_error(ErrorCategory.PRODUCTIVITY, f"Subprocess error: {e}", ErrorSeverity.MEDIUM)
-                    return "Erreur lors de l'exécution du raccourci"
-            else:
-                return "Aucun raccourci défini"
-        else:
-            return "Nom du raccourci non spécifié"
-    
+    # Les raccourcis personnels se gèrent par un handler dédié, en tête de la chaîne
+    # (shortcuts_database.executer_commande_raccourci). Les anciennes branches écrivaient un
+    # fichier whisp_shortcuts.json et exécutaient son contenu comme une commande système.
+
     # ===== COMMANDES DE FOCUS ET CONCENTRATION =====
     elif "mode concentration" in texte or "mode focus" in texte:
         # « confirme mode concentration » : la phrase conseillée par l'assistant

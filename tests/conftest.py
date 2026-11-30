@@ -80,6 +80,8 @@ def bureau_inactif():
         for cible in ("keyboard.press_and_release", "keyboard.press", "keyboard.write", "keyboard.send",
                       "mouse_commands.mouse.click", "mouse_commands.mouse.press", "mouse_commands.mouse.release",
                       "pyperclip.copy", "pyperclip.paste", "os.startfile", "text_processing._send_input",
+                      "window.commands.basculer_vers_fenetre", "window.focus.basculer_vers_fenetre",
+                      "window_manager.basculer_vers_fenetre",
                       "text_processing._planifier_restauration", "text_processing._rendre_presse_papiers"):
             try:
                 simulacre = patch(cible, create=True)

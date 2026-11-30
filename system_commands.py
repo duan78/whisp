@@ -196,8 +196,10 @@ def executer_commande_systeme(texte):
               'combien de temps reste-t-il', 'lance un pomodoro (de [X] minutes)', 'annule le pomodoro',
               'lance le chronomètre', 'arrête le chronomètre', 'quelle est la date'
               
-            - Raccourcis personnalisés :
-              'crée un raccourci [nom] pour [commande]', 'exécute le raccourci [nom]'
+            - Raccourcis personnalisés (une phrase courte pour une commande plus longue) :
+              'crée un raccourci [nom] pour [commande]' (ou 'pour le texte …', 'pour le site …',
+              'pour les touches …'), 'exécute le raccourci [nom]', 'liste les raccourcis',
+              'supprime le raccourci [nom]'
               
             - Focus et concentration :
               'active le mode concentration', 'désactive le mode concentration'"""

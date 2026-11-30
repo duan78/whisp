@@ -13,6 +13,12 @@ from input_validation import InputValidator, ValidationError
 
 validator = InputValidator()
 
+# Volume du système : phrases explicites (aucun volume chiffré n'est demandé à la voix)
+VOLUME_PLUS_FORT = ("monte le volume", "monter le volume", "augmente le volume",
+                    "augmenter le volume", "volume plus fort")
+VOLUME_MOINS_FORT = ("baisse le volume", "baisser le volume", "diminue le volume",
+                     "diminuer le volume", "volume moins fort")
+
 def executer_commande_clavier(texte):
     """Exécute des commandes clavier en fonction du texte transcrit"""
     try:
@@ -315,6 +321,15 @@ def executer_commande_clavier(texte):
             pyautogui.keyUp('ctrl')
             return "Onglet précédent (Ctrl+Maj+Tab)"
             
+    # Volume du système : phrases explicites, ou « plus fort » / « moins fort » seuls
+    elif any(cmd in texte for cmd in VOLUME_PLUS_FORT) or texte.strip(" .!?") == "plus fort":
+        pyautogui.press('volumeup')
+        return "Volume augmenté"
+
+    elif any(cmd in texte for cmd in VOLUME_MOINS_FORT) or texte.strip(" .!?") == "moins fort":
+        pyautogui.press('volumedown')
+        return "Volume baissé"
+
     # Commandes pour les applications de visioconférence (Google Meet, Zoom, Teams)
     elif any(cmd in texte for cmd in ["micro", "couper le son", "activer le son", "désactiver le son", 
                                      "couper micro", "activer micro", "désactiver micro", 
@@ -715,7 +730,9 @@ def executer_commande_clavier(texte):
             return f"Raccourci pour épingler/détacher non trouvé pour {app}"
     
     # ===== COMMANDES AVANCÉES AVEC LA BASE DE DONNÉES DE RACCOURCIS =====
-    elif "raccourci" in texte:
+    # Uniquement en tête de phrase : par sous-chaîne, « exécute le raccourci mail » répondait
+    # « Format incorrect » (la gestion des raccourcis personnels est traitée plus tôt).
+    elif texte.startswith("raccourci "):
         # Format attendu: "raccourci [application] [commande]"
         # Exemple: "raccourci word gras" ou "raccourci excel somme automatique"
         parties = texte.split("raccourci", 1)[1].strip().split(" ", 1)

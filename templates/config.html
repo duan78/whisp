@@ -1343,6 +1343,7 @@
                                     <option value="text">Saisie de texte</option>
                                     <option value="url">Ouvrir URL</option>
                                     <option value="app">Lancer application</option>
+                                    <option value="command">Commande Whisp</option>
                                 </select>
                             </div>
                             
@@ -1367,6 +1368,12 @@
                                 <div id="app-config" class="action-config" style="display: none;">
                                     <label for="app-path">Chemin de l'application</label>
                                     <input type="text" id="app-path" class="form-control" placeholder="C:\Program Files\App\app.exe" style="width: 100%; padding: 0.5rem; margin-top: 0.25rem;">
+                                </div>
+
+                                <div id="command-config" class="action-config" style="display: none;">
+                                    <label for="command-content">Phrase à dire à Whisp</label>
+                                    <input type="text" id="command-content" class="form-control" placeholder="Ex: coupe le micro dans Teams" style="width: 100%; padding: 0.5rem; margin-top: 0.25rem;">
+                                    <small>La phrase est traitée comme si vous la disiez à Whisp, sans le mot déclencheur</small>
                                 </div>
 
                             </div>
@@ -2573,6 +2580,13 @@
                                 return;
                             }
                             break;
+                        case 'command':
+                            actionData = document.getElementById('command-content').value.trim();
+                            if (!actionData) {
+                                showNotification('Veuillez saisir la commande à exécuter', 'error');
+                                return;
+                            }
+                            break;
                         default:
                             showNotification('Type d\'action non valide', 'error');
                             return;
@@ -2673,7 +2687,8 @@
                     'text': 'Saisie de texte',
                     'url': 'Ouverture d\'URL',
                     'app': 'Lancement d\'applications',
-                    'script': 'Scripts personnalisés'
+                    'script': 'Scripts personnalisés',
+                    'command': 'Commandes Whisp'
                 };
                 
                 // Icônes pour les types d'action
@@ -2682,7 +2697,8 @@
                     'text': 'font',
                     'url': 'globe',
                     'app': 'window-restore',
-                    'script': 'code'
+                    'script': 'code',
+                    'command': 'terminal'
                 };
                 
                 // Créer une section pour chaque type d'action
@@ -2731,6 +2747,9 @@
                                 break;
                             case 'script':
                                 actionDisplay = 'Script Python';
+                                break;
+                            case 'command':
+                                actionDisplay = '« ' + escHtml(shortcut.action_data) + ' »';
                                 break;
                             default:
                                 actionDisplay = shortcut.action_data;
@@ -2805,6 +2824,9 @@
                         case 'app':
                             document.getElementById('app-path').value = shortcut.action_data;
                             break;
+                        case 'command':
+                            document.getElementById('command-content').value = shortcut.action_data;
+                            break;
                     }
                     
                     // Modifier le bouton d'ajout pour qu'il mette à jour le raccourci
@@ -2841,6 +2863,9 @@
                                 break;
                             case 'app':
                                 actionData = document.getElementById('app-path').value.trim();
+                                break;
+                            case 'command':
+                                actionData = document.getElementById('command-content').value.trim();
                                 break;
                         }
                         
