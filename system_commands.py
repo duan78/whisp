@@ -67,8 +67,19 @@ def executer_commande_systeme(texte):
         return f"Nous sommes le {_date_en_francais()}"
     
     elif "mets en veille" in texte:
-        subprocess.run(["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"],
-                      shell=False, check=False, capture_output=True)
+        # Chaque système a sa commande ; sous Linux et macOS, l'appel à rundll32
+        # levait une erreur et la phrase tombait en « commande non reconnue ».
+        systeme = platform.system()
+        if systeme == "Windows":
+            commande = ["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"]
+        elif systeme == "Darwin":
+            commande = ["pmset", "sleepnow"]
+        else:
+            commande = ["systemctl", "suspend"]
+        try:
+            subprocess.run(commande, shell=False, check=False, capture_output=True, timeout=10)
+        except (OSError, subprocess.SubprocessError) as e:
+            return f"Mise en veille impossible sur ce système : {e}"
         return "Mise en veille de l'ordinateur"
     
     elif "infos système" in texte or "informations système" in texte:

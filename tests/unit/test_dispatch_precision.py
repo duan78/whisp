@@ -11,6 +11,7 @@ from unittest.mock import patch
 import pytest
 
 import accessibility_commands as accessibilite
+import system_commands
 import analysis_commands as traduction
 import browser_commands
 import dictation_mode
@@ -261,6 +262,25 @@ class TestNavigateur:
             browser_commands.executer_commande_navigateur("va sur meetup")
         ouvrir.assert_not_called()
         raccourci.assert_not_called()
+
+
+class TestMiseEnVeille:
+    @pytest.mark.parametrize("systeme, commande", [
+        ("Windows", ["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"]),
+        ("Darwin", ["pmset", "sleepnow"]),
+        ("Linux", ["systemctl", "suspend"]),
+    ])
+    def test_chaque_systeme_a_sa_commande(self, systeme, commande):
+        """Sous Linux et macOS, l'appel à rundll32 levait une erreur : « commande non reconnue »."""
+        with patch.object(system_commands.platform, "system", return_value=systeme), \
+                patch.object(system_commands.subprocess, "run") as run:
+            assert system_commands.executer_commande_systeme("mets en veille") == "Mise en veille de l'ordinateur"
+        run.assert_called_once_with(commande, shell=False, check=False, capture_output=True, timeout=10)
+
+    def test_commande_absente(self):
+        with patch.object(system_commands.platform, "system", return_value="Linux"), \
+                patch.object(system_commands.subprocess, "run", side_effect=FileNotFoundError("systemctl")):
+            assert "impossible" in system_commands.executer_commande_systeme("mets en veille")
 
 
 class TestSouris:

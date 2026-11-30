@@ -33,6 +33,11 @@ annoncent fait ce qu'elle dit.
 - « ouvre le fichier X », « ouvre le dossier X » ne partent plus pour le lancement d'une
   application de ce nom.
 
+### Fixed — Divers
+
+- « mets en veille » ne fonctionnait que sous Windows (appel à rundll32) : sous Linux et
+  macOS, la phrase tombait en « commande non reconnue ». Chaque système a sa commande.
+
 ### Added
 
 - « ouvre le dossier documents » (et bureau, téléchargements, images, musique, vidéos),
@@ -53,7 +58,7 @@ annoncent fait ce qu'elle dit.
 
 ### Tests
 
-- 621 tests réussis, 1 ignoré sous Windows.
+- 625 tests réussis, 1 ignoré sous Windows.
 
 ## [2.3.0] - 2026-11-30
 

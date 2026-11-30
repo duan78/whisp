@@ -70,8 +70,10 @@ class TestOuvertureDeDossier:
         assert "n'existe pas" in reponse and "crée un dossier projets" in reponse
         assert documents[1] == []
 
-    def test_hors_dossiers_autorises(self, documents, tmp_path):
-        reponse = fichiers.executer_commande_fichier(f"ouvre le dossier {tmp_path / 'ailleurs'}")
+    def test_hors_dossiers_autorises(self, documents):
+        # Hors des dossiers personnels ET des dossiers temporaires (autorisés eux aussi)
+        ailleurs = r"C:\Windows\ailleurs" if os.name == "nt" else "/usr/ailleurs"
+        reponse = fichiers.executer_commande_fichier(f"ouvre le dossier {ailleurs}")
         assert "non autorisé" in reponse
         assert documents[1] == []
 
