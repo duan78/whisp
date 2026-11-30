@@ -217,14 +217,35 @@ def redemarrer_ecoute(moteur):
             return False
 
 def _initialiser_tts():
-    """Initialise la synthèse vocale et salue l'utilisateur (thread de fond)."""
+    """Initialise la synthèse vocale (thread de fond). Le salut suit, une fois le micro traité."""
     try:
-        from tts_module import initialiser_tts, ajouter_texte_a_lire
+        from tts_module import initialiser_tts
         initialiser_tts()
-        ajouter_texte_a_lire("L'assistant vocal est prêt.")
     except Exception as e:
         print(f"Erreur lors de l'initialisation du TTS : {e}")
         error_handler.log_error(ErrorCategory.TTS, f"Error: {e}", ErrorSeverity.MEDIUM)
+
+def _phrase_mot_declencheur():
+    """Court énoncé du mot déclencheur pour le salut et les conseils (« dites Whisp, puis… »)."""
+    import mot_declencheur
+    actif, mot = mot_declencheur.reglages()
+    if not actif or not mot:
+        return None
+    return f"dites {mot.capitalize()}, puis votre commande"
+
+def _saluer(ecoute_ok):
+    """Salue l'utilisateur à voix haute, dans la file de lecture (thread de fond)."""
+    try:
+        from tts_module import ajouter_texte_a_lire
+        regle = _phrase_mot_declencheur()
+        if not ecoute_ok:
+            ajouter_texte_a_lire("L'assistant vocal est prêt, depuis l'interface web.")
+        elif regle:
+            ajouter_texte_a_lire(f"L'assistant vocal est prêt. Pour me parler, {regle}.")
+        else:
+            ajouter_texte_a_lire("L'assistant vocal est prêt. Je vous écoute.")
+    except Exception as e:
+        logger.debug(f"Salut non annoncé : {e}")
 
 def _instructions(url, ecoute_ok):
     """Conseils de démarrage affichés dans la console"""
@@ -233,7 +254,12 @@ def _instructions(url, ecoute_ok):
         print("Microphone indisponible : l'assistant fonctionne depuis l'interface web.")
         print("Il réessaiera régulièrement : allumez ou branchez votre micro, ou utilisez le chat.")
         return
-    print("Parlez maintenant. Dites 'aide' pour connaître les commandes disponibles,")
+    regle = _phrase_mot_declencheur()
+    if regle:
+        print(f"Parlez maintenant : {regle} (le mot seul ouvre une courte écoute).")
+    else:
+        print("Parlez maintenant.")
+    print("Dites 'aide' pour connaître les commandes disponibles,")
     print("'écris' pour commencer la dictée puis 'fin de dictée' pour la terminer,")
     print("'ouvre le projet <nom>' pour choisir le dossier de travail des commandes de développement,")
     print("'quitte l'assistant' pour arrêter le programme.")
@@ -305,6 +331,7 @@ def assistant_vocal():
         except Exception:
             pass  # information de confort seulement
 
+    _saluer(ecoute_ok)
     _instructions(url, ecoute_ok)
     startup_time = time.time() - start_time
     print(f"Assistant vocal démarré en {startup_time:.2f} secondes")

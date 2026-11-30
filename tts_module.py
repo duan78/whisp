@@ -536,6 +536,29 @@ def arrester_lecture_audio():
             pass
 
 
+def jouer_bip(frequence=880.0, duree=0.12, volume=0.3):
+    """Joue un très court bip : accusé de réception du mot déclencheur.
+
+    Un bip plutôt qu'une phrase : plus rapide, et il ne déclenche pas la
+    protection anti-écho (le micro reste attentif à la commande qui suit).
+    Ne fait rien si la sortie audio est indisponible."""
+    sd, np = _charger_lecteur()
+    if sd is None or np is None:
+        return False
+    taux = 22050
+    try:
+        t = np.linspace(0, duree, int(taux * duree), endpoint=False)
+        # Fondu entrée/sortie : pas de clic
+        fondu = np.clip(np.minimum(t / 0.01, (duree - t) / 0.02), 0, 1)
+        ton = np.sin(frequence * 2 * np.pi * t) * fondu * volume
+        sd.play((ton * 32767).astype(np.int16), taux)
+        sd.wait()
+        return True
+    except Exception as e:
+        logger.debug(f"Bip impossible : {e}")
+        return False
+
+
 def _lire_avec_commande(commande):
     """Lance un lecteur externe bloquant et surveille l'interruption. True s'il a terminé normalement."""
     global _processus_actif

@@ -1133,6 +1133,33 @@ def clear_project_route():
     return jsonify({"success": True, "message": "Projet fermé."})
 
 
+# ==============================================================================
+# MOT DÉCLENCHEUR
+# ==============================================================================
+
+@app.get('/get_wake_word')
+def get_wake_word_route():
+    """Réglages du mot déclencheur : activé, mot, durée de la fenêtre d'écoute"""
+    import mot_declencheur
+    actif, mot = mot_declencheur.reglages()
+    return jsonify({"success": True, "enabled": actif, "word": mot,
+                    "window": mot_declencheur.DUREE_FENETRE_S})
+
+
+@app.post('/set_wake_word')
+def set_wake_word_route():
+    """Règle le mot déclencheur ({enabled}, {word}) ; un champ absent est laissé inchangé"""
+    import mot_declencheur
+    data = request.get_json(silent=True) or {}
+    try:
+        actif, mot = mot_declencheur.definir(actif=data.get('enabled'), mot=data.get('word'))
+    except ValueError as e:
+        return jsonify({"success": False, "error": str(e)})
+    mot_declencheur.fermer_fenetre()
+    add_log("Mot déclencheur " + (f"activé (« {mot} »)" if actif else "désactivé"), "info")
+    return jsonify({"success": True, "enabled": actif, "word": mot})
+
+
 @app.get('/get_preferences')
 def get_preferences_route():
     """Récupère les préférences utilisateur"""

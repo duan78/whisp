@@ -176,3 +176,24 @@ class TestPoolDeThreadsSepare:
         from web.state import executor, executor_interne, run_async
         assert executor is not executor_interne
         assert run_async(lambda: 1).result(timeout=5) == 1
+
+
+class TestMotDeclencheur:
+    """Réglage du mot déclencheur depuis l'interface ; aucune préférence n'est écrite."""
+
+    def test_lecture(self, client):
+        with patch("mot_declencheur.reglages", return_value=(True, "whisp")):
+            corps = client.get("/get_wake_word").get_json()
+        assert corps["success"] and corps["enabled"] is True and corps["word"] == "whisp"
+        assert corps["window"] > 0
+
+    def testModification(self, client):
+        with patch("mot_declencheur.definir", return_value=(False, "jarvis")) as definir:
+            corps = client.post("/set_wake_word", json={"enabled": False, "word": "jarvis"}).get_json()
+        assert corps == {"success": True, "enabled": False, "word": "jarvis"}
+        definir.assert_called_once_with(actif=False, mot="jarvis")
+
+    def testMotVideRefuse(self, client):
+        with patch("mot_declencheur.definir", side_effect=ValueError("Le mot déclencheur ne peut pas être vide")):
+            corps = client.post("/set_wake_word", json={"word": "   "}).get_json()
+        assert corps["success"] is False and "vide" in corps["error"]

@@ -2,6 +2,7 @@
 Module de traitement central des commandes pour l'assistant Whisp
 """
 
+import logging
 import os
 import re
 import threading
@@ -50,7 +51,6 @@ from productivity_commands import executer_commande_productivite
 from window_manager import executer_commande_fenetre
 from git_commands import executer_commande_git
 from dev_environment_commands import executer_commande_dev
-from project_management_commands import executer_commande_projet
 from project_management_commands import (
     executer_commande_projet,
     executer_commande_projet_courant,
@@ -68,8 +68,9 @@ from accessibility_commands import executer_commande_accessibilite
 from analysis_commands import executer_commande_analyse, executer_commande_traduction
 from tts_module import (
     est_commande_arret_tts, interrompre_lecture, ajouter_texte_a_lire,
-    compteur_file_attente, lecture_en_cours, attendre_fin_lecture,
+    compteur_file_attente, lecture_en_cours, attendre_fin_lecture, jouer_bip,
 )
+import mot_declencheur
 from screen_reader import lire_ecran_intelligemment
 from screen_reader_commands import est_commande_lecture_ecran, executer_commande_lecture_ecran
 from shortcuts_database import executer_raccourci_personnalise
@@ -93,6 +94,48 @@ COMMANDE_NON_RECONNUE = ("Commande non reconnue. Dites « aide » pour voir les 
 # Les commandes sont exécutées une à la fois : deux commandes simultanées
 # (voix + web) taperaient leur texte en même temps dans la même fenêtre.
 _verrou_commandes = threading.RLock()
+logger = logging.getLogger("whisp.commandes")
+
+
+def filtrer_mot_declencheur(texte):
+    """Applique le mot déclencheur à une phrase entendue au micro.
+
+    Retourne le texte à traiter, ou None s'il faut ignorer la phrase :
+      - sans mot déclencheur (et hors fenêtre d'écoute), la phrase est ignorée
+        en silence — l'assistant n'écoute que ce qui lui est adressé ;
+      - le mot déclencheur seul ouvre une fenêtre d'écoute (bip) ;
+      - avec le mot déclencheur, la suite de la phrase est traitée.
+
+    Le mot déclencheur n'est pas requis quand on parle librement à l'assistant
+    (dictée, traduction), pour répondre à une de ses questions, ni pour « stop ».
+    """
+    try:
+        if not mot_declencheur.est_actif():
+            return texte
+        if get_dictation_mode() or get_translation_mode():
+            return texte
+        from exit_commands import confirmation_en_cours
+        if confirmation_en_cours or est_commande_arret_tts(texte):
+            return texte
+        trouve, reste = mot_declencheur.extraire(texte)
+        if trouve:
+            if reste:
+                return reste
+            mot_declencheur.ouvrir_fenetre()
+            if web_interface_available:
+                log_to_web("Mot déclencheur détecté — je vous écoute.", "info")
+            # Le bip se joue hors du thread de commande : il ne retarde pas la prise en
+            # compte de la phrase suivante
+            threading.Thread(target=jouer_bip, daemon=True, name="whisp-bip").start()
+            return None
+        if mot_declencheur.dans_fenetre():
+            return texte
+        logger.debug("Phrase sans mot déclencheur, ignorée : %s", texte[:80])
+        return None
+    except Exception as e:
+        # Par prudence : un défaut du filtre ne doit jamais bloquer les commandes
+        logger.debug(f"Mot déclencheur non appliqué : {e}")
+        return texte
 
 class CommandProcessor:
     """Classe de traitement des commandes vocales"""
@@ -117,14 +160,19 @@ class CommandProcessor:
         if not texte or not str(texte).strip():
             return None
         with _verrou_commandes:
+            texte = str(texte).strip()
             if source == "voice" and lecture_en_cours() and not est_commande_arret_tts(texte):
                 # L'assistant parle : le micro risque de retranscrire sa propre voix.
                 if web_interface_available:
                     log_to_web("Commande ignorée : l'assistant était en train de parler "
                                "(dites « stop » pour l'interrompre).", "warning")
                 return None
+            if source == "voice":
+                texte = filtrer_mot_declencheur(texte)
+                if not texte:
+                    return None
             texte_avant = compteur_file_attente()
-            resultat = self._executer(str(texte).strip(), source)
+            resultat = self._executer(texte, source)
             self._prononcer(resultat, source, texte_avant)
             return resultat
 

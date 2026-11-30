@@ -201,6 +201,7 @@ def executer_commande_systeme(texte):
               'active le mode concentration', 'désactive le mode concentration'"""
         else:
             return """Commandes disponibles :
+            - Éveil : dites le mot déclencheur (« Whisp ») avant chaque commande, ou seul pour poser une question
             - Dictée : 'écris/tape/saisis/note' pour commencer la dictée, 'fin de dictée' pour terminer
             - Navigation : souris en haut à gauche/droite/centre, etc.
             - Déplacements relatifs : souris vers la gauche/droite/haut/bas

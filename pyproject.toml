@@ -135,7 +135,7 @@ py-modules = [
     "error_handler", "exit_commands", "file_commands", "git_commands",
     "input_validation", "install_ffmpeg", "install_vosk_model",
     "keyboard_commands", "lazy_loader", "logger_config", "main",
-    "math_optimization", "mouse_commands", "os_detection",
+    "math_optimization", "mot_declencheur", "mouse_commands", "os_detection",
     "platform_audio_config", "platform_utils", "productivity_commands",
     "project_management_commands", "reminder_commands", "screen_context",
     "screen_reader", "screen_reader_commands", "search_commands",

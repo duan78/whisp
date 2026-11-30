@@ -1135,6 +1135,25 @@
                     <h3><i class="fas fa-tools"></i> Actions</h3>
                     <div class="config-grid">
                         <div class="config-card">
+                            <h4><i class="fas fa-bullhorn"></i> Mot déclencheur</h4>
+                            <div class="config-card-content">
+                                <p>L'écoute est continue : seules les phrases précédées du mot déclencheur sont
+                                traitées, le reste de ce qui est dit dans la pièce est ignoré.
+                                Dites le mot seul pour poser ensuite une question.</p>
+                                <p>
+                                    <label><input type="checkbox" id="wake-word-enabled"> Activé</label><br>
+                                    <input type="text" id="wake-word-input" aria-label="Mot déclencheur"
+                                           placeholder="whisp" style="padding:6px;margin-top:8px;">
+                                </p>
+                            </div>
+                            <div class="config-card-footer">
+                                <button class="config-card-button primary" id="wake-word-save" type="button">
+                                    <i class="fas fa-save"></i> Enregistrer
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="config-card">
                             <h4><i class="fas fa-sync"></i> Redémarrer la reconnaissance</h4>
                             <div class="config-card-content">
                                 <p>Redémarrez le service de reconnaissance vocale en cas de problème.</p>
@@ -1744,7 +1763,45 @@
                 chargerMoteursTTS();
                 chargerVoixTTS();
                 chargerProjet();
+                chargerMotDeclencheur();
             }, 0);
+
+            // Mot déclencheur
+            function chargerMotDeclencheur() {
+                fetch('/get_wake_word')
+                    .then(response => response.json())
+                    .then(data => {
+                        if (!data.success) return;
+                        const active = document.getElementById('wake-word-enabled');
+                        const mot = document.getElementById('wake-word-input');
+                        if (active) active.checked = !!data.enabled;
+                        if (mot) mot.value = data.word || 'whisp';
+                    })
+                    .catch(() => {});
+            }
+            const boutonMotDeclencheur = document.getElementById('wake-word-save');
+            if (boutonMotDeclencheur) {
+                boutonMotDeclencheur.addEventListener('click', () => {
+                    fetch('/set_wake_word', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            enabled: document.getElementById('wake-word-enabled').checked,
+                            word: document.getElementById('wake-word-input').value
+                        })
+                    })
+                        .then(response => response.json())
+                        .then(data => {
+                            showNotification(data.success ? 'Mot déclencheur enregistré' : 'Erreur : ' + data.error,
+                                data.success ? 'success' : 'error');
+                            chargerMotDeclencheur();
+                        })
+                        .catch(error => {
+                            console.error('Erreur:', error);
+                            showNotification('Erreur de communication avec le serveur', 'error');
+                        });
+                });
+            }
 
             // Redémarrer la reconnaissance vocale (le bouton n'appelait aucun service)
             const boutonRedemarrageReconnaissance = document.getElementById('restart-recognition-btn');

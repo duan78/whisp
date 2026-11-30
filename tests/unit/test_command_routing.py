@@ -5,6 +5,7 @@ anti-écho et verrou d'exécution. Tous les handlers sont simulés : rien n'est
 exécuté sur la machine, aucun texte n'est saisi.
 """
 
+import contextlib
 import os
 import subprocess
 import threading
@@ -14,6 +15,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 import command_processor as cp
+import mot_declencheur
 import project_management_commands as pmc
 from command_processor import CommandProcessor, COMMANDE_NON_RECONNUE, MESSAGE_PAS_DE_PROJET
 
@@ -29,7 +31,11 @@ HANDLERS = [
 
 @pytest.fixture
 def processeur():
-    """Un processeur dont tous les handlers et effets sont simulés."""
+    """Un processeur dont tous les handlers et effets sont simulés.
+
+    Le mot déclencheur y est désactivé : les tests envoient des commandes vocales
+    « nues ». Son comportement est couvert par TestMotDeclencheur.
+    """
     prefs = {}
     p = CommandProcessor.__new__(CommandProcessor)   # sans __init__ : pas de thread de rappels
 
@@ -41,31 +47,42 @@ def processeur():
 
     sims = {nom: MagicMock(name=nom, return_value=None) for nom in HANDLERS}
     fenetre = MagicMock(name="executer_commande_fenetre_wrapper", return_value=None)
-    with patch.multiple(cp, **sims), \
-         patch.object(CommandProcessor, "executer_commande_fenetre_wrapper", fenetre), \
-         patch.object(cp, "web_interface_available", False), \
-         patch.object(cp, "est_commande_arret_tts", return_value=False), \
-         patch.object(cp, "est_commande_sortie", return_value=False), \
-         patch.object(cp, "get_translation_mode", return_value=False), \
-         patch.object(cp, "get_dictation_mode", return_value=False), \
-         patch.object(cp, "traiter_commande_ecriture", return_value=None), \
-         patch.object(cp, "est_commande_lecture_ecran", return_value=False), \
-         patch.object(cp, "executer_raccourci_personnalise", return_value=False), \
-         patch.object(cp, "ecrire_texte_avec_accents") as ecrire, \
-         patch.object(cp, "lecture_en_cours", return_value=False), \
-         patch.object(cp, "ajouter_texte_a_lire") as ajouter, \
-         patch.object(cp, "interrompre_lecture") as interrompre, \
-         patch.object(cp, "compteur_file_attente", return_value=0), \
-         patch("config.get_preference", side_effect=lire), \
-         patch("config.save_preference", side_effect=sauver), \
-         patch("project_management_commands.get_preference", side_effect=lire), \
-         patch("project_management_commands.save_preference", side_effect=sauver), \
-         patch("database_manager.delete_user_preference", side_effect=lambda cle: prefs.pop(cle, None)):
+    simulacres = [
+        patch.multiple(cp, **sims),
+        patch.object(CommandProcessor, "executer_commande_fenetre_wrapper", fenetre),
+        patch.object(cp, "web_interface_available", False),
+        patch.object(cp, "est_commande_arret_tts", return_value=False),
+        patch.object(cp, "est_commande_sortie", return_value=False),
+        patch.object(cp, "get_translation_mode", return_value=False),
+        patch.object(cp, "get_dictation_mode", return_value=False),
+        patch.object(cp, "traiter_commande_ecriture", return_value=None),
+        patch.object(cp, "est_commande_lecture_ecran", return_value=False),
+        patch.object(cp, "executer_raccourci_personnalise", return_value=False),
+        patch.object(cp, "ecrire_texte_avec_accents"),
+        patch.object(cp, "lecture_en_cours", return_value=False),
+        patch.object(cp, "ajouter_texte_a_lire"),
+        patch.object(cp, "interrompre_lecture"),
+        patch.object(cp, "compteur_file_attente", return_value=0),
+        patch.object(cp, "jouer_bip"),
+        patch("mot_declencheur.est_actif", return_value=False),
+        patch("config.get_preference", side_effect=lire),
+        patch("config.save_preference", side_effect=sauver),
+        patch("project_management_commands.get_preference", side_effect=lire),
+        patch("project_management_commands.save_preference", side_effect=sauver),
+        patch("database_manager.delete_user_preference", side_effect=lambda cle: prefs.pop(cle, None)),
+    ]
+    with contextlib.ExitStack() as pile:
+        ecrire = pile.enter_context(simulacres[10])
+        ajouter = pile.enter_context(simulacres[12])
+        interrompre = pile.enter_context(simulacres[13])
+        for element in simulacres[:10] + simulacres[11:12] + simulacres[14:]:
+            pile.enter_context(element)
         p._sims = sims
         p._fenetre = fenetre
         p._ecrire = ecrire
         p._ajouter = ajouter
         p._interrompre = interrompre
+        p._pile = pile
         yield p
 
 
@@ -350,3 +367,81 @@ class TestNavigationFenetres:
             resultat = wc.executer_commande_fenetre("va sur firefox")
         assert "introuvable" in resultat
         assert all(c.kwargs.get("lancer") is False for c in basculer.call_args_list)
+
+
+class TestMotDeclencheur:
+    """L'écoute est continue : seules les phrases adressées à l'assistant (« Whisp… »)
+    sont traitées, le reste de ce qui est dit dans la pièce est ignoré en silence."""
+
+    @pytest.fixture
+    def avec_mot(self, processeur):
+        processeur._pile.enter_context(patch("mot_declencheur.est_actif", return_value=True))
+        processeur._pile.enter_context(patch("mot_declencheur.reglages", return_value=(True, "whisp")))
+        mot_declencheur.fermer_fenetre()
+        yield processeur
+        mot_declencheur.fermer_fenetre()
+
+    def test_module_extraction(self):
+        for phrase, reste in {
+            "whisp quelle heure est-il": "quelle heure est-il",
+            "Whisp, s'il te plaît, ouvre le bloc-notes": "ouvre le bloc-notes",
+            "wisp ouvre le bloc-notes": "ouvre le bloc-notes",
+            "salut whisp quelle heure est-il": "quelle heure est-il",
+            "whisp": "",
+        }.items():
+            assert mot_declencheur.extraire(phrase, "whisp") == (True, reste), phrase
+
+    def test_module_rejette_les_autres_phrases(self):
+        for phrase in ("quelle heure est-il", "ouvre le bloc-notes", "whisky", "ouest",
+                       "il fait beau", "oui", "vipère", "arrête la dictée"):
+            assert mot_declencheur.extraire(phrase, "whisp") == (False, ""), phrase
+
+    def test_module_accepte_les_transcriptions_proches(self):
+        for transcription in ("wisp", "ouisp", "hwisp", "whispe", "houisse", "wissp"):
+            assert mot_declencheur.extraire(f"{transcription} quelle heure est-il", "whisp")[0]
+
+    def test_mot_dans_la_phrase_la_commande_est_traitee(self, avec_mot):
+        avec_mot._sims["executer_commande_systeme"].return_value = "Il est 21:07"
+        assert avec_mot.process_command("Whisp, quelle heure est-il", source="voice") == "Il est 21:07"
+        avec_mot._sims["executer_commande_systeme"].assert_called_once_with("quelle heure est-il")
+
+    def test_phrase_sans_mot_ignoree_en_silence(self, avec_mot):
+        # Avant : toute phrase entendue était traitée, et répondait « Commande non reconnue » à voix haute
+        assert avec_mot.process_command("il fait beau aujourd'hui", source="voice") is None
+        assert all(sim.call_count == 0 for sim in avec_mot._sims.values())
+        assert not avec_mot._ajouter.called
+
+    def test_mot_seul_ouvre_une_fenetre_et_bipe(self, avec_mot):
+        assert avec_mot.process_command("whisp", source="voice") is None
+        assert mot_declencheur.dans_fenetre(consommer=False)
+        avec_mot._interrompre.assert_not_called()
+
+    def test_commande_dans_la_fenetre_puis_fermeture(self, avec_mot):
+        avec_mot.process_command("wisp", source="voice")
+        assert avec_mot.process_command("quelle heure est-il", source="voice") == COMMANDE_NON_RECONNUE
+        # La fenêtre se referme après la première phrase
+        assert avec_mot.process_command("et maintenant ouvre le bloc-notes", source="voice") is None
+
+    def test_stop_fonctionne_sans_le_mot(self, avec_mot):
+        avec_mot._pile.enter_context(patch.object(cp, "est_commande_arret_tts", return_value=True))
+        avec_mot.process_command("stop", source="voice")
+        avec_mot._interrompre.assert_called_once()
+
+    def test_dictée_sans_mot(self, avec_mot):
+        """En dictée, tout ce qui est dit est dicté : pas de mot déclencheur."""
+        avec_mot._pile.enter_context(patch.object(cp, "get_dictation_mode", return_value=True))
+        dictee = avec_mot._pile.enter_context(patch.object(cp, "traiter_dictee", return_value="Dictée en cours"))
+        assert avec_mot.process_command("bonjour tout le monde", source="voice") == "Dictée en cours"
+        dictee.assert_called_once_with("bonjour tout le monde")
+
+    def test_commande_web_pas_soumise_au_mot(self, processeur):
+        processeur._pile.enter_context(patch("mot_declencheur.est_actif", return_value=True))
+        processeur._sims["executer_commande_systeme"].return_value = "Il est 21:07"
+        assert processeur.process_command("quelle heure est-il", source="web") == "Il est 21:07"
+
+    def test_filtre_tombe_en_repli_silencieux(self, processeur):
+        """Un défaut du filtre ne doit jamais bloquer les commandes."""
+        processeur._pile.enter_context(patch("mot_declencheur.est_actif", return_value=True))
+        processeur._pile.enter_context(patch("mot_declencheur.extraire", side_effect=RuntimeError("panne")))
+        processeur._sims["executer_commande_systeme"].return_value = "Il est 21:07"
+        assert processeur.process_command("quelle heure est-il", source="voice") == "Il est 21:07"
