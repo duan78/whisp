@@ -48,6 +48,16 @@ except ImportError:
     
     mouse = MouseSubstitute()
 
+def _unites_defilement(crans):
+    """Unités de pyautogui.scroll pour le nombre de crans de molette demandé.
+
+    Sous Windows, pyautogui transmet la valeur brute du delta de molette, où 120
+    font un cran : « scroll(10) » défilait de moins d'un cran, souvent de rien.
+    Sous macOS et Linux, l'unité est le cran.
+    """
+    return crans * 120 if get_os_type() == "windows" else crans
+
+
 def executer_commande_souris(texte):
     """Exécute des commandes souris en fonction du texte transcrit"""
     try:
@@ -60,17 +70,13 @@ def executer_commande_souris(texte):
     
     # ===== COMMANDES DE LOCALISATION ET CLIC SUR ÉLÉMENTS =====
     # Patterns pour détecter les commandes de clic sur des éléments
+    # Seuls les verbes de clic désignent un élément à cliquer. « appuie sur entrée »,
+    # « sélectionne le texte » et « va sur … » y figuraient : ils devenaient une
+    # recherche à l'écran (« entrée », « texte ») suivie d'un clic.
     patterns_clic_element = [
         r"^clique sur (?:le |la |l'|les )?(.*)",
         r"^clic sur (?:le |la |l'|les )?(.*)",
-        r"^clique (?:le |la |l'|les )?(.*)",
         r"^cliquer sur (?:le |la |l'|les )?(.*)",
-        r"^appuie sur (?:le |la |l'|les )?(.*)",
-        r"^appuyer sur (?:le |la |l'|les )?(.*)",
-        r"^sélectionne (?:le |la |l'|les )?(.*)",
-        r"^sélectionner (?:le |la |l'|les )?(.*)",
-        r"^va sur (?:le |la |l'|les )?(.*)",
-        r"^aller sur (?:le |la |l'|les )?(.*)"
     ]
     
     # Vérifier si la commande correspond à un clic sur un élément
@@ -177,15 +183,6 @@ def executer_commande_souris(texte):
         pyautogui.moveTo(x, y+100, duration=0.2)
         return "Souris déplacée vers le bas"
     
-    elif any(cmd in texte for cmd in ["clic gauche", "clique gauche", "clic", "clique", "click", 
-                                     "appuie", "appuyer", "clique à gauche", "cliquer à gauche",
-                                     "fais un clic", "faire un clic", "fais un clic gauche", 
-                                     "faire un clic gauche", "clic simple", "clique simple",
-                                     "clic normal", "clique normal", "appuie sur le bouton gauche",
-                                     "appuyer sur le bouton gauche", "presse le bouton gauche",
-                                     "presser le bouton gauche", "tape un clic", "taper un clic"]):
-        mouse.click('left')
-        return "Clic gauche effectué"
         
     elif any(cmd in texte for cmd in ["clic droit", "clique droit", "click droit", "clique à droite", 
                                      "cliquer à droite", "fais un clic droit", "faire un clic droit",
@@ -197,13 +194,6 @@ def executer_commande_souris(texte):
         mouse.click('right')
         return "Clic droit effectué"
         
-    elif any(cmd in texte for cmd in ["double clic", "double clique", "double click", "double-clic", 
-                                     "double-clique", "double-click", "clique deux fois", "cliquer deux fois",
-                                     "fais un double clic", "faire un double clic", "double tape",
-                                     "double frappe", "clique double", "cliquer double",
-                                     "double clic gauche", "double clique gauche", "double click gauche"]):
-        mouse.double_click('left')
-        return "Double clic effectué"
         
     elif "maintiens clic" in texte or "appuie souris" in texte:
         mouse.press('left')
@@ -212,6 +202,25 @@ def executer_commande_souris(texte):
     elif "relâche clic" in texte or "relâche souris" in texte:
         mouse.release('left')
         return "Bouton gauche relâché"
+
+    elif any(cmd in texte for cmd in ["double clic", "double clique", "double click", "double-clic", 
+                                     "double-clique", "double-click", "clique deux fois", "cliquer deux fois",
+                                     "fais un double clic", "faire un double clic", "double tape",
+                                     "double frappe", "clique double", "cliquer double",
+                                     "double clic gauche", "double clique gauche", "double click gauche"]):
+        mouse.double_click('left')
+        return "Double clic effectué"
+    # Clic simple : en dernier (les listes par sous-chaîne attrapaient « double clic »,
+    # « clic droit », « maintiens clic »…), et uniquement sur un mot seul ou une phrase explicite
+    elif texte.strip(" .!?") in {
+            "clic", "clique", "click", "clic gauche", "clique gauche", "appuie", "appuyer",
+            "clic simple", "clique simple", "clic normal", "clique normal", "tape un clic", "taper un clic",
+            "appuie sur le bouton gauche", "appuyer sur le bouton gauche",
+            "presse le bouton gauche", "presser le bouton gauche",
+    } or any(cmd in texte for cmd in ["fais un clic", "faire un clic", "clique à gauche",
+                                      "cliquer à gauche"]):
+        mouse.click('left')
+        return "Clic gauche effectué"
     
     elif "glisse jusqu'à" in texte:
         try:
@@ -233,7 +242,7 @@ def executer_commande_souris(texte):
     # sinon capturé par la branche du défilement simple.
     elif any(cmd in texte for cmd in ["défile beaucoup vers le bas", "défiler beaucoup vers le bas",
                                      "descends beaucoup", "défile vite vers le bas"]):
-        pyautogui.scroll(-50)
+        pyautogui.scroll(_unites_defilement(-5))
         return "Défilement important vers le bas"
 
     elif any(cmd in texte for cmd in ["défile vers le bas", "défiler vers le bas", "défilé vers le bas",
@@ -243,14 +252,15 @@ def executer_commande_souris(texte):
                                      "fais défiler vers le bas", "faire défiler vers le bas",
                                      "va plus bas", "aller plus bas", "descends", "descendre",
                                      "page vers le bas", "molette vers le bas", "page down",
-                                     "bas de page", "vers le bas", "en bas", "défiler en bas",
-                                     "défilé en bas", "défilement bas", "défilement vers le bas"]):
-        pyautogui.scroll(-10)
+                                     "bas de page", "défiler en bas",
+                                     "défilé en bas", "défilement bas", "défilement vers le bas"]) \
+            or texte.strip(" .!?") in {"vers le bas", "en bas", "descends", "descendre"}:
+        pyautogui.scroll(_unites_defilement(-3))
         return "Défilement vers le bas"
 
     elif any(cmd in texte for cmd in ["défile beaucoup vers le haut", "défiler beaucoup vers le haut",
                                      "monte beaucoup", "défile vite vers le haut"]):
-        pyautogui.scroll(50)
+        pyautogui.scroll(_unites_defilement(5))
         return "Défilement important vers le haut"
 
     elif any(cmd in texte for cmd in ["défile vers le haut", "défiler vers le haut", "défilé vers le haut",
@@ -260,9 +270,10 @@ def executer_commande_souris(texte):
                                      "fais défiler vers le haut", "faire défiler vers le haut",
                                      "va plus haut", "aller plus haut", "monte", "monter",
                                      "page vers le haut", "molette vers le haut", "page up",
-                                     "haut de page", "vers le haut", "en haut", "défiler en haut",
-                                     "défilé en haut", "défilement haut", "défilement vers le haut"]):
-        pyautogui.scroll(10)
+                                     "haut de page", "défiler en haut",
+                                     "défilé en haut", "défilement haut", "défilement vers le haut"]) \
+            or texte.strip(" .!?") in {"vers le haut", "en haut", "monte", "monter"}:
+        pyautogui.scroll(_unites_defilement(3))
         return "Défilement vers le haut"
     
     elif "quelle est ma position souris" in texte:
@@ -467,51 +478,8 @@ def cliquer_sur_element(element_description):
             
             return f"Clic effectué sur {element_description} aux coordonnées ({x}, {y})"
     
-    # Si toutes les tentatives échouent, essayer une recherche visuelle avancée
-    try:
-        # Capturer l'écran
-        screenshot = pyautogui.screenshot()
-        
-        # Utiliser la fonction de détection d'éléments interactifs
-        from screen_context import detecter_elements_interactifs
-        elements = detecter_elements_interactifs(screenshot)
-        
-        if elements:
-            # Trier les éléments par score (du plus élevé au plus faible)
-            elements.sort(key=lambda e: e[4], reverse=True)
-            
-            # Obtenir les dimensions de l'écran
-            screen_width, screen_height = pyautogui.size()
-            screen_center_x, screen_center_y = screen_width // 2, screen_height // 2
-            
-            # Calculer les distances au centre de l'écran
-            elements_with_distance = []
-            for x, y, w, h, score in elements:
-                distance = ((x - screen_center_x) ** 2 + (y - screen_center_y) ** 2) ** 0.5
-                # Normaliser la distance par rapport à la diagonale de l'écran
-                normalized_distance = distance / ((screen_width ** 2 + screen_height ** 2) ** 0.5)
-                # Calculer un score combiné (préférer les éléments avec un score élevé et proches du centre)
-                combined_score = score * (1 - normalized_distance * 0.5)
-                elements_with_distance.append((x, y, w, h, combined_score))
-            
-            # Sélectionner l'élément avec le meilleur score combiné
-            best_element = max(elements_with_distance, key=lambda e: e[4])
-            cX, cY = best_element[0], best_element[1]
-            
-            # Déplacer la souris directement vers les coordonnées sans animation
-            pyautogui.moveTo(cX, cY, duration=0)
-            
-            # Effectuer un clic immédiatement
-            mouse.click('left')
-            
-            # Préparer et jouer le feedback après le clic
-            from tts_module import preparer_feedback_court, jouer_feedback_court
-            preparer_feedback_court(f"Tentative de clic sur un élément interactif")
-            jouer_feedback_court()
-            
-            return f"Tentative de clic sur un élément interactif aux coordonnées ({cX}, {cY})"
-    except Exception as e:
-        print(f"Erreur lors de la recherche visuelle: {e}")
+    # Élément introuvable : on ne clique nulle part. La recherche « au plus proche »
+    # précédente cliquait sur l'élément interactif le plus central de l'écran.
     
     from tts_module import ajouter_texte_a_lire
     ajouter_texte_a_lire(f"Impossible de trouver {element_description}")

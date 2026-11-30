@@ -226,7 +226,8 @@ def executer_commande_projet(texte):
         else:
             return "Description de tâche non spécifiée"
     
-    elif "liste des tâches" in texte or "affiche les tâches" in texte or "montre les tâches" in texte:
+    elif any(cmd in texte for cmd in ["liste des tâches", "affiche les tâches", "montre les tâches",
+                                      "quelles sont mes tâches", "quels sont mes tâches", "mes tâches"]):
         # Charger les tâches
         tasks_data = load_tasks()
         

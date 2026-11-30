@@ -5,6 +5,7 @@ Module de gestion des commandes de navigateur pour l'assistant Whisp
 import webbrowser
 import pyautogui
 import re
+import platform
 from urllib.parse import quote
 from window_manager import detect_application_context, is_browser_active, get_active_browser, get_active_browser_tab_info
 from input_validation import InputValidator, ValidationError
@@ -220,6 +221,47 @@ SITES_POPULAIRES = {
     "yves rocher": "https://www.yves-rocher.fr"
 }
 
+def _phrase_ou_mot_nu(texte, phrases, mots_nus):
+    """Vrai si le texte contient une des phrases, ou s'il EST exactement un des mots nus.
+
+    « retour », « suivant », « continue »… envoyaient un raccourci clavier à la
+    première application venue dès qu'ils apparaissaient dans une phrase
+    (« supprime le rappel précédent » → page précédente). Seule la phrase explicite
+    ou le mot seul déclenchent maintenant le raccourci.
+    """
+    texte = texte.strip().strip(" .!?")
+    return any(phrase in texte for phrase in phrases) or texte.strip() in mots_nus
+
+
+def _ouvrir_dans_nouvel_onglet(browser_name, adresse):
+    """Ouvre un nouvel onglet du navigateur actif et saisit l'adresse (URL ASCII).
+
+    L'adresse est tapée au clavier : pyautogui laisse tomber les caractères non
+    ASCII, aussi les recherches passent par une URL (encodée) plutôt que par le
+    texte brut (« cherche éléphant » tapait « lphant »).
+    """
+    touche = 'command' if browser_name == 'safari' and platform.system() == 'Darwin' else 'ctrl'
+    pyautogui.hotkey(touche, 't')
+    pyautogui.sleep(0.5)
+    pyautogui.hotkey(touche, 'l')
+    pyautogui.sleep(0.1)
+    pyautogui.write(adresse)
+    pyautogui.press('enter')
+
+
+def _correspondance_site(nom_site, demande):
+    """Vrai si la demande (« va sur … ») désigne le site. En mots entiers : « va sur
+    xbox » ne doit pas tomber sur le site « x », ni « meetup » sur « meet »."""
+    nom_site = nom_site.strip().lower()
+    demande = demande.strip().lower()
+    if nom_site == demande:
+        return True
+    if re.search(rf"(?<!\w){re.escape(nom_site)}(?!\w)", demande):
+        return True
+    # Demande plus courte que le nom du site (« you » pour « youtube ») : à partir de 4 lettres
+    return len(demande) >= 4 and demande in nom_site
+
+
 def executer_commande_navigateur(texte):
     """Exécute des commandes de navigateur en fonction du texte transcrit"""
     try:
@@ -316,21 +358,21 @@ def executer_commande_navigateur(texte):
         pyautogui.hotkey('ctrl', 'shift', 'tab')
         return "Navigation vers l'onglet précédent"
         
-    elif any(cmd in texte for cmd in ["page précédente", "retourne en arrière", "retourner en arrière", 
-                                     "reviens en arrière", "revenir en arrière", "retourne à la page précédente", 
-                                     "retourner à la page précédente", "va à la page précédente", 
-                                     "aller à la page précédente", "page d'avant", "retour", "précédent",
-                                     "retourne", "reviens", "recule", "reculer"]):
+    elif _phrase_ou_mot_nu(texte, ["page précédente", "retourne en arrière", "retourner en arrière",
+                                      "reviens en arrière", "revenir en arrière", "retourne à la page précédente",
+                                      "retourner à la page précédente", "va à la page précédente",
+                                      "aller à la page précédente", "page d'avant"],
+                         ["retour", "précédent", "retourne", "reviens", "recule", "reculer"]):
         pyautogui.hotkey('alt', 'left')
         return "Navigation vers la page précédente"
-        
-    elif any(cmd in texte for cmd in ["page suivante", "avance", "avancer", "va à la page suivante", 
-                                     "aller à la page suivante", "page d'après", "suivant", 
-                                     "continue", "continuer", "page après", "avance d'une page",
-                                     "avancer d'une page", "va en avant", "aller en avant"]):
+
+    elif _phrase_ou_mot_nu(texte, ["page suivante", "va à la page suivante",
+                                      "aller à la page suivante", "page d'après", "avance d'une page",
+                                      "avancer d'une page", "va en avant", "aller en avant"],
+                         ["avance", "avancer", "suivant", "continue", "continuer", "page après"]):
         pyautogui.hotkey('alt', 'right')
         return "Navigation vers la page suivante"
-        
+
     elif any(cmd in texte for cmd in ["actualise la page", "rafraîchis la page", "actualiser la page", "rafraîchir la page",
                                      "actualise", "rafraîchis", "actualiser", "rafraîchir", 
                                      "recharge la page", "recharger la page", "recharge", "recharger",
@@ -400,56 +442,45 @@ def executer_commande_navigateur(texte):
         pyautogui.press('f11')
         return "Mode plein écran activé/désactivé"
     
-    elif "cherche" in texte:
+    # « cherche » en mot entier : « recherche … » et « rechercher … » sont d'autres
+    # commandes (-handler de recherche) ; par sous-chaîne, elles étaient coupées ici
+    # et cherchaient la lettre « r » sur Google.
+    elif re.search(r"\bcherche\b", texte):
         try:
             # Cas 1: "cherche [terme] sur [site]"
-            if "sur" in texte:
-                recherche = texte.split("cherche")[1].split("sur")[0].strip()
-                site = texte.split("sur")[1].strip()
-                
+            if " sur " in texte:
+                recherche = texte.split("cherche", 1)[1].rsplit(" sur ", 1)[0].strip(" ,:!?")
+                site = texte.rsplit(" sur ", 1)[1].strip(" ,:!?")
+
+                if not recherche:
+                    return None   # rien à chercher : laisser les autres handlers examiner la phrase
                 if "google" in site:
                     webbrowser.open(f'https://www.google.com/search?q={quote(recherche)}')
                     return f"Recherche de '{recherche}' sur Google"
                 elif "youtube" in site:
                     webbrowser.open(f'https://www.youtube.com/results?search_query={quote(recherche)}')
                     return f"Recherche de '{recherche}' sur YouTube"
-                elif "wikipédia" in site:
+                elif "wikipédia" in site or "wikipedia" in site:
                     webbrowser.open(f'https://fr.wikipedia.org/wiki/{quote(recherche)}')
                     return f"Recherche de '{recherche}' sur Wikipédia"
                 else:
                     return f"Site de recherche '{site}' non reconnu"
-            
+
             # Cas 2: "cherche [terme]" (sans préciser le site)
-            else:
-                recherche = texte.split("cherche")[1].strip()
-                
-                # Si un navigateur est actif, utiliser le moteur de recherche par défaut
-                if browser_active:
-                    # Ouvrir un nouvel onglet
-                    if browser_name == "chrome" or browser_name == "edge" or browser_name == "brave":
-                        pyautogui.hotkey('ctrl', 't')
-                    elif browser_name == "firefox":
-                        pyautogui.hotkey('ctrl', 't')
-                    elif browser_name == "safari":
-                        pyautogui.hotkey('command', 't')
-                    else:
-                        pyautogui.hotkey('ctrl', 't')
-                    
-                    # Attendre que l'onglet soit ouvert
-                    pyautogui.sleep(0.5)
-                    
-                    # Taper la recherche et appuyer sur Entrée
-                    pyautogui.write(recherche)
-                    pyautogui.press('enter')
-                    
-                    return f"Recherche de '{recherche}' dans un nouvel onglet"
-                else:
-                    # Si aucun navigateur n'est actif, ouvrir Google
-                    webbrowser.open(f'https://www.google.com/search?q={quote(recherche)}')
-                    return f"Recherche de '{recherche}' sur Google"
+            recherche = texte.split("cherche", 1)[1].strip(" ,:!?")
+            if not recherche:
+                return None
+            adresse = f'https://www.google.com/search?q={quote(recherche)}'
+
+            # Si un navigateur est actif, ouvrir la recherche dans un nouvel onglet
+            if browser_active:
+                _ouvrir_dans_nouvel_onglet(browser_name, adresse)
+                return f"Recherche de '{recherche}' dans un nouvel onglet"
+            webbrowser.open(adresse)
+            return f"Recherche de '{recherche}' sur Google"
         except Exception as e:
             return f"Erreur lors de la recherche: {str(e)}"
-    
+
     # Nouvelle commande "va sur" + site
     elif "va sur" in texte or "aller sur" in texte or "ouvre le site" in texte or "ouvrir le site" in texte:
         # Extraire le nom du site
@@ -464,8 +495,7 @@ def executer_commande_navigateur(texte):
             # Vérifier d'abord si le site est dans notre dictionnaire de sites populaires
             site_found = False
             for key, url in SITES_POPULAIRES.items():
-                # Vérification exacte ou si le nom du site est contenu dans la clé ou vice versa
-                if key == site_name or key in site_name or site_name in key:
+                if _correspondance_site(key, site_name):
                     site_found = True
                     # Si un navigateur est déjà ouvert, ouvrir dans un nouvel onglet
                     if browser_active:
@@ -500,35 +530,13 @@ def executer_commande_navigateur(texte):
                 if "." in site_name:  # Vérifier si c'est une URL valide
                     if not site_name.startswith(('http://', 'https://')):
                         site_name = 'https://' + site_name
-                    
+
+                    # L'adresse n'est tapée au clavier que si un navigateur est au premier plan :
+                    # sinon elle se saisissait dans l'application active.
                     if browser_active:
-                        # Ouvrir un nouvel onglet
-                        if browser_name == "chrome" or browser_name == "edge" or browser_name == "brave":
-                            pyautogui.hotkey('ctrl', 't')
-                        elif browser_name == "firefox":
-                            pyautogui.hotkey('ctrl', 't')
-                        elif browser_name == "safari":
-                            pyautogui.hotkey('command', 't')
-                        else:
-                            pyautogui.hotkey('ctrl', 't')
-                    
-                    # Attendre que l'onglet soit ouvert
-                    pyautogui.sleep(0.5)
-                    
-                    # Taper l'URL et appuyer sur Entrée
-                    pyautogui.write(site_name)
-                    pyautogui.press('enter')
-                    
-                    return f"Ouverture de {site_name} dans un nouvel onglet"
-                else:
-                    # Ne passer à webbrowser que des URLs http(s) ou des noms
-                    # simples ; toute autre chaîne (ex. file://, C:\...) est refusée
-                    if re.match(r'^https?://', site_name, re.IGNORECASE):
-                        webbrowser.open(site_name)
-                    elif re.match(r'^[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,}$', site_name):
-                        webbrowser.open(f'https://{site_name}')
-                    else:
-                        return f"'{site_name}' n'est pas une adresse valide"
+                        _ouvrir_dans_nouvel_onglet(browser_name, site_name)
+                        return f"Ouverture de {site_name} dans un nouvel onglet"
+                    webbrowser.open(site_name)
                     return f"Ouverture de {site_name} dans une nouvelle fenêtre"
             else:
                 # Essayer avec .com, .fr, etc.

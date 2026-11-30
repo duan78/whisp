@@ -18,13 +18,12 @@ from error_handler import get_error_handler, ErrorCategory, ErrorSeverity
 
 error_handler = get_error_handler()
 
-# Désactiver le fail-safe de PyAutoGUI qui cause des erreurs
-# lors du déplacement de la souris vers les coins de l'écran
-pyautogui.FAILSAFE = False
+# Le fail-safe de PyAutoGUI reste actif : mettre la souris dans un coin de l'écran
+# interrompt l'automatisation (FailSafeException). C'est l'arrêt d'urgence dont dispose
+# l'utilisateur si une commande vocale déplace la souris de façon inattendue.
+# L'exception est interceptée par le processeur de commandes, qui l'annonce.
+pyautogui.FAILSAFE = True
 
-# Pour le débogage
-import logging
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 
 # Importations conditionnelles selon l'OS
 if is_windows():

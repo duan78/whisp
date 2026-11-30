@@ -255,7 +255,8 @@ def executer_commande_rappel(texte):
         
         return f"Rappel ajouté : {description} pour {time_str}"
     
-    elif "liste des rappels" in texte or "affiche les rappels" in texte or "montre les rappels" in texte:
+    elif any(cmd in texte for cmd in ["liste des rappels", "affiche les rappels", "montre les rappels",
+                                     "quels sont mes rappels", "quels rappels", "mes rappels"]):
         # Charger les rappels
         reminders_data = load_reminders()
         

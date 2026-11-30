@@ -163,14 +163,25 @@ def dicter_texte(texte):
     ecrire_texte_avec_accents(texte)
     return f"Texte dicté : {texte}"
 
-def activer_mode_lecture_ecran():
-    """Active le mode de lecture d'écran (utilise Narrator sous Windows)"""
+def basculer_narrateur():
+    """Active ou désactive le Narrateur Windows (le raccourci est une bascule)"""
     try:
-        # Raccourci Windows pour activer/désactiver Narrator
         keyboard.press_and_release('windows+ctrl+enter')
-        return "Mode de lecture d'écran activé."
+        return "Narrateur Windows activé ou désactivé (raccourci Windows+Ctrl+Entrée)."
     except Exception as e:
-        return f"Erreur lors de l'activation du mode de lecture d'écran: {str(e)}"
+        return f"Erreur lors du lancement du Narrateur : {str(e)}"
+
+# Mots par lesquels « tape … » désigne une touche ou un clic, et non du texte à saisir
+_TOUCHES_TAPEES = ("entrée", "entrer", "enter", "espace", "échap", "escape", "esc", "tab", "tabulation",
+                   "supprimer", "delete", "del", "retour", "backspace", "haut", "bas", "gauche", "droite",
+                   "clic", "un clic", "un double clic", "bouton", "deux fois", "ctrl", "control", "alt", "shift", "maj", "windows", "win",
+                   "cmd", "commande", "imprime", "page")
+
+
+def _designe_une_touche(texte):
+    """Vrai si « tape … » vise une touche ou un clic (« tape entrée », « tape un clic »)."""
+    return texte.strip(" .!?").startswith(_TOUCHES_TAPEES)
+
 
 def executer_commande_accessibilite(texte):
     """Traite les commandes d'accessibilité"""
@@ -272,21 +283,25 @@ def executer_commande_accessibilite(texte):
         quantite = int(match.group(1)) if match else 3
         return defiler("bas", quantite)
     
-    # Commandes de lecture d'écran avec de nombreux synonymes
-    if any(cmd in texte_lower for cmd in [
-        "activer lecture", "active lecture", "activer la lecture", "active la lecture",
-        "lecture écran", "lecture d'écran", "narrateur", "active narrateur", "activer narrateur",
-        "active le narrateur", "activer le narrateur", "lance narrateur", "lancer narrateur",
-        "lance le narrateur", "lancer le narrateur", "démarre narrateur", "démarrer narrateur",
-        "démarre le narrateur", "démarrer le narrateur", "lis l'écran", "lire l'écran",
-        "lis écran", "lire écran", "lis le contenu", "lire le contenu", "lis contenu", "lire contenu"
-    ]):
-        return activer_mode_lecture_ecran()
+    # Narrateur Windows, uniquement quand il est nommé. « lis l'écran », « lecture d'écran »,
+    # « active la lecture » sont des commandes du lecteur d'écran de l'assistant (handler
+    # dédié, plus loin dans la chaîne) : elles démarraient ici le Narrateur, qui parle
+    # par-dessus l'assistant.
+    if "narrateur" in texte_lower:
+        return basculer_narrateur()
+
     
-    # Commandes de dictée spécifiques avec de nombreux synonymes
+    # Dictée immédiate : « dicte … », « écris … », « saisir … ». Deux exceptions, pour ne pas
+    # saisir littéralement ce qui est une autre commande : une touche (« tape entrée » tapait
+    # le mot « entrée ») et une traduction (« écris en anglais bonjour »).
+    from analysis_commands import est_commande_traduction, langue_du_mode_traduction
+    if est_commande_traduction(texte) or langue_du_mode_traduction(texte):
+        return None
     for prefix in ["dicter ", "dicte ", "dicté ", "écrire ", "écris ", "écrit ", "tape ", "taper ", "saisir ", "saisis "]:
         if texte_lower.startswith(prefix):
             texte_a_dicter = texte[len(prefix):]  # Enlever le préfixe
+            if prefix in ("tape ", "taper ") and _designe_une_touche(texte_a_dicter):
+                return None
             return dicter_texte(texte_a_dicter)
     
     # NB : l'ouverture et le changement d'application (« ouvre X », « va sur X ») sont

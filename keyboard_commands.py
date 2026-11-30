@@ -76,7 +76,7 @@ def executer_commande_clavier(texte):
     elif any(nettoyer_commande(cmd) == nettoyer_commande(texte) for cmd in ["échap", "escape", "échapper", "échappe", "esc",
                                      "appuie sur échap", "appuyer sur échap", "presse échap", 
                                      "presser échap", "touche échap", "tape échap", "taper échap",
-                                     "annule", "annuler", "quitte", "quitter", "ferme", "fermer"]):
+                                     "quitte", "quitter", "ferme", "fermer"]):
         pyautogui.press('escape')
         return "Touche Échap pressée"
         
@@ -237,7 +237,8 @@ def executer_commande_clavier(texte):
             pyautogui.hotkey('ctrl', 'a')
             return "Tout sélectionner (Ctrl+A)"
         
-    elif texte == "annuler":
+    # « annuler » pressait Échap ; c'est Ctrl+Z qui annule la dernière action
+    elif texte in ("annuler", "annule", "annulation", "ctrl z"):
         shortcut = obtenir_raccourci("global", "annuler")
         pyautogui.hotkey(*shortcut)
         return f"Annuler ({' + '.join(s.capitalize() for s in shortcut)})"
@@ -319,6 +320,10 @@ def executer_commande_clavier(texte):
                                      "couper micro", "activer micro", "désactiver micro", 
                                      "couper le micro", "activer le micro", "désactiver le micro",
                                      "mute", "unmute", "muet", "activer le microphone", "désactiver le microphone"]):
+        # « couper le son », « muet », « mute » sans parler du micro : le son du système
+        if not any(cmd in texte for cmd in ["micro", "microphone"]):
+            pyautogui.press('volumemute')
+            return "Son du système coupé ou réactivé"
         # Détecter l'application de visioconférence en fonction du contexte
         app = None
         
@@ -338,9 +343,13 @@ def executer_commande_clavier(texte):
         elif "meet" in texte or "google" in texte:
             app = "google meet"
         else:
-            # Par défaut, utiliser Google Meet
-            app = "google meet"
+            # Aucune application par défaut : le raccourci de Google Meet était envoyé à
+            # l'application au premier plan, quelle qu'elle soit.
+            app = None
             
+        if app is None:
+            return ("Aucune application de visioconférence ouverte : précisez-la dans la commande "
+                    "(« dans Teams », « dans Zoom », « dans Meet »).")
         shortcut = obtenir_raccourci(app, "activer/désactiver micro")
         if shortcut:
             pyautogui.hotkey(*shortcut)
@@ -371,9 +380,13 @@ def executer_commande_clavier(texte):
         elif "meet" in texte or "google" in texte:
             app = "google meet"
         else:
-            # Par défaut, utiliser Google Meet
-            app = "google meet"
+            # Aucune application par défaut : le raccourci de Google Meet était envoyé à
+            # l'application au premier plan, quelle qu'elle soit.
+            app = None
             
+        if app is None:
+            return ("Aucune application de visioconférence ouverte : précisez-la dans la commande "
+                    "(« dans Teams », « dans Zoom », « dans Meet »).")
         shortcut = obtenir_raccourci(app, "activer/désactiver caméra")
         if shortcut:
             pyautogui.hotkey(*shortcut)
@@ -402,9 +415,13 @@ def executer_commande_clavier(texte):
         elif "meet" in texte or "google" in texte:
             app = "google meet"
         else:
-            # Par défaut, utiliser Google Meet
-            app = "google meet"
+            # Aucune application par défaut : le raccourci de Google Meet était envoyé à
+            # l'application au premier plan, quelle qu'elle soit.
+            app = None
             
+        if app is None:
+            return ("Aucune application de visioconférence ouverte : précisez-la dans la commande "
+                    "(« dans Teams », « dans Zoom », « dans Meet »).")
         shortcut = obtenir_raccourci(app, "lever la main")
         if shortcut:
             pyautogui.hotkey(*shortcut)
@@ -433,9 +450,13 @@ def executer_commande_clavier(texte):
         elif "meet" in texte or "google" in texte:
             app = "google meet"
         else:
-            # Par défaut, utiliser Google Meet
-            app = "google meet"
+            # Aucune application par défaut : le raccourci de Google Meet était envoyé à
+            # l'application au premier plan, quelle qu'elle soit.
+            app = None
             
+        if app is None:
+            return ("Aucune application de visioconférence ouverte : précisez-la dans la commande "
+                    "(« dans Teams », « dans Zoom », « dans Meet »).")
         shortcut = obtenir_raccourci(app, "partager écran")
         if shortcut:
             pyautogui.hotkey(*shortcut)
@@ -465,9 +486,13 @@ def executer_commande_clavier(texte):
         elif "meet" in texte or "google" in texte:
             app = "google meet"
         else:
-            # Par défaut, utiliser Google Meet
-            app = "google meet"
+            # Aucune application par défaut : le raccourci de Google Meet était envoyé à
+            # l'application au premier plan, quelle qu'elle soit.
+            app = None
             
+        if app is None:
+            return ("Aucune application de visioconférence ouverte : précisez-la dans la commande "
+                    "(« dans Teams », « dans Zoom », « dans Meet »).")
         shortcut = obtenir_raccourci(app, "afficher participants")
         if shortcut:
             pyautogui.hotkey(*shortcut)
@@ -498,9 +523,13 @@ def executer_commande_clavier(texte):
         elif "meet" in texte or "google" in texte:
             app = "google meet"
         else:
-            # Par défaut, utiliser Google Meet
-            app = "google meet"
+            # Aucune application par défaut : le raccourci de Google Meet était envoyé à
+            # l'application au premier plan, quelle qu'elle soit.
+            app = None
             
+        if app is None:
+            return ("Aucune application de visioconférence ouverte : précisez-la dans la commande "
+                    "(« dans Teams », « dans Zoom », « dans Meet »).")
         shortcut = obtenir_raccourci(app, "afficher conversation")
         if shortcut:
             pyautogui.hotkey(*shortcut)
@@ -530,9 +559,13 @@ def executer_commande_clavier(texte):
         elif "meet" in texte or "google" in texte:
             app = "google meet"
         else:
-            # Par défaut, utiliser Google Meet
-            app = "google meet"
+            # Aucune application par défaut : le raccourci de Google Meet était envoyé à
+            # l'application au premier plan, quelle qu'elle soit.
+            app = None
             
+        if app is None:
+            return ("Aucune application de visioconférence ouverte : précisez-la dans la commande "
+                    "(« dans Teams », « dans Zoom », « dans Meet »).")
         shortcut = obtenir_raccourci(app, "quitter réunion")
         if shortcut:
             pyautogui.hotkey(*shortcut)

@@ -372,78 +372,10 @@ def basculer_vers_fenetre(recherche, par_titre=True, par_process=True, exact=Fal
                 except Exception as e:
                     print(f"Erreur clic sur la barre de titre: {e}")
                 
-                # Méthode 6: Utiliser Win+T pour naviguer dans la barre des tâches
-                try:
-                    print("Tentative avec Win+T (navigation barre des tâches)")
-                    
-                    # Définir les constantes pour SendInput
-                    KEYEVENTF_KEYDOWN = 0x0000
-                    KEYEVENTF_KEYUP = 0x0002
-                    VK_LWIN = 0x5B  # Touche Windows gauche
-                    VK_T = 0x54     # Touche T
-                    
-                    # Créer une structure d'entrée clavier
-                    class KEYBDINPUT(ctypes.Structure):
-                        _fields_ = [
-                            ("wVk", ctypes.c_ushort),
-                            ("wScan", ctypes.c_ushort),
-                            ("dwFlags", ctypes.c_ulong),
-                            ("time", ctypes.c_ulong),
-                            ("dwExtraInfo", ctypes.POINTER(ctypes.c_ulong))
-                        ]
-                    
-                    class INPUT(ctypes.Structure):
-                        _fields_ = [
-                            ("type", ctypes.c_ulong),
-                            ("ki", KEYBDINPUT),
-                            ("padding", ctypes.c_ubyte * 8)
-                        ]
-                    
-                    # Appuyer sur Win+T pour activer la barre des tâches
-                    win_down = INPUT(1, KEYBDINPUT(VK_LWIN, 0, KEYEVENTF_KEYDOWN, 0, None))
-                    ctypes.windll.user32.SendInput(1, ctypes.byref(win_down), ctypes.sizeof(INPUT))
-                    time.sleep(0.05)
-                    
-                    t_down = INPUT(1, KEYBDINPUT(VK_T, 0, KEYEVENTF_KEYDOWN, 0, None))
-                    ctypes.windll.user32.SendInput(1, ctypes.byref(t_down), ctypes.sizeof(INPUT))
-                    time.sleep(0.05)
-                    
-                    t_up = INPUT(1, KEYBDINPUT(VK_T, 0, KEYEVENTF_KEYUP, 0, None))
-                    ctypes.windll.user32.SendInput(1, ctypes.byref(t_up), ctypes.sizeof(INPUT))
-                    time.sleep(0.05)
-                    
-                    # Relâcher Win
-                    win_up = INPUT(1, KEYBDINPUT(VK_LWIN, 0, KEYEVENTF_KEYUP, 0, None))
-                    ctypes.windll.user32.SendInput(1, ctypes.byref(win_up), ctypes.sizeof(INPUT))
-                    
-                    # Naviguer dans la barre des tâches (max 10 fois)
-                    for _ in range(10):
-                        # Appuyer sur Tab pour naviguer
-                        pyautogui.press('tab')
-                        time.sleep(0.1)
-                        
-                        # Appuyer sur Entrée pour sélectionner
-                        pyautogui.press('enter')
-                        time.sleep(0.2)
-                        
-                        # Vérifier si nous sommes sur la bonne fenêtre
-                        active_hwnd = win32gui.GetForegroundWindow()
-                        if active_hwnd == hwnd:
-                            print("Fenêtre activée via Win+T et navigation")
-                            return True
-                        
-                        # Vérifier si nous sommes sur une fenêtre de la même application
-                        active_app, _, _ = get_active_application()
-                        if active_app.lower() == fenetre_trouvee['process_name'].lower():
-                            print("Application activée via Win+T (fenêtre différente)")
-                            return True
-                        
-                        # Revenir à la barre des tâches
-                        pyautogui.hotkey('win', 't')
-                        time.sleep(0.1)
-                except Exception as e:
-                    print(f"Erreur Win+T: {e}")
-                
+                # La navigation à l'aveugle dans la barre des tâches (Win+T puis Tab et
+                # Entrée, jusqu'à dix fois) a été retirée : Entrée y ouvre n'importe quelle
+                # application épinglée ou fichier récent.
+
                 # Méthode 7: Utiliser Alt+Espace puis R (Restaurer) ou M (Déplacer)
                 try:
                     print("Tentative avec Alt+Espace (menu système)")

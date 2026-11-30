@@ -6,7 +6,7 @@ import os
 import requests
 import json
 import re
-import importlib.util
+import unicodedata
 from tts_module import ajouter_texte_a_lire
 from text_processing import ecrire_texte_avec_accents
 from config import (set_translation_mode, get_translation_mode, get_translation_text,
@@ -19,8 +19,6 @@ validator = InputValidator()
 MISTRAL_API_URL = "https://api.mistral.ai/v1/chat/completions"
 MISTRAL_MODEL = "mistral-large-latest"
 
-# Vérifier si pyperclip est disponible
-has_pyperclip = importlib.util.find_spec("pyperclip") is not None
 
 def appeler_api_mistral(prompt):
     """
@@ -102,6 +100,31 @@ def appeler_api_mistral(prompt):
         return (f"Erreur: impossible de joindre l'API Mistral ({type(e).__name__}). "
                 "Vérifiez votre connexion Internet et votre clé API.")
 
+# Questions auxquelles l'assistant répond lui-même : elles commencent comme une
+# question ouverte (« quelles… », « combien… ») mais ont une commande dédiée. Sans
+# cette exclusion, « quelles sont les commandes » ou « combien d'écrans » partaient
+# vers l'IA au lieu de la commande correspondante.
+QUESTIONS_LOCALES = re.compile(
+    r"^(?:"
+    r"quel(?:le|les)?\s+(?:"
+    r"sont\s+(?:les|tes|vos)\s+commandes"
+    r"|est\s+la\s+liste\s+des\s+commandes"
+    r"|sont\s+(?:mes|les)\s+(?:rappels|t[âa]ches|fen[êe]tres|applications)"
+    r"|sont\s+(?:mes|les)\s+(?:rappels|t[âa]ches|fen[êe]tres|applications)"
+    r"|(?:fen[êe]tres|applications)\s+(?:sont\s+)?ouvertes"
+    r"|est\s+(?:mon|le)\s+projet"
+    r"|jour\s+(?:sommes-nous|on\s+est)"
+    r"|(?:heure|date)\b"
+    r")"
+    r"|quels\s+(?:sont\s+)?(?:mes|les)\s+(?:rappels|t[âa]ches)"
+    r"|combien\s+(?:de\s+|d['‘’])?(?:[ée]crans?|fen[êe]tres|applications|onglets|rappels|t[âa]ches|fichiers)\b"
+    r"|d[ée]finis\s+(?:un\s+|le\s+|mon\s+|ma\s+|une\s+)?(?:rappel|t[âa]che|projet|minuteur|chrono)\b"
+    r"|qu'est-ce\s+que\s+tu\s+sais\s+faire"
+    r"|quelles?\s+sont\s+tes\s+capacit[ée]s"
+    r")"
+)
+
+
 def est_commande_analyse(texte):
     """
     Détermine si le texte est une commande d'analyse
@@ -114,6 +137,9 @@ def est_commande_analyse(texte):
             return False
     except ImportError:
         pass
+
+    if QUESTIONS_LOCALES.match(texte.lower().strip()):
+        return False
 
     declencheurs = [
         # Commandes directes
@@ -200,160 +226,189 @@ def executer_commande_analyse(texte):
     
     return None
 
-def est_commande_debut_traduction(texte):
-    """
-    Détermine si le texte est une commande pour démarrer le mode traduction
-    """
-    declencheurs = [
-        # Variations avec "traduis"
-        r"^traduis en ([\w\s]+)[\.!]?$",
-        r"^traduit en ([\w\s]+)[\.!]?$",  # Homonyme
-        r"^traduire en ([\w\s]+)[\.!]?$",
-        r"^traduction en ([\w\s]+)[\.!]?$",
-        r"^tradui en ([\w\s]+)[\.!]?$",  # Erreur de reconnaissance courante
-        r"^traduc en ([\w\s]+)[\.!]?$",  # Erreur de reconnaissance courante
-        
-        # Variations avec "écris/écrit"
-        r"^écris en ([\w\s]+)[\.!]?$",
-        r"^écrit en ([\w\s]+)[\.!]?$",  # Homonyme
-        r"^écrire en ([\w\s]+)[\.!]?$",
-        r"^écriture en ([\w\s]+)[\.!]?$",
-        
-        # Variations avec "commence"
-        r"^commence (?:une |la )?traduction en ([\w\s]+)[\.!]?$",
-        r"^commencer (?:une |la )?traduction en ([\w\s]+)[\.!]?$",
-        r"^débuter (?:une |la )?traduction en ([\w\s]+)[\.!]?$",
-        r"^débute (?:une |la )?traduction en ([\w\s]+)[\.!]?$",
-        
-        # Variations avec "mode"
-        r"^mode traduction en ([\w\s]+)[\.!]?$",
-        r"^activer (?:le )?mode traduction en ([\w\s]+)[\.!]?$",
-        r"^active (?:le )?mode traduction en ([\w\s]+)[\.!]?$",
-        
-        # Autres formulations
-        r"^je veux traduire en ([\w\s]+)[\.!]?$",
-        r"^je voudrais traduire en ([\w\s]+)[\.!]?$",
-        r"^j'aimerais traduire en ([\w\s]+)[\.!]?$",
-        r"^je veux écrire en ([\w\s]+)[\.!]?$",
-        r"^je voudrais écrire en ([\w\s]+)[\.!]?$",
-        r"^j'aimerais écrire en ([\w\s]+)[\.!]?$"
-    ]
-    
-    for pattern in declencheurs:
-        match = re.search(pattern, texte.lower())
-        if match:
-            langue = match.group(1).strip()
-            return langue
-    
-    return None
+# ---------------------------------------------------------------- traduction : langues reconnues
+# Nom affiché → variantes acceptées, sans tenir compte des accents ni de la casse.
+# « écris en … » ne démarre une traduction que pour une langue de cette liste : « écris en
+# majuscules », « écris en gras » sont des commandes de mise en forme et activaient le mode
+# traduction avec « majuscules » pour langue.
+LANGUES_TRADUCTION = {
+    "allemand": "allemand;german;deutsch",
+    "anglais": "anglais;english;anglais britannique;anglais américain",
+    "arabe": "arabe;arab",
+    "bangla": "bangla;bengali",
+    "breton": "breton",
+    "bulgare": "bulgare;bulgarian",
+    "catalan": "catalan;catalan",
+    "chinois": "chinois;chinese;mandarin;chinois simplifié;chinois traditionnel",
+    "coréen": "coréen;korean",
+    "créole": "créole;kreyol;créole haïtien;créole mauricien;créole réunionnais",
+    "croate": "croate;croatian",
+    "danois": "danois;danish",
+    "espagnol": "espagnol;spanish;espagnol mexicain",
+    "espéranto": "espéranto;esperanto",
+    "estonien": "estonien;estonian",
+    "finnois": "finnois;finnish",
+    "français": "français;french",
+    "galicien": "galicien;galician",
+    "grec": "grec;greek",
+    "hébreu": "hébreu;hebrew",
+    "hindi": "hindi",
+    "hongrois": "hongrois;hungarian",
+    "indonésien": "indonésien;indonesian",
+    "islandais": "islandais;icelandic",
+    "italien": "italien;italian",
+    "japonais": "japonais;japanese",
+    "letton": "letton;latvian",
+    "lituanien": "lituanien;lithuanian",
+    "malais": "malais;malay",
+    "néerlandais": "néerlandais;hollandais;dutch",
+    "norvégien": "norvégien;norwegian",
+    "polonais": "polonais;polish",
+    "portugais": "portugais;portuguese;portugais du brésil;portugais brésilien",
+    "roumain": "roumain;romanian",
+    "russe": "russe;russian",
+    "serbe": "serbe;serbian",
+    "slovaque": "slovaque;slovak",
+    "slovène": "slovène;slovenian",
+    "suédois": "suédois;swedish",
+    "tchèque": "tchèque;czech",
+    "thaï": "thaï;thai",
+    "turc": "turc;turkish",
+    "ukrainien": "ukrainien;ukrainian",
+    "vietnamien": "vietnamien;vietnamese",
+}
+
+
+def _sans_accents(texte):
+    return "".join(c for c in unicodedata.normalize("NFKD", texte) if not unicodedata.combining(c))
+
+
+# Une lettre accentuable devient une classe : « francais » et « français » se reconnaissent
+_CLASSES_ACCENTS = {"a": "aàáâãäå", "e": "eéèêë", "i": "iíìîï", "o": "oóòôõö", "u": "uúùûü",
+                    "c": "cç", "n": "nñ", "y": "yÿ"}
+
+
+def _motif(mot):
+    """Mot en expression rationnelle, insensible aux accents ; l'espace accepte plusieurs espaces."""
+    return "".join(r"\s+" if c == " " else
+                   f"[{_CLASSES_ACCENTS[c]}]" if c in _CLASSES_ACCENTS else re.escape(c)
+                   for c in _sans_accents(mot.lower()))
+
+
+_NOMS_LANGUE = {}   # variante sans accents → nom à afficher (la variante même si elle a plusieurs mots)
+for _nom, _variantes in LANGUES_TRADUCTION.items():
+    for _variante in _variantes.split(";"):
+        _NOMS_LANGUE[_sans_accents(_variante)] = _variante if " " in _variante else _nom
+
+# Les plus longues d'abord : « chinois simplifié » ne doit pas être coupé à « chinois »
+_ALTERNANCE_LANGUES = "|".join(_motif(v) for v in sorted(_NOMS_LANGUE, key=len, reverse=True))
+
+_VERBES_TRADUCTION = ("traduis", "traduit", "traduire", "traduction", "tradui", "traduc",
+                      "convertis", "convertit", "convertir")
+_VERBES_ÉCRITURE = ("écris", "écrit", "écrire", "écriture", "dis", "dit", "dire",
+                    "mets", "met", "mettre")
+_AMORCES = "|".join(_motif(v) for v in _VERBES_TRADUCTION + _VERBES_ÉCRITURE)
+_AMORCES_TRADUCTION = "|".join(_motif(v) for v in _VERBES_TRADUCTION)
+_COMMENT = "|".join(_motif(v) for v in ("dit-on", "on dit", "écrire", "écrit-on"))
+
+# « comment dit-on <texte> en <langue> »
+_RE_COMMENT = re.compile(
+    rf"^comment (?:{_COMMENT}) (?P<texte>.+?) en (?P<langue>{_ALTERNANCE_LANGUES})\s*[.!?]*$")
+# « traduis en <langue> : <texte> » — la langue est suivie d'une espace ou d'un séparateur
+_RE_DIRECTE = re.compile(
+    rf"^(?:{_AMORCES}) en (?P<langue>{_ALTERNANCE_LANGUES})(?=\s|[—:-])\s*[—:-]?\s*(?P<texte>\S.*)$")
+# « traduis en <langue> » seul, ou « mode traduction en <langue> », « je veux traduire en <langue> »
+_RE_MODE = re.compile(
+    rf"^(?:(?:{_AMORCES}) en (?P<langue>{_ALTERNANCE_LANGUES})"
+    rf"|(?:commence|commencer|{_motif('débute')}|{_motif('débuter')}) (?:une |la )?traduction en (?P<langue2>{_ALTERNANCE_LANGUES})"
+    rf"|(?:mode traduction|(?:activer|active) (?:le )?mode traduction) en (?P<langue3>{_ALTERNANCE_LANGUES})"
+    rf"|(?:je (?:veux|voudrais|aimerais)|j[’']aimerais) (?:traduire|{_motif('écrire')}) en (?P<langue4>{_ALTERNANCE_LANGUES})"
+    rf")\s*[.!?]*$")
+# Langue hors liste, en un seul mot : le modèle de traduction la connaît peut-être
+_RE_DIRECTE_INCONNUE = re.compile(
+    rf"^(?:{_AMORCES_TRADUCTION}) en (?P<langue>\S+)(?:\s*[—:-]\s*|\s+)(?P<texte>\S.*)$")
+_RE_MODE_INCONNUE = re.compile(rf"^(?:{_AMORCES_TRADUCTION}) en (?P<langue>\S+?)\s*[.!?]*$")
+
+
+def _nom_langue(variante):
+    return _NOMS_LANGUE[_sans_accents(variante)]
+
+
+def _extrait(texte, match, groupe):
+    """Portion du texte d'origine (casse conservée) ; le texte minuscule si les longueurs diffèrent."""
+    debut, fin = match.span(groupe)
+    brut = texte[debut:fin]
+    return brut if brut.lower() == match.group(groupe) else match.group(groupe)
+
+
+def langue_du_mode_traduction(texte):
+    """Langue demandée par « traduis en anglais », « écris en anglais », « mode traduction en
+    espagnol »… ou None si le texte n'est pas une de ces commandes."""
+    texte_lower = texte.strip().lower()
+    match = _RE_MODE.match(texte_lower)
+    if match:
+        for groupe in ("langue", "langue2", "langue3", "langue4"):
+            if match.group(groupe):
+                return _nom_langue(match.group(groupe))
+    match = _RE_MODE_INCONNUE.match(texte_lower)
+    return match.group("langue") if match else None
+
 
 def est_commande_traduction(texte):
-    """
-    Détermine si le texte est une commande de traduction directe
-    """
-    declencheurs = [
-        # Variations avec "traduis"
-        r"^traduis en ([\w\s]+?)(?:\s+:)?\s+(.+)$",
-        r"^traduit en ([\w\s]+?)(?:\s+:)?\s+(.+)$",  # Homonyme
-        r"^traduire en ([\w\s]+?)(?:\s+:)?\s+(.+)$",
-        r"^traduction en ([\w\s]+?)(?:\s+:)?\s+(.+)$",
-        
-        # Variations avec "écris"
-        r"^écris en ([\w\s]+?)(?:\s+:)?\s+(.+)$",
-        r"^écrit en ([\w\s]+?)(?:\s+:)?\s+(.+)$",  # Homonyme
-        r"^écrire en ([\w\s]+?)(?:\s+:)?\s+(.+)$",
-        r"^écriture en ([\w\s]+?)(?:\s+:)?\s+(.+)$",
-        
-        # Variations avec "dis"
-        r"^dis en ([\w\s]+?)(?:\s+:)?\s+(.+)$",
-        r"^dit en ([\w\s]+?)(?:\s+:)?\s+(.+)$",  # Homonyme
-        r"^dire en ([\w\s]+?)(?:\s+:)?\s+(.+)$",
-        
-        # Variations avec "convertis"
-        r"^convertis en ([\w\s]+?)(?:\s+:)?\s+(.+)$",
-        r"^convertit en ([\w\s]+?)(?:\s+:)?\s+(.+)$",  # Homonyme
-        r"^convertir en ([\w\s]+?)(?:\s+:)?\s+(.+)$",
-        
-        # Variations avec "mets"
-        r"^mets en ([\w\s]+?)(?:\s+:)?\s+(.+)$",
-        r"^met en ([\w\s]+?)(?:\s+:)?\s+(.+)$",  # Homonyme
-        r"^mettre en ([\w\s]+?)(?:\s+:)?\s+(.+)$",
-        
-        # Variations avec "comment dit-on"
-        r"^comment dit-on (.+) en ([\w\s]+)[\.!]?$",
-        r"^comment on dit (.+) en ([\w\s]+)[\.!]?$",
-        
-        # Variations avec "comment écrire"
-        r"^comment écrire (.+) en ([\w\s]+)[\.!]?$",
-        r"^comment écrit-on (.+) en ([\w\s]+)[\.!]?$"
-    ]
-    
-    for pattern in declencheurs:
-        match = re.search(pattern, texte.lower())
-        if match:
-            # Certains patterns ont la langue en premier, d'autres en second
-            if "comment dit-on" in pattern or "comment on dit" in pattern or "comment écrire" in pattern or "comment écrit-on" in pattern:
-                langue = match.group(2).strip()
-                texte_a_traduire = match.group(1).strip()
-            else:
-                langue = match.group(1).strip()
-                texte_a_traduire = match.group(2).strip()
-            
-            return langue, texte_a_traduire
-    
+    """(langue, texte à traduire) pour une traduction immédiate — « traduis en anglais bonjour »,
+    « comment dit-on au revoir en allemand » — ou None."""
+    texte = texte.strip()
+    texte_lower = texte.lower()
+    match = _RE_COMMENT.match(texte_lower) or _RE_DIRECTE.match(texte_lower)
+    if match:
+        return _nom_langue(match.group("langue")), _extrait(texte, match, "texte").strip(" .!?")
+    match = _RE_DIRECTE_INCONNUE.match(texte_lower)
+    if match:
+        return (match.group("langue").strip(" .!:;?,-"),
+                _extrait(texte, match, "texte").strip(" .!?"))
     return None
 
+
 def est_commande_fin_traduction(texte):
-    """
-    Détermine si le texte est une commande pour terminer le mode traduction
-    """
+    """Vrai si le texte termine le mode traduction. Les phrases génériques (« c'est tout »,
+    « ok ») ne comptent que seules : « … après tout c'est tout à fait normal » est à traduire."""
     phrases_arret = [
         # Variations avec "fin"
-        "fin de traduction", "fin de la traduction", "fin traduction", 
+        "fin de traduction", "fin de la traduction", "fin traduction",
         "fin de cette traduction", "fin de ma traduction", "fini de traduire",
-        "fini la traduction", "finis la traduction", "finir traduction", 
+        "fini la traduction", "finis la traduction", "finir traduction",
         "finir la traduction", "finir cette traduction",
-        
+
         # Variations avec "terminer"
-        "terminer traduction", "terminer la traduction", "termine traduction", 
+        "terminer traduction", "terminer la traduction", "termine traduction",
         "termine la traduction", "terminé la traduction", "terminé de traduire",
         "terminer cette traduction", "termine cette traduction",
-        
+
         # Variations avec "arrêter"
-        "arrêter traduction", "arrêter la traduction", "arrête traduction", 
+        "arrêter traduction", "arrêter la traduction", "arrête traduction",
         "arrête la traduction", "arrêté de traduire", "arrêté la traduction",
         "arrêter cette traduction", "arrête cette traduction",
-        
+
         # Variations avec "stop"
-        "stop traduction", "stop la traduction", "stopper traduction", 
+        "stop traduction", "stop la traduction", "stopper traduction",
         "stopper la traduction", "stop cette traduction",
-        
+
         # Commandes pour traduire
-        "traduire maintenant", "traduire tout", "traduire le texte", 
+        "traduire maintenant", "traduire tout", "traduire le texte",
         "traduis maintenant", "traduis tout", "traduis le texte",
         "traduit maintenant", "traduit tout", "traduit le texte",
-        
-        # Phrases de fin génériques
-        "c'est tout", "c'est fini", "c'est terminé", 
-        "j'ai fini", "j'ai terminé", "j'ai fini de dicter",
-        "j'ai terminé de dicter", "voilà c'est tout", "ça sera tout"
+        "j'ai fini de dicter", "j'ai terminé de dicter",
     ]
-    
-    # Phrases qui doivent correspondre exactement (et non être contenues)
-    phrases_exactes = ["c'est bon", "voilà", "terminé", "fini", "ok", "d'accord"]
-    
-    texte_lower = texte.lower().strip()
-    
-    # Vérifier si le texte contient une des phrases d'arrêt
-    for phrase in phrases_arret:
-        if phrase in texte_lower:
-            return True
-    
-    # Vérifier si le texte correspond exactement à une des phrases exactes
-    if texte_lower in phrases_exactes:
+    phrases_exactes = [
+        "c'est bon", "voilà", "terminé", "fini", "ok", "d'accord",
+        "c'est tout", "c'est fini", "c'est terminé", "j'ai fini", "j'ai terminé",
+        "voilà c'est tout", "voilà, c'est tout", "ça sera tout",
+    ]
+    texte_lower = texte.lower().strip().rstrip(".!?")
+    if any(phrase in texte_lower for phrase in phrases_arret):
         return True
-    
-    return False
+    return texte_lower in phrases_exactes
+
 
 def traduire_texte(langue, texte_a_traduire):
     """
@@ -364,20 +419,10 @@ def traduire_texte(langue, texte_a_traduire):
     print(f"Traduction en cours vers {langue}: {texte_a_traduire}")
     traduction = appeler_api_mistral(prompt)
     
-    # Nettoyer la traduction (enlever les guillemets si présents)
-    traduction = traduction.strip('"\'')
-    
-    # Copier la traduction dans le presse-papiers
-    try:
-        import pyperclip
-        pyperclip.copy(traduction)
-        print(f"Traduction copiée dans le presse-papiers: {traduction}")
-    except ImportError:
-        print("Module pyperclip non disponible, impossible de copier dans le presse-papiers")
-    except Exception as e:
-        print(f"Erreur lors de la copie dans le presse-papiers: {str(e)}")
-    
-    return traduction
+    # Nettoyer la traduction (enlever les guillemets si présents).
+    # La traduction n'est pas copiée dans le presse-papiers : elle est saisie dans
+    # l'application active, et la copie écrasait le presse-papiers de l'utilisateur.
+    return traduction.strip('"\'')
 
 def activer_mode_traduction(langue):
     """
@@ -412,13 +457,19 @@ def terminer_traduction():
     
     # Traduire le texte accumulé
     traduction = traduire_texte(langue, texte_a_traduire)
-    
+
+    if traduction.startswith("Erreur"):
+        # Le message est annoncé, jamais saisi dans l'application active. Le mode reste
+        # actif : le texte dicté est conservé, « traduis maintenant » suffira une fois la
+        # clé API configurée.
+        return f"{traduction} Votre texte dicté est conservé."
+
     # Écrire la traduction
     ecrire_texte_avec_accents(traduction)
-    
+
     # Désactiver le mode traduction
     set_translation_mode(False)
-    
+
     # Préparer le message de réponse
     reponse = f"Traduit en {langue} : {traduction}"
     
@@ -441,79 +492,33 @@ def executer_commande_traduction(texte):
     # Nettoyer le texte pour éviter les problèmes de reconnaissance
     texte = texte.strip()
     
-    # Si déjà en mode traduction, traiter le texte comme faisant partie de la traduction
-    # Cette vérification doit être faite en premier pour éviter d'interpréter des commandes
-    # pendant le mode traduction
+    # En mode traduction, tout ce qui est dit est à traduire, sauf la phrase de fin
     if get_translation_mode():
         if est_commande_fin_traduction(texte):
             print(f"Commande de fin de traduction détectée: {texte}")
             return terminer_traduction()
-        else:
-            return traiter_texte_traduction(texte)
-    
-    # Vérification rapide pour les commandes de traduction avec "écris/écrit en"
-    texte_lower = texte.lower()
-    if texte_lower.startswith(("écris en ", "écrit en ", "écrire en ", "écriture en ")):
-        langue = texte_lower.split("en ")[1].strip()
-        if langue:  # Si la langue est spécifiée
-            print(f"Commande de traduction avec 'écris/écrit en' détectée pour la langue: {langue}")
-            return activer_mode_traduction(langue)
-    
-    # Vérification supplémentaire pour les cas où "écris en" n'est pas au début
-    for declencheur in ["écris en ", "écrit en ", "écrire en ", "écriture en "]:
-        if declencheur in texte_lower:
-            parties = texte_lower.split(declencheur, 1)
-            if len(parties) > 1:
-                langue = parties[1].strip()
-                if langue:  # Si la langue est spécifiée
-                    print(f"Commande de traduction avec '{declencheur.strip()}' détectée pour la langue: {langue}")
-                    return activer_mode_traduction(langue)
-    
-    # Vérifier si c'est une commande de sélection (à ignorer)
-    if texte_lower.endswith('.'):
-        texte_lower = texte_lower[:-1].strip()
-        
-    # Liste des commandes de sélection à ignorer
-    commandes_selection = ["tout sélectionner", "sélectionner tout", "sélectionne tout", 
-                          "tout sélectionne", "select all", "sélectionnez tout", 
-                          "sélectionne le tout", "sélectionner le tout"]
-    
-    if texte_lower in commandes_selection:
-        return None
-    
-    # Vérification rapide pour les commandes de traduction simples
-    if texte_lower.startswith(("traduis en ", "traduit en ", "traduire en ", "traduction en ", 
-                              "écris en ", "écrit en ", "écrire en ", "écriture en ")):
-        langue = texte_lower.split("en ")[1].strip()
-        if langue:  # Si la langue est spécifiée
-            print(f"Commande de traduction simple détectée pour la langue: {langue}")
-            return activer_mode_traduction(langue)
-    
-    # Vérifier si c'est une commande pour démarrer le mode traduction
-    langue = est_commande_debut_traduction(texte)
-    if langue:
-        print(f"Commande de début de traduction détectée pour la langue: {langue}")
-        return activer_mode_traduction(langue)
-    
-    # Vérifier si c'est une commande de traduction directe
+        return traiter_texte_traduction(texte)
+
+    # Traduction immédiate (« traduis en anglais bonjour ») avant l'activation du mode :
+    # l'activation passait avant et prenait « anglais bonjour » pour une langue.
     resultat = est_commande_traduction(texte)
     if resultat:
         langue, texte_a_traduire = resultat
-        print(f"Commande de traduction directe détectée: langue={langue}, texte={texte_a_traduire}")
         traduction = traduire_texte(langue, texte_a_traduire)
-        
+
+        if traduction.startswith("Erreur"):
+            # Le message est annoncé, jamais saisi dans l'application active
+            return traduction
+
         # Écrire la traduction
         ecrire_texte_avec_accents(traduction)
-        
-        # Préparer le message de réponse
-        reponse = f"Traduit en {langue} : {traduction}"
-        
-        # Ne pas lire la réponse à haute voix pour éviter de perturber l'utilisateur
-        # if traduction and not traduction.startswith("Erreur:"):
-        #     ajouter_texte_a_lire(reponse)
-        
-        return reponse
-    
-    # Si aucune commande de traduction n'est reconnue, retourner None
+        return f"Traduit en {langue} : {traduction}"
+
+    langue = langue_du_mode_traduction(texte)
+    if langue:
+        print(f"Commande de début de traduction détectée pour la langue: {langue}")
+        return activer_mode_traduction(langue)
+
+        # Si aucune commande de traduction n'est reconnue, retourner None
     # pour indiquer que ce n'est pas une commande de traduction
     return None

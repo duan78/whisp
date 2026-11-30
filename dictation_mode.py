@@ -37,8 +37,12 @@ def traiter_dictee(texte):
     
     # Vérification plus souple si la commande est incluse dans un texte plus long
     texte_lower = texte.lower()
-    phrases_arret = ["fin de dictée", "terminer dictée", "arrêter dictée", "finir dictée", 
-                     "fin dictée", "stop dictée", "arrête dictée", "termine dictée"]
+    # Formes avec et sans article : « arrête la dictée », « stop la dictée » ne terminaient pas la dictée
+    phrases_arret = ["fin de dictée", "fin de la dictée", "fin de ma dictée",
+                     "terminer dictée", "terminer la dictée", "arrêter dictée", "arrêter la dictée",
+                     "finir dictée", "finir la dictée", "fin dictée",
+                     "stop dictée", "stop la dictée", "stoppe la dictée", "stopper la dictée",
+                     "arrête dictée", "arrête la dictée", "termine dictée", "termine la dictée"]
     
     for phrase in phrases_arret:
         if phrase in texte_lower:

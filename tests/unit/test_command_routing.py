@@ -13,6 +13,7 @@ import time
 from unittest.mock import MagicMock, patch
 
 import pytest
+import pyautogui
 
 import command_processor as cp
 import mot_declencheur
@@ -445,3 +446,15 @@ class TestMotDeclencheur:
         processeur._pile.enter_context(patch("mot_declencheur.extraire", side_effect=RuntimeError("panne")))
         processeur._sims["executer_commande_systeme"].return_value = "Il est 21:07"
         assert processeur.process_command("quelle heure est-il", source="voice") == "Il est 21:07"
+
+
+class TestArretDUrgence:
+    def test_fail_safe_interrompt_la_chaine(self, processeur):
+        """La souris dans un coin de l'écran interrompt l'automatisation : c'est l'arrêt
+        d'urgence de PyAutoGUI. Il est annoncé, et les handlers suivants ne sont pas essayés
+        (ils pourraient reprendre le déplacement interrompu)."""
+        processeur._sims["executer_commande_souris"].side_effect = pyautogui.FailSafeException()
+        resultat = processeur._executer("clique sur le bouton", "web")
+        assert "arrêt d'urgence" in resultat
+        processeur._sims["executer_commande_recherche"].assert_not_called()
+        processeur._sims["executer_commande_clavier"].assert_not_called()

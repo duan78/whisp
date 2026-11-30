@@ -19,6 +19,7 @@ except ImportError:
     print("Interface web non disponible")
 from config import get_dictation_mode, get_dictated_text, get_translation_mode
 from text_processing import ecrire_texte_avec_accents, nettoyer_commande, normaliser_commande
+import pyautogui
 
 # Import des optimisations Numba
 try:
@@ -490,6 +491,11 @@ class CommandProcessor:
                         if web_interface_available:
                             response_to_web(resultat)
                         return resultat
+                except pyautogui.FailSafeException:
+                    # Arrêt d'urgence de l'utilisateur : souris placée dans un coin de l'écran.
+                    # Les handlers suivants ne sont pas essayés.
+                    return ("Automatisation interrompue : la souris était dans un coin de l'écran "
+                            "(arrêt d'urgence). Ramenez-la au centre de l'écran pour continuer.")
                 except Exception as e:
                     # Récupérer le nom de la fonction pour le diagnostic
                     handler_name = commande_handler.__name__ if hasattr(commande_handler, "__name__") else str(commande_handler)
