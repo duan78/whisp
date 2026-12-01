@@ -140,92 +140,119 @@ def ecrire_texte_avec_accents(texte):
         return True
     return _coller(texte)
 
+# Mots dictés valant un symbole, du plus long au plus court. Chacun ne compte que comme mot
+# entier : « le point de vue » garde son point. Le troisième élément dit comment le symbole
+# est posé : « fermante » sans espace devant, « ouvrante » collé au mot qui suit, « espacee »
+# détaché des deux côtés, « colle » sans espace, « point » collé dans une adresse ou un nombre.
+_PONCTUATIONS_DICTEES = [
+    ("points? de suspension", "...", "fermante"),
+    ("point d['’]interrogation", "?", "fermante"),
+    ("point d['’]exclamation", "!", "fermante"),
+    ("point[- ]virgule", ";", "fermante"),
+    (r"point(?!\s+(?:de|du|des|d['’])\b)", ".", "point"),
+    ("virgule", ",", "fermante"),
+    (r"deux points(?!\s+(?:de|du|des|d['’])\b)", ":", "fermante"),
+    ("(?:nouvelle ligne|retour à la ligne|à la ligne)", "\n", "fermante"),
+    ("ouvre parenthèses?", "(", "ouvrante"),
+    ("ferme parenthèses?", ")", "fermante"),
+    ("ouvre guillemets?", "«", "espacee"),
+    ("ferme guillemets?", "»", "espacee"),
+    ("ouvre crochets?", "[", "ouvrante"),
+    ("ferme crochets?", "]", "fermante"),
+    ("ouvre accolades?", "{", "ouvrante"),
+    ("ferme accolades?", "}", "fermante"),
+    ("tiret du bas", "_", "colle"),
+    ("tiret", "-", "colle"),
+    ("pourcentage", "%", "fermante"),
+    ("arobase", "@", "colle"),
+    ("dièse", "#", "ouvrante"),
+    ("(?:esperluette|et commercial)", "&", "espacee"),
+    ("astérisque", "*", "colle"),
+    ("euros?", "€", "espacee"),
+    ("supérieur", ">", "espacee"),
+    ("inférieur", "<", "espacee"),
+    ("barre oblique inverse", "\\", "colle"),
+    ("barre oblique", "/", "colle"),
+    ("barre verticale", "|", "espacee"),
+    ("tilde", "~", "colle"),
+    ("accent circonflexe", "^", "colle"),
+    ("dollars?", "$", "ouvrante"),
+]
+
+# Fin d'une adresse dictée (« example point org ») : le point s'écrit alors sans espace
+_EXTENSIONS = {"com", "org", "fr", "net", "io", "dev", "ai", "co", "app", "info", "biz", "eu", "gov",
+               "edu", "gouv", "asso", "me", "tv", "us", "uk", "de", "es", "it", "nl", "be", "ch",
+               "ca", "jp", "cn", "ru", "xyz", "online", "tech"}
+
+
+def _dans_une_adresse(correspondance):
+    """Vrai si le mot dicté suit ou précède un élément d'adresse (extension, « @ », chiffre) :
+    « example point org » et « version 2 point 3 » s'écrivent sans espace."""
+    texte = correspondance.string
+    suivant = re.match(r"\s*([\wÀ-ÿ@.-]+)", texte[correspondance.end():])
+    precedent = re.search(r"([\wÀ-ÿ@.-]+)\s*$", texte[:correspondance.start(2)])
+    apres = suivant.group(1).lower() if suivant else ""
+    avant = precedent.group(1).lower() if precedent else ""
+    return (apres in _EXTENSIONS or avant in _EXTENSIONS or "@" in avant or avant.startswith("www")
+            or apres.isdigit() or avant.isdigit())
+
+
+def _poser_symbole(texte, expression, symbole, espacement):
+    """Remplace le mot dicté par son symbole, en résorbant les espaces qui l'entourent."""
+    def remplacement(correspondance):
+        avant, apres = correspondance.group(1), correspondance.group(3)
+        en_tete = correspondance.start(2) == 0
+        en_fin = correspondance.end(2) == len(correspondance.string)
+        apres = "\n" if "\n" in apres else (" " if apres else "")
+        if espacement == "point":
+            pose = "colle" if _dans_une_adresse(correspondance) else "fermante"
+        else:
+            pose = espacement
+        if pose == "fermante":
+            return symbole + apres
+        if pose == "ouvrante":
+            return avant + symbole + ("\n" if apres == "\n" else "")
+        if pose == "espacee":
+            return ("" if en_tete else " ") + symbole + ("" if en_fin else " ")
+        return symbole + ("\n" if apres == "\n" else "")
+
+    motif = re.compile(rf"(\s*)(?<!\w)({expression})(?!\w)(\s*)", re.IGNORECASE)
+    return motif.sub(remplacement, texte)
+
+
 def ameliorer_formatage(texte):
-    """Améliore le formatage du texte dicté"""
+    """Remplace les mots dictés de ponctuation et de symboles (« virgule », « point
+    d'interrogation », « arobase »…) et en déduit les majuscules.
+
+    Un mot ne compte que comme mot entier : « il n'est plus là », « le point de vue » et
+    les adresses déjà écrites (www.example.org) restent intacts ; « plus » ne devient « + »
+    qu'entre deux chiffres.
+    """
     if not texte:
         return texte
-    
-    # Mettre la première lettre en majuscule si c'est une phrase
-    if len(texte) > 0 and texte[0].isalpha():
-        texte = texte[0].upper() + texte[1:]
-    
-    # Remplacer les mots dictés pour la ponctuation
-    remplacements_ponctuation = {
-        " point ": ".",
-        " virgule ": ",",
-        " point d'interrogation ": "?",
-        " point d'exclamation ": "!",
-        " deux points ": ":",
-        " point-virgule ": ";",
-        " à la ligne ": "\n",
-        " nouvelle ligne ": "\n",
-        " retour à la ligne ": "\n",
-        " ouvre parenthèse ": " (",
-        " ferme parenthèse ": ") ",
-        " ouvre guillemets ": " « ",
-        " ferme guillemets ": " » ",
-        " ouvre crochet ": " [",
-        " ferme crochet ": "] ",
-        " ouvre accolade ": " {",
-        " ferme accolade ": "} ",
-        " tiret ": "-",
-        " tiret du bas ": "_",
-        " pourcentage ": "%",
-        " arobase ": "@",
-        " dièse ": "#",
-        " esperluette ": "&",
-        " et commercial ": "&",
-        " astérisque ": "*",
-        " plus ": "+",
-        " égal ": "=",
-        " dollar ": "$",
-        " euro ": "€",
-        " supérieur ": ">",
-        " inférieur ": "<",
-        " barre oblique ": "/",
-        " barre verticale ": "|",
-        " tilde ": "~",
-        " accent circonflexe ": "^",
-        " point point point ": "...",
-        " points de suspension ": "...",
-    }
-    
-    for mot, remplacement in remplacements_ponctuation.items():
-        texte = texte.replace(mot, remplacement)
-    
-    # Améliorer la ponctuation
-    # Insérer une espace après la ponctuation collée à une voyelle
-    # (artefact fréquent de la reconnaissance vocale : ".a" -> ". a")
-    for ponctuation in ['.', ',', ':', ';', '!', '?']:
-        texte = texte.replace(ponctuation + 'a', ponctuation + ' a')
-        texte = texte.replace(ponctuation + 'à', ponctuation + ' à')
-        texte = texte.replace(ponctuation + 'e', ponctuation + ' e')
-        texte = texte.replace(ponctuation + 'é', ponctuation + ' é')
-        texte = texte.replace(ponctuation + 'i', ponctuation + ' i')
-        texte = texte.replace(ponctuation + 'o', ponctuation + ' o')
-        texte = texte.replace(ponctuation + 'u', ponctuation + ' u')
-        texte = texte.replace(ponctuation + 'y', ponctuation + ' y')
-    
-    # Supprimer les espaces avant la ponctuation
-    for ponctuation in ['.', ',', ':', ';', '!', '?']:
-        texte = texte.replace(' ' + ponctuation, ponctuation)
-    
-    # Ajouter un espace après les guillemets ouvrants et avant les guillemets fermants
-    texte = texte.replace('«', '« ')
-    texte = texte.replace('»', ' »')
-    
-    # Corriger les espaces multiples
-    while '  ' in texte:
-        texte = texte.replace('  ', ' ')
-    
-    # Corriger les majuscules après les points
-    phrases = texte.split('. ')
-    for i in range(1, len(phrases)):
-        if phrases[i] and phrases[i][0].isalpha() and phrases[i][0].islower():
-            phrases[i] = phrases[i][0].upper() + phrases[i][1:]
-    texte = '. '.join(phrases)
-    
-    return texte
+
+    for expression, symbole, espacement in _PONCTUATIONS_DICTEES:
+        texte = _poser_symbole(texte, expression, symbole, espacement)
+
+    # Opérations dictées entre deux chiffres
+    texte = re.sub(r"(?<=\d)\s+plus\s+(?=\d)", " + ", texte)
+    texte = re.sub(r"(?<=\d)\s+moins\s+(?=\d)", " - ", texte)
+    texte = re.sub(r"(?<=\d)\s+égale?s?\s+(?=\d)", " = ", texte)
+
+    # Espaces : pas de double, pas avant une ponctuation fermante
+    texte = re.sub(r"[ \t]{2,}", " ", texte)
+    texte = re.sub(r"[ \t]+([,;:.!?)\]}…])", r"\1", texte)
+    texte = re.sub(r" *\n *", "\n", texte)
+    texte = texte.strip()
+
+    # Majuscule en tête (sauf adresse, courriel ou nom de fichier) et après une fin de phrase
+    debuts = [r"[.!?…]\s+", r"\n\s*"]
+    premier_mot = re.match(r"\S+", texte)
+    if not (premier_mot and re.search(r"@|\.(?=[a-z])", premier_mot.group(0), re.IGNORECASE)):
+        debuts.append(r"^")
+    return re.sub(r"(?:" + "|".join(debuts) + r")([a-zà-ÿ])",
+                  lambda m: m.group(0)[:-1] + m.group(1).upper(), texte)
+
 
 def nettoyer_commande(texte):
     """Nettoie une commande vocale pour la normalisation

@@ -125,9 +125,10 @@ def traiter_reponse_confirmation(texte):
     if not confirmation_en_cours:
         return False
     
-    # Vérifier si c'est une commande d'arrêt du TTS
-    if est_commande_arret_tts(texte):
-        # Ne pas traiter les commandes d'arrêt du TTS comme des réponses
+    # « stop », « tais-toi »… : on se tait, la question reste posée. « ok » et « d'accord »
+    # sont des confirmations à part entière.
+    if est_commande_arret_tts(texte) and not est_confirmation_positive(texte):
+        interrompre_lecture()
         return True
     
     # Log pour le débogage

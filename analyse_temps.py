@@ -15,15 +15,55 @@ import unicodedata
 # ---------------------------------------------------------------- nombres en lettres
 _UNITES = ["zéro", "un", "deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf", "dix",
            "onze", "douze", "treize", "quatorze", "quinze", "seize", "dix-sept", "dix-huit", "dix-neuf"]
+_DIZAINES = {2: "vingt", 3: "trente", 4: "quarante", 5: "cinquante", 6: "soixante"}
+
+
+def _en_lettres(n):
+    """Un nombre de 1 à 999 en lettres, sous sa forme canonique (« vingt et un »,
+    « soixante et onze », « quatre-vingt-un », « cent vingt »)."""
+    if n < 20:
+        return _UNITES[n]
+    if n < 70:
+        dizaine, unite = divmod(n, 10)
+        if unite == 0:
+            return _DIZAINES[dizaine]
+        return _DIZAINES[dizaine] + (" et un" if unite == 1 else f"-{_UNITES[unite]}")
+    if n < 80:
+        return "soixante et onze" if n == 71 else f"soixante-{_UNITES[n - 60]}"
+    if n < 100:
+        return "quatre-vingts" if n == 80 else f"quatre-vingt-{_UNITES[n - 80]}"
+    centaines, reste = divmod(n, 100)
+    debut = "cent" if centaines == 1 else f"{_UNITES[centaines]} cent"
+    if reste == 0:
+        return debut if centaines == 1 else debut + "s"
+    return f"{debut} {_en_lettres(reste)}"
+
+
+def _ajouter(mot, valeur):
+    """Retient un nombre écrit avec des traits d'union ou des espaces, et sa forme au féminin."""
+    formes = {mot, mot.replace("-", " ")}
+    for forme in list(formes):
+        if forme.endswith(" un"):
+            formes.add(forme[:-3] + " une")
+    for forme in formes:
+        _NOMBRES[forme] = valeur
+
+
 _NOMBRES = {mot: valeur for valeur, mot in enumerate(_UNITES)}
 _NOMBRES["une"] = 1
-for _dizaine, _valeur in (("vingt", 20), ("trente", 30), ("quarante", 40), ("cinquante", 50), ("soixante", 60)):
-    _NOMBRES[_dizaine] = _valeur
-    for _unite in range(1, 20):
-        for _lien in (" et ", "-", " "):
-            _NOMBRES[f"{_dizaine}{_lien}{_UNITES[_unite]}"] = _valeur + _unite
-            if _unite == 1:
-                _NOMBRES[f"{_dizaine}{_lien}une"] = _valeur + 1
+# 1 à 999, puis les multiples de cent et de mille : « deux cents », « deux mille »
+for _n in range(20, 1000):
+    _ajouter(_en_lettres(_n), _n)
+del _n
+# Formes entendues à l'oral, sans « s » : « quatre-vingt minutes », « deux cent »
+for _valeur, _mot in ((80, "quatre-vingt"), (200, "deux cent"), (300, "trois cent"), (400, "quatre cent"),
+                      (500, "cinq cent"), (600, "six cent"), (700, "sept cent"), (800, "huit cent"),
+                      (900, "neuf cent")):
+    _ajouter(_mot, _valeur)
+_NOMBRES["mille"] = 1000
+for _n in range(2, 10):
+    _NOMBRES[f"{_UNITES[_n]} mille"] = _n * 1000
+del _n
 
 # Les plus longues d'abord : « vingt-cinq » ne doit pas être coupé à « vingt »
 _NOMBRE = r"\d+|" + "|".join(re.escape(mot) for mot in sorted(_NOMBRES, key=len, reverse=True))

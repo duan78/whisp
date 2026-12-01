@@ -7,6 +7,8 @@ le dossier de l'assistant lui-même. Sans projet courant, la commande est refus�
 avec un message qui explique comment en choisir un.
 """
 
+import ntpath
+import posixpath
 import re
 import subprocess
 
@@ -36,11 +38,24 @@ def validate_git_url(url):
 
 
 def validate_branch_name(name):
-    """Valide un nom de branche Git (jamais d'option commençant par '-')"""
+    """Valide un nom de branche, d'étiquette ou de révision Git (jamais d'option
+    commençant par '-'). Un point y est permis (« v1.3 ») : seuls « .. » sont refusés."""
     if not name or len(name) > 255:
         return False
-    # Règles Git : pas de .., ~, ^, :, ?, *, [, espace, ni / en début ou fin
-    if re.search(r'[\.\.\~\^\:\?\*\[ ]|^/|/$', name) or name.startswith("-"):
+    # Règles Git : pas de .., ~, ^, :, ?, *, [, espace, « @{ », ni / en début ou fin
+    if re.search(r"\.\.|[~^:?*\[ \x00-\x1f]|^/|/$|//|@\{|\\\\", name) or name.startswith("-"):
+        return False
+    return True
+
+
+def validate_git_path(path):
+    """Valide un chemin d'indexation (« git add … ») : relatif au projet, sans option."""
+    if not path or len(path) > 4096 or path.startswith("-"):
+        return False
+    if re.search(r"[\x00-\x1f]", path) or ntpath.isabs(path) or posixpath.isabs(path):
+        return False
+    # Ni remontée hors du projet, ni composante « .. »
+    if any(morceau == ".." for morceau in re.split(r"[\\/]", path)):
         return False
     return True
 
@@ -84,13 +99,20 @@ def executer_commande_git(texte):
     texte = texte_original.lower()
 
     def branche(motif):
-        """Extrait et valide un nom de branche/fichier ; (nom, erreur)."""
+        """Extrait et valide un nom de branche ou de révision ; (nom, erreur)."""
+        return _argument(motif, validate_branch_name)
+
+    def chemin(motif):
+        """Extrait et valide un chemin de fichier à indexer ; (nom, erreur)."""
+        return _argument(motif, validate_git_path, "Chemin")
+
+    def _argument(motif, validation, nature="Nom"):
         correspondance = re.search(motif, texte_original, re.IGNORECASE)
         if not correspondance:
             return None, "Nom non spécifié"
         nom = correspondance.group(1).strip().strip('"\'')
-        if not validate_branch_name(nom):
-            return None, f"Nom invalide ou non autorisé : {nom}"
+        if not validation(nom):
+            return None, f"{nature} invalide ou non autorisé : {nom}"
         return nom, None
 
     # ===== COMMIT CONVENTIONNEL (avant « git commit », dont il contient la phrase) =====
@@ -133,10 +155,11 @@ def executer_commande_git(texte):
 
     # ===== STAGING ET COMMIT =====
     if "git add" in texte:
-        if "tout" in texte or "all" in texte:
+        # Mots entiers : « install.py » contient « all » et ajoutait tout le dépôt
+        if re.search(r"\b(?:tout|tous|all)\b", texte):
             ok, sortie = _git("add", "-A")
             return "Tous les fichiers ajoutés au staging" if ok else f"Ajout impossible : {_courte(sortie, 200)}"
-        nom, erreur = branche(r"git add\s+(\S+)")
+        nom, erreur = chemin(r"git add\s+(\S+)")
         if erreur:
             return erreur
         ok, sortie = _git("add", "--", nom)
@@ -165,8 +188,10 @@ def executer_commande_git(texte):
 
     # ===== BRANCHES =====
     if "git branch" in texte:
-        if any(mot in texte for mot in ("crée", "créer", "nouvelle", "nouveau")):
-            nom, erreur = branche(r"branch\s+(?:nomm[ée]e|appel[ée]e)?\s*[:\"]?(.+?)[\"]?$")
+        if any(mot in texte for mot in ("crée", "créer", "nouvelle", "nouveau",
+                                        "nommé", "nommée", "nommer", "appelé", "appelée", "appeler")):
+            # Le verbe de création ne fait pas partie du nom de la branche
+            nom, erreur = branche(r"branch\s+(?:(?:cr[ée]e[rz]?|nouvelle?|nomm[ée]e|appel[ée]e)\s+)*[\x22\x27]?(.+?)[\x22\x27]?$")
             if erreur:
                 return erreur
             ok, sortie = _git("branch", nom)
@@ -176,14 +201,14 @@ def executer_commande_git(texte):
         return f"Branches :\n{_courte(sortie)}" if ok else f"Affichage des branches impossible : {_courte(sortie, 200)}"
 
     if "git checkout" in texte or "git basculer" in texte or "git changer de branche" in texte:
-        nom, erreur = branche(r"(?:checkout|basculer|changer de branche)\s+(?:vers|sur)?\s*[:\"]?(.+?)[\"]?$")
+        nom, erreur = branche(r"(?:checkout|basculer|changer de branche)\s+(?:(?:vers|sur)\s+)*[\x22\x27]?(.+?)[\x22\x27]?$")
         if erreur:
             return erreur
         ok, sortie = _git("checkout", nom)
         return f"Basculé sur la branche {nom}" if ok else f"Basculement sur {nom} impossible : {_courte(sortie, 200)}"
 
     if "git merge" in texte:
-        nom, erreur = branche(r"merge\s+(?:avec|de)?\s*[:\"]?(.+?)[\"]?$")
+        nom, erreur = branche(r"merge\s+(?:(?:avec|de)\s+)*[\x22\x27]?(.+?)[\x22\x27]?$")
         if erreur:
             return erreur
         ok, sortie = _git("merge", "--no-edit", nom)

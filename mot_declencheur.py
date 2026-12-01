@@ -37,10 +37,12 @@ VARIANTES = {
 # Un mot : lettres (accentuées comprises), avec traits d'union et apostrophes internes
 _MOT_RE = re.compile(r"[^\W\d_]+(?:[-'’][^\W\d_]+)*", re.UNICODE)
 
-# Petits mots souvent placés autour du mot déclencheur (« Salut Whisp, s'il te plaît… »)
+# Petits mots souvent placés autour du mot déclencheur (« Salut Whisp, s'il te plaît… »).
+# Chacun ne compte que comme mot entier : sans cette frontière, « moins fort », « monte le
+# volume », « disque dur » ou « bonne nuit » perdaient leur première syllabe.
 _REMPLISSAGE_RE = re.compile(
     r"^(?:(?:hey|salut|bonjour|ok|okay|alors|bon|ben|euh|stp|svp|dis[- ]moi|dis|moi|"
-    r"s'il (?:te|vous) pla[îi]t)[\s,;:.!?-]*)+",
+    r"s'il (?:te|vous) pla[îi]t)(?!\w)[\s,;:.!?-]*)+",
     re.IGNORECASE,
 )
 _PONCTUATION_BORD = " \t\r\n,;:.!?-"
@@ -108,7 +110,7 @@ def _indice_mot(jetons, mot):
             if [j[0].lower() for j in jetons[i:i + len(cible)]] == cible:
                 return i
         return None
-    variantes = VARIANTES.get(mot, set())
+    variantes = VARIANTES.get(mot.lower(), set())
     cible = cible[0]
     for i, (mot_texte, _, _) in enumerate(jetons):
         minuscule = mot_texte.lower()

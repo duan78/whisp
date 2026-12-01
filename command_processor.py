@@ -229,14 +229,20 @@ class CommandProcessor:
         _log_command_to_web(texte)
 
         try:
+            # Un alias de la page Commandes vaut la phrase de référence de sa commande
+            # (« arrête de parler » → « stop »)
+            reference = phrase_de_reference(texte)
+
             # Vérification des réponses de confirmation en cours
             from exit_commands import confirmation_en_cours
             if confirmation_en_cours:
                 if traiter_reponse_confirmation(texte):
                     return "Traitement de la confirmation de sortie"
-                
-            # Vérifier d'abord si c'est une commande d'arrêt du TTS
-            if est_commande_arret_tts(texte):
+
+            # Une commande d'arrêt n'interrompt la lecture que si une lecture est réellement
+            # en cours. Sinon « ok », « merci » ou « pause » doivent pouvoir confirmer une
+            # sortie, terminer une traduction ou être dictés.
+            if lecture_en_cours() and est_commande_arret_tts(reference or texte):
                 interrompre_lecture()
                 # Retourner None pour que l'assistant continue d'écouter
                 # sans donner de réponse qui serait lue par le TTS
@@ -290,22 +296,10 @@ class CommandProcessor:
                 )
                 # Continuer malgré l'erreur
                 
-            # Si en mode dictée, vérifier d'abord si c'est une commande de fin
+            # Si en mode dictée, tout ce qui est dit passe par la dictée : le texte dit dans
+            # la même phrase que « fin de dictée » en fait partie
             if get_dictation_mode():
                 try:
-                    # Vérification spécifique pour les commandes de fin de dictée
-                    commande_normalisee, _ = normaliser_commande(texte)
-                    
-                    if commande_normalisee == "end_dictation":
-                        # Traitement prioritaire des commandes de fin
-                        from dictation_mode import terminer_dictee
-                        resultat = terminer_dictee(get_dictated_text())
-                        # Enregistrer la réponse dans l'interface web si disponible
-                        if web_interface_available:
-                            response_to_web(resultat)
-                        return resultat
-                    
-                    # Sinon, traiter comme dictée normale
                     resultat = traiter_dictee(texte)
                     # Enregistrer la réponse dans l'interface web si disponible
                     if web_interface_available:
@@ -323,8 +317,13 @@ class CommandProcessor:
                     if web_interface_available:
                         log_to_web("Erreur lors de la dictée. Veuillez réessayer.", "error")
                     return "Erreur lors de la dictée. Veuillez réessayer."
-            
-            # Sinon, vérifier si c'est une commande d'écriture
+
+            # Sans lecture à interrompre, « stop », « merci », « tais-toi »… ne sont pas des
+            # commandes : ils ne doivent ni arrêter l'assistant ni être prononcés.
+            if est_commande_arret_tts(reference or texte):
+                return None
+
+            # Commandes d'écriture (hors dictée)
             try:
                 resultat_ecriture = traiter_commande_ecriture(texte)
                 if resultat_ecriture:
@@ -451,7 +450,6 @@ class CommandProcessor:
             
             # Un alias de la page Commandes vaut la phrase de référence de sa commande
             # (« copie ça » → « copier »)
-            reference = phrase_de_reference(texte)
             if reference:
                 texte = reference
 

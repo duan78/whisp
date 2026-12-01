@@ -426,7 +426,9 @@ class TestMotDeclencheur:
         assert avec_mot.process_command("et maintenant ouvre le bloc-notes", source="voice") is None
 
     def test_stop_fonctionne_sans_le_mot(self, avec_mot):
+        """« stop » passe outre le mot déclencheur : une lecture en cours est interrompue."""
         avec_mot._pile.enter_context(patch.object(cp, "est_commande_arret_tts", return_value=True))
+        avec_mot._pile.enter_context(patch.object(cp, "lecture_en_cours", return_value=True))
         avec_mot.process_command("stop", source="voice")
         avec_mot._interrompre.assert_called_once()
 

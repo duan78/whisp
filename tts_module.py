@@ -673,6 +673,7 @@ piper_cache = {}                           # conservé pour compatibilité : le 
 _piper_verrou = threading.Lock()
 _piper_voice_chargee = None
 _piper_prechargement_lance = False
+_piper_prechargee_pour = None
 
 
 def import_piper_tts():
@@ -745,24 +746,31 @@ def load_piper_model(model_name=None, timeout=None):
         debut = time.time()
         try:
             chemin = telecharger_voix_piper(nom)
-            piper_voice = piper_tts.PiperVoice.load(chemin)
+            voix = piper_tts.PiperVoice.load(chemin)
         except Exception as e:
             piper_voice = None
             _piper_voice_chargee = None
             raise RuntimeError(f"Impossible de charger la voix Piper {nom} : {e}") from e
+        if not model_name and nom != piper_model_name:
+            # La voix voulue a changé pendant le chargement : on ne l'impose pas.
+            return None
+        piper_voice = voix
         _piper_voice_chargee = nom
-        piper_model_name = nom
+        if model_name:
+            piper_model_name = nom
         logger.info(f"Voix Piper {nom} chargée en {time.time() - debut:.1f}s")
         return piper_voice
 
 
 def precharger_piper():
-    """Charge la voix Piper en arrière-plan (une seule fois)."""
-    global _piper_prechargement_lance
+    """Charge en arrière-plan la voix Piper voulue : une fois par voix, un changement
+    de voix relance le préchargement."""
+    global _piper_prechargement_lance, _piper_prechargee_pour
     with _etat_lock:
-        if _piper_prechargement_lance:
+        if _piper_prechargement_lance and _piper_prechargee_pour == piper_model_name:
             return
         _piper_prechargement_lance = True
+        _piper_prechargee_pour = piper_model_name
 
     def precharger():
         try:
@@ -858,14 +866,16 @@ def lire_texte_edge_tts(texte):
     if edge_tts is None:
         raise MoteurIndisponible("edge-tts n'est pas installé (pip install edge-tts)")
     facteur = _facteur_vitesse("edge_tts")
-    chemin = _chemin_cache("edge_tts", f"{edge_tts_voice}|{facteur}|{_volume}|{texte}", "mp3")
+    # Le volume n'entre ni dans la synthèse ni dans la clé du cache : il est appliqué une
+    # seule fois, à la lecture (le demander aussi au service l'appliquait deux fois).
+    chemin = _chemin_cache("edge_tts", f"{edge_tts_voice}|{facteur}|{texte}", "mp3")
     if not (chemin.exists() and chemin.stat().st_size > 0):
         temporaire = _fichier_temporaire("mp3")
         try:
             communication = edge_tts.Communicate(
                 texte, edge_tts_voice,
                 rate=f"{round((facteur - 1) * 100):+d}%",
-                volume=f"{round((_volume - 1) * 100):+d}%",
+                volume="+0%",
             )
             asyncio.run(asyncio.wait_for(communication.save(str(temporaire)), timeout=60))
             if not temporaire.exists() or temporaire.stat().st_size == 0:
@@ -1386,8 +1396,9 @@ def arreter_tts_immediatement():
 
 
 def est_commande_arret_tts(texte):
-    """Vérifie si le texte est une commande d'arrêt de la lecture vocale."""
-    texte_lower = (texte or "").lower().strip()
+    """Vérifie si le texte est une commande d'arrêt de la lecture vocale (phrase exacte ;
+    la ponctuation finale ajoutée par certains moteurs est ignorée)."""
+    texte_lower = " ".join((texte or "").lower().strip().strip(".,!?…").split())
     commandes_arret_exactes = [
         "stop", "arrête", "pause", "ok", "j'ai compris",
         "ça suffit", "c'est bon", "merci", "tais-toi",
