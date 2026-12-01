@@ -8,8 +8,11 @@ import json
 import threading
 import queue
 import time
+from collections import deque
 import numpy as np
 from typing import Optional, Callable, Dict, Any
+
+from core.chemins import RACINE_APPLICATION
 
 # Imports conditionnels. L'import de sounddevice initialise PortAudio : il échoue sans
 # serveur audio (ex. « PulseAudio_Initialize: Can't connect to server » sur un Linux sans
@@ -29,6 +32,29 @@ try:
     VOSK_AVAILABLE = True
 except ImportError:
     VOSK_AVAILABLE = False
+
+# Audio conservé avant le premier mot d'une phrase, pour que l'échantillon enregistré
+# commence au début de la parole (1 s à 16 kHz, 16 bits, mono)
+PRE_BUFFER_OCTETS = 16000 * 2
+
+
+def _assistant_parle():
+    """Vrai pendant une lecture de l'assistant et juste après : le micro risque alors de
+    réentendre sa voix dans les haut-parleurs."""
+    try:
+        from tts_module import echo_possible
+        return echo_possible()
+    except Exception:
+        return False
+
+
+def _enregistrement_demande():
+    """Vrai si l'utilisateur a coché « Enregistrer les phrases entendues »."""
+    try:
+        from speech_recognition_module import stt_settings
+        return stt_settings.get("record_samples") is True
+    except Exception:
+        return False
 
 
 class VoskSTTEngine:
@@ -67,6 +93,11 @@ class VoskSTTEngine:
         self.stream = None
         self.process_thread = None
         self.device = None  # Périphérique d'entrée effectif (None = défaut)
+        self._pre_buffer = deque()      # dernière seconde entendue
+        self._audio_phrase = []         # audio de la phrase en cours (si enregistrement demandé)
+        self._debut_phrase = None
+        self._echo_ignore = False       # l'écho de l'assistant est en cours d'être ignoré
+        self._garder_audio = False      # échantillon de la phrase conservé (option record_samples)
 
         # Charger le modèle
         self._load_model()
@@ -78,10 +109,14 @@ class VoskSTTEngine:
             self.model = vosk.Model(self.model_path)
             print(f"Modèle Vosk chargé depuis: {self.model_path}")
         else:
-            # Chercher dans les emplacements par défaut
+            # Chercher dans les emplacements par défaut : le dossier models/ de l'application
+            # (où qu'elle soit lancée), puis ceux du dossier courant et du dossier personnel
+            dossier_modeles = os.path.join(RACINE_APPLICATION, "models")
             possible_paths = [
-                "models/vosk-model-fr-0.22",  # Modèle français
-                "models/vosk-model-small-fr-0.22",  # Modèle français léger
+                os.path.join(dossier_modeles, "vosk-model-fr-0.22"),          # Modèle français
+                os.path.join(dossier_modeles, "vosk-model-small-fr-0.22"),   # Modèle français léger
+                "models/vosk-model-fr-0.22",
+                "models/vosk-model-small-fr-0.22",
                 os.path.expanduser("~/.vosk/vosk-model-fr-0.22"),
                 "vosk-model-fr-0.22",
             ]
@@ -120,22 +155,51 @@ class VoskSTTEngine:
                 # Récupérer l'audio de la queue
                 audio_data = self.audio_queue.get(timeout=0.5)
 
+                if _assistant_parle():
+                    # L'assistant parle, ou vient de finir : sa propre voix ne doit pas être
+                    # retranscrite. Son écho est ignoré et ce qui précède est oublié.
+                    if not self._echo_ignore:
+                        self.recognizer.Reset()
+                        self._echo_ignore = True
+                    self._pre_buffer.clear()
+                    self._audio_phrase.clear()
+                    self._debut_phrase = None
+                    continue
+                self._echo_ignore = False
+
+                self._pre_buffer.append(audio_data)
+                octets = sum(len(bloc) for bloc in self._pre_buffer)
+                while octets > PRE_BUFFER_OCTETS and len(self._pre_buffer) > 1:
+                    octets -= len(self._pre_buffer.popleft())
+
                 # Reconnaissance avec Vosk
                 if self.recognizer.AcceptWaveform(audio_data):
                     result = json.loads(self.recognizer.Result())
                     text = result.get('text', '').strip()
 
                     if text:
+                        fin = time.monotonic()
                         self.result_queue.put({
                             'type': 'final',
-                            'text': text
+                            'text': text,
+                            'latence': (fin - self._debut_phrase) if self._debut_phrase else None,
+                            'audio': b"".join(self._audio_phrase) if self._audio_phrase else None,
                         })
+                    self._debut_phrase = None
+                    self._audio_phrase.clear()
                 else:
                     # Résultat partiel (optionnel)
                     partial = json.loads(self.recognizer.PartialResult())
                     partial_text = partial.get('partial', '').strip()
 
                     if partial_text:
+                        if self._debut_phrase is None:
+                            self._debut_phrase = time.monotonic()
+                            self._garder_audio = _enregistrement_demande()
+                            if self._garder_audio:
+                                self._audio_phrase.extend(self._pre_buffer)
+                        if self._garder_audio and sum(len(bloc) for bloc in self._audio_phrase) < 2 * 16000 * 60:
+                            self._audio_phrase.append(audio_data)
                         self.result_queue.put({
                             'type': 'partial',
                             'text': partial_text
@@ -227,6 +291,14 @@ class VoskSTTEngine:
 
         self.is_running = True
 
+        # Rien de ce qui a été entendu avant l'arrêt ne doit être retranscrit
+        self.audio_queue = queue.Queue()
+        self.result_queue = queue.Queue()
+        self._pre_buffer.clear()
+        self._audio_phrase.clear()
+        self._debut_phrase = None
+        self._echo_ignore = False
+
         # Créer le recognizer
         self.recognizer = vosk.KaldiRecognizer(self.model, self.sample_rate)
 
@@ -266,6 +338,7 @@ class VoskSTTEngine:
                 result = self.result_queue.get(timeout=0.5)
 
                 if result['type'] == 'final' and result['text']:
+                    self._relever(result)
                     # Appeler le callback avec le texte final
                     callback(result['text'])
 
@@ -274,6 +347,30 @@ class VoskSTTEngine:
             except Exception as e:
                 print(f"Erreur lors du traitement des résultats: {e}")
                 continue
+
+        # Une phrase reconnue juste avant l'arrêt est quand même remise
+        while True:
+            try:
+                result = self.result_queue.get_nowait()
+            except queue.Empty:
+                return
+            if result['type'] == 'final' and result['text']:
+                self._relever(result)
+                callback(result['text'])
+
+    @staticmethod
+    def _relever(result):
+        """Métriques et échantillon de fine-tuning, comme pour les autres moteurs."""
+        try:
+            from speech_recognition_module import save_audio_for_fine_tuning, update_stt_metrics
+            audio = result.get('audio')
+            update_stt_metrics("vosk", success=True, latency=result.get('latence') or 0,
+                               audio_duration=len(audio) / (2 * 16000) if audio else 0,
+                               text=result['text'])
+            if audio:
+                save_audio_for_fine_tuning(audio, result['text'], "vosk", sample_rate=16000)
+        except Exception as e:
+            print(f"Métriques de la reconnaissance indisponibles : {e}")
 
     def get_result(self, timeout: float = None) -> Optional[Dict[str, Any]]:
         """
@@ -318,14 +415,15 @@ class VoskSTTEngine:
         sd.wait()
 
         # Convertir en int16
-        audio_data = (recording * 32768).astype(np.int16)
+        audio_data = np.clip(recording * 32768, -32768, 32767).astype(np.int16)
 
-        # Reconnaître
+        # Reconnaître : une phrase non suivie d'assez de silence doit être finalisée,
+        # sinon elle est perdue
         if self.recognizer.AcceptWaveform(audio_data.tobytes()):
             result = json.loads(self.recognizer.Result())
-            return result.get('text', '').strip()
-
-        return None
+        else:
+            result = json.loads(self.recognizer.FinalResult())
+        return result.get('text', '').strip() or None
 
     def stop_listening(self, wait_for_stop: bool = False):
         """Arrête l'écoute.

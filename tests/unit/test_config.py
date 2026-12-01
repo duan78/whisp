@@ -66,13 +66,14 @@ class TestWhispConfig:
         assert config.get_translation_text() == "Text to translate"
 
     def test_stt_engine(self):
-        """Test la gestion du moteur STT"""
+        """Test la gestion du moteur STT : « vosk » (hors ligne) est le moteur par défaut"""
         config = WhispConfig()
-        assert config.get_stt_engine() == "speechrecognition"
-
-        result = config.set_stt_engine("vosk")
-        assert result == True
         assert config.get_stt_engine() == "vosk"
+
+        result = config.set_stt_engine("whisper")
+        assert result == True
+        assert config.get_stt_engine() == "whisper"
+        config.set_stt_engine("vosk")   # restauré pour les tests suivants
 
     def test_stt_engine_invalid(self):
         """Test qu'un moteur STT invalide est rejeté"""
@@ -80,7 +81,7 @@ class TestWhispConfig:
         result = config.set_stt_engine("invalid_engine")
         assert result == False
         # Le moteur ne doit pas avoir changé
-        assert config.get_stt_engine() == "speechrecognition"
+        assert config.get_stt_engine() == "vosk"
 
     def test_thread_safety_running(self):
         """Test la thread-safety de l'état running"""

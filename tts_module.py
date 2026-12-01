@@ -391,6 +391,25 @@ def _set_speaking(valeur):
     global tts_is_speaking
     with _etat_lock:
         tts_is_speaking = valeur
+        if not valeur:
+            _armer_garde_echo()
+
+
+# Une lecture terminée, le micro ignore encore ce temps : les haut-parleurs et la salle
+# rendent la fin de la voix de l'assistant, que la reconnaissance finalisait ~0,5 s après.
+GARDE_ECHO_S = 0.6
+_garde_echo_jusqu_a = 0.0
+
+
+def _armer_garde_echo():
+    global _garde_echo_jusqu_a
+    _garde_echo_jusqu_a = time.monotonic() + GARDE_ECHO_S
+
+
+def echo_possible():
+    """Vrai pendant une lecture et juste après : le micro risque alors de réentendre la voix
+    de l'assistant dans les haut-parleurs."""
+    return lecture_en_cours() or time.monotonic() < _garde_echo_jusqu_a
 
 
 def lecture_en_cours():

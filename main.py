@@ -97,28 +97,27 @@ def load_speech_recognition_module():
         # Import conditionnel pour éviter les erreurs d'importation
         from speech_recognition_module import setup_recognition, start_continuous_listening
         from speech_recognition_module import arreter_threads_reconnaissance as real_arreter_threads
+        from speech_recognition_module import moteur_au_demarrage
         # Remplacer la fonction de secours par la vraie fonction
         arreter_threads_reconnaissance = real_arreter_threads
-        return setup_recognition, start_continuous_listening
+        return setup_recognition, start_continuous_listening, moteur_au_demarrage
     except Exception as e:
         print(f"Erreur lors de l'importation du module de reconnaissance vocale: {e}")
         print("Tentative de correction...")
         
-        # Forcer l'utilisation de SpeechRecognition
-        from config import set_stt_engine
-        set_stt_engine("speechrecognition")
-        
-        # Réessayer l'importation
+        # Réessayer l'importation. Le moteur enregistré n'est pas modifié : l'ancienne
+        # correction forçait « speechrecognition » (audio envoyé à Google) dans la base.
         try:
             from speech_recognition_module import setup_recognition, start_continuous_listening
             from speech_recognition_module import arreter_threads_reconnaissance as real_arreter_threads
+            from speech_recognition_module import moteur_au_demarrage
             # Remplacer la fonction de secours par la vraie fonction
             arreter_threads_reconnaissance = real_arreter_threads
-            return setup_recognition, start_continuous_listening
+            return setup_recognition, start_continuous_listening, moteur_au_demarrage
         except Exception as e:
             print(f"Échec de la réimportation: {e}")
             print("Utilisation de fonctions de secours")
-            return None, None
+            return None, None, None
 
 def _traiter_texte_reconnu(texte):
     """Transmet à l'assistant une phrase reconnue par le moteur Vosk"""
@@ -148,22 +147,28 @@ def demarrer_ecoute():
     """Démarre l'écoute vocale. True si l'assistant écoute.
 
     Avec Vosk (moteur hors ligne, sans PyAudio), le moteur est conservé pour
-    pouvoir suspendre et reprendre l'écoute sans rouvrir le micro.
+    pouvoir suspendre et reprendre l'écoute sans rouvrir le micro ni recharger
+    le modèle.
     """
     with ecoute_verrou:
         if ecoute["ecoute_demarree"]:
             return True
-        setup_recognition, start_continuous_listening = load_speech_recognition_module()
+        setup_recognition, start_continuous_listening, moteur_voulu = load_speech_recognition_module()
         if setup_recognition is None:
             log_to_web("Impossible de charger le module de reconnaissance vocale.", "error")
             return False
 
         print("Initialisation du système de reconnaissance vocale...")
-        try:
-            recognizer, microphone, stop_listening_fn = setup_recognition()
-        except Exception as e:
-            log_to_web(f"Initialisation de la reconnaissance vocale impossible : {e}", "error")
-            return False
+        moteur_conserve = ecoute["moteur"] if moteur_voulu() == "vosk" else None
+        if moteur_conserve is not None:
+            # Reprise après pause, ou nouvelle tentative : le modèle Vosk est déjà chargé
+            microphone, recognizer = moteur_conserve, None
+        else:
+            try:
+                recognizer, microphone, stop_listening_fn = setup_recognition()
+            except Exception as e:
+                log_to_web(f"Initialisation de la reconnaissance vocale impossible : {e}", "error")
+                return False
         if microphone is None:
             return False
 
@@ -187,7 +192,13 @@ def demarrer_ecoute():
         except Exception as e:
             # Micro absent, occupé ou pilote récalcitrant : l'assistant reste utilisable
             # depuis l'interface web, et une nouvelle tentative sera faite plus tard.
-            ecoute["moteur"] = None
+            if moteur_conserve is None:
+                ecoute["moteur"] = None          # moteur défaillant tout juste créé
+            else:
+                try:
+                    moteur_conserve.stop_listening()   # modèle conservé, flux refermé
+                except Exception:
+                    pass
             ecoute["stop"] = None
             logger.debug(f"Écoute vocale indisponible : {e}")
             global _echec_ecoute_signale
@@ -209,10 +220,18 @@ def redemarrer_ecoute(moteur):
             # Le moteur universel Vosk fonctionne sans PyAudio : c'est lui qu'on relance
             if demarrer_ecoute():
                 return True
+        # Un autre moteur : le moteur Vosk conservé ne doit plus servir à la reprise
+        ecoute["moteur"] = None
         try:
             from speech_recognition_module import redemarrer_reconnaissance_vocale
-            return bool(redemarrer_reconnaissance_vocale(command_processor))
+            if not redemarrer_reconnaissance_vocale(command_processor):
+                return False
+            # L'écoute héritée tourne : sans ce drapeau, la boucle de surveillance croyait
+            # le micro arrêté et relançait un moteur Vosk en parallèle.
+            ecoute["ecoute_demarree"] = True
+            return True
         except Exception as e:
+            ecoute["ecoute_demarree"] = False
             log_to_web(f"Redémarrage de la reconnaissance vocale impossible : {e}", "error")
             return False
 

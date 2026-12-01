@@ -49,8 +49,10 @@ class WhispConfig:
     mode_dictee: bool = False
     mode_traduction: bool = False
 
-    # Moteurs
-    stt_engine: str = "speechrecognition"  # Options: "speechrecognition", "nemo", "whisper", "vosk", "whisper_ct2"
+    # Moteurs. « vosk » est le moteur de reconnaissance par défaut : hors ligne, il est le
+    # seul utilisé tant que l'utilisateur n'en choisit pas un autre (voir
+    # speech_recognition_module.moteur_au_demarrage).
+    stt_engine: str = "vosk"  # Options: "vosk", "speechrecognition", "whisper", "whisper_ct2", "whisper_french"
     tts_engine: str = "gtts"
 
     # Configuration Audio Backend

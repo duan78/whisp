@@ -2020,12 +2020,61 @@ def update_stt_metrics(engine, success=True, latency=0, audio_duration=0, text="
     except Exception as e:
         print(f"Erreur lors de la notification des métriques à l'interface web: {e}")
 
+# Moteurs de la première génération (Whisper et ses variantes), lancés par leurs propres
+# fonctions de configuration
+MOTEURS_HERITES = ("whisper", "whisper_ct2", "whisper_french")
+
+
+def _choix_du_moteur_confirme():
+    try:
+        from config import get_preference
+        return get_preference("stt_engine_confirme", False) is True
+    except Exception:
+        return False
+
+
+def moteur_au_demarrage():
+    """Le moteur de reconnaissance que le démarrage lance réellement.
+
+    « vosk » est le moteur par défaut : hors ligne, c'est le seul utilisé tant que
+    l'utilisateur n'a pas choisi autre chose. Un moteur hérité s'applique dès qu'il est
+    enregistré. « speechrecognition » — qui envoie l'audio à Google en clair — n'est honoré
+    qu'après un choix explicite (préférence « stt_engine_confirme ») : c'était la valeur par
+    défaut historique, jamais décidée par l'utilisateur.
+    """
+    moteur = (get_stt_engine() or "").lower()
+    if moteur in MOTEURS_HERITES:
+        return moteur
+    if moteur == "speechrecognition" and _choix_du_moteur_confirme():
+        return moteur
+    return "vosk"
+
+
+def _premier_backend_fonctionnel(backend, noms_autorises):
+    """Premier backend de la liste, disponible et initialisable, parmi `noms_autorises`."""
+    for candidat in backend.backends:
+        if candidat.name not in noms_autorises:
+            continue
+        try:
+            if not candidat.is_available():
+                continue
+            succes, moteur = candidat.setup()
+            if succes:
+                backend.current_backend = candidat
+                backend.current_engine = moteur
+                return candidat
+        except Exception as e:
+            print(f"Backend {candidat.name} indisponible : {e}")
+    return None
+
+
 def setup_recognition_universal():
     """
     Configure et initialise le système de reconnaissance vocale avec backend universel.
 
-    Cette fonction utilise le système de backend universel qui détecte automatiquement
-    le meilleur backend disponible (Vosk + sounddevice, sounddevice + Google, PyAudio, etc.)
+    Le moteur lancé est celui de `moteur_au_demarrage` : Vosk (hors ligne) par défaut, un
+    moteur hérité s'il est enregistré, ou Google s'il a été expressément choisi. Aucun
+    service en ligne n'est jamais un repli silencieux.
 
     Returns:
         Tuple: (recognizer, microphone, stop_function)
@@ -2071,8 +2120,21 @@ def setup_recognition_universal():
         if b.get('error'):
             print(f"      Erreur: {b['error']}")
 
-    # Sélectionner et initialiser le meilleur backend
-    best_backend = backend.get_best_backend()
+    moteur = moteur_au_demarrage()
+    if moteur in MOTEURS_HERITES:
+        print(f"\nMoteur enregistré : {moteur}")
+        resultat = setup_recognition_legacy()
+        if resultat[1] is not None:
+            return resultat
+        print("Le moteur enregistré n'a pas pu démarrer : repli sur Vosk (hors ligne).")
+
+    # Jamais de repli silencieux vers un service en ligne : les moteurs qui envoient l'audio
+    # à Google ne servent que s'ils ont été choisis
+    if moteur == "speechrecognition":
+        autorises = ('sounddevice_google', 'pyaudio_google')
+    else:
+        autorises = ('vosk_sounddevice',)
+    best_backend = _premier_backend_fonctionnel(backend, autorises)
 
     if best_backend is None or best_backend.name == 'web_only':
         print("\n⚠️ Aucun backend audio fonctionnel")

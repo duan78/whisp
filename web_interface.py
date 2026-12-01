@@ -39,7 +39,8 @@ from config import (
     get_mistral_api_key, set_mistral_api_key
 )
 from tts_module import obtenir_moteur_tts, definir_moteur_tts
-from speech_recognition_module import get_stt_metrics, reset_stt_metrics
+# Les métriques de la reconnaissance viennent de speech_recognition_module, lourd à importer
+# (PortAudio, Vosk, scan CUDA) : il est chargé à la demande, dans les routes qui en ont besoin.
 
 # Security modules - lazy loaded (only imported when needed)
 security_available = False
@@ -520,7 +521,7 @@ def status():
         "last_command": assistant_state["last_command"],
         "last_response": assistant_state["last_response"],
         "logs": assistant_state["logs"][-20:],  # Retourner seulement les 20 derniers logs
-        "stt_engine": get_stt_engine(),
+        "stt_engine": _moteur_stt_effectif(),
         "tts_engine": tts_engine,
         "coqui_model": coqui_model_info
     })
@@ -542,7 +543,7 @@ def toggle():
         "paused": nouvel_etat,
         "last_command": assistant_state["last_command"],
         "last_response": assistant_state["last_response"],
-        "stt_engine": get_stt_engine(),
+        "stt_engine": _moteur_stt_effectif(),
         "tts_engine": obtenir_moteur_tts()
     }
     publish_web_message(json.dumps({"type": "status", "data": status_data}))
@@ -663,6 +664,16 @@ def _modele_vosk_disponible():
         return False
 
 
+def _moteur_stt_effectif():
+    """Le moteur de reconnaissance réellement écouté (le moteur enregistré, quand c'est un
+    choix de l'utilisateur ; « vosk » sinon)."""
+    try:
+        from speech_recognition_module import moteur_au_demarrage
+        return moteur_au_demarrage()
+    except Exception:
+        return get_stt_engine()
+
+
 @app.post('/change_stt_engine')
 @app.post('/set_stt_engine')  # Route alternative pour compatibilité
 def change_stt_engine_route():
@@ -683,14 +694,18 @@ def change_stt_engine_route():
         add_log(f"Moteur STT {moteur} refusé : {probleme}", "warning")
         return jsonify({"success": False, "error": probleme})
 
-    if get_stt_engine() == moteur:
+    if _moteur_stt_effectif() == moteur:
         add_log(f"Le moteur STT est déjà configuré sur {NOMS_MOTEURS_STT[moteur]}", "info")
         return jsonify({"success": True, "engine": moteur})
 
     moteur_precedent = get_stt_engine()
+    from config import get_preference, save_preference
+    choix_confirme_avant = get_preference("stt_engine_confirme", False)
     add_log(f"Changement du moteur STT vers {NOMS_MOTEURS_STT[moteur]}…", "info")
     if not set_stt_engine(moteur):
         return jsonify({"success": False, "error": f"Échec du changement de moteur STT vers {moteur}"})
+    # C'est un choix de l'utilisateur : le moteur enregistré sera honoré au prochain démarrage
+    save_preference("stt_engine_confirme", True)
 
     if _redemarrer_ecoute is not None:
         succes = bool(_redemarrer_ecoute(moteur))
@@ -705,6 +720,7 @@ def change_stt_engine_route():
 
     if not succes:
         set_stt_engine(moteur_precedent)
+        save_preference("stt_engine_confirme", choix_confirme_avant is True)
         add_log(f"Échec du redémarrage : retour au moteur {NOMS_MOTEURS_STT[moteur_precedent]}", "error")
         return jsonify({"success": False,
                         "error": "Échec du redémarrage de la reconnaissance vocale. "
@@ -722,7 +738,7 @@ def get_stt_engines():
         probleme = _verifier_moteur_stt(moteur)
         moteurs.append({"id": moteur, "nom": NOMS_MOTEURS_STT[moteur],
                         "disponible": probleme is None, "raison": probleme or "",
-                        "actif": moteur == get_stt_engine()})
+                        "actif": moteur == _moteur_stt_effectif()})
     return jsonify({"success": True, "moteurs": moteurs})
 
 
@@ -841,6 +857,7 @@ def get_stt_metrics_route():
                 return jsonify({"success": False, "error": str(e)})
         else:
             # Récupérer les métriques actuelles depuis la base de données
+            from speech_recognition_module import get_stt_metrics
             metrics = get_stt_metrics(from_db=True)
             return jsonify({
                 "success": True,
@@ -941,6 +958,7 @@ def get_errors():
 def reset_metrics():
     """Réinitialise les métriques de performance STT"""
     try:
+        from speech_recognition_module import reset_stt_metrics
         reset_stt_metrics()
         add_log("Métriques STT réinitialisées", "info")
         return jsonify({"success": True})
@@ -950,7 +968,7 @@ def reset_metrics():
 @app.post('/restart_recognition')
 def restart_recognition():
     """Redémarre la reconnaissance vocale avec le moteur configuré"""
-    moteur = get_stt_engine()
+    moteur = _moteur_stt_effectif()
     if _redemarrer_ecoute is not None:
         succes = bool(_redemarrer_ecoute(moteur))
     else:
@@ -1356,6 +1374,7 @@ def get_all_config():
         # Importer les modules nécessaires
         from config import get_all_preferences, get_stt_engine, get_running
         from tts_module import obtenir_moteur_tts, get_coqui_models, get_current_coqui_model
+        from speech_recognition_module import get_stt_metrics
 
         # Use concurrent execution for I/O-bound operations
         # These operations can run in parallel since they're independent
@@ -1382,7 +1401,7 @@ def get_all_config():
             logs = []
 
         # Récupérer les informations sur les moteurs et paramètres STT
-        stt_engine = get_stt_engine()
+        stt_engine = _moteur_stt_effectif()
         tts_engine = obtenir_moteur_tts()
 
         # Récupérer les paramètres STT
