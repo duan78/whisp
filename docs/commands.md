@@ -258,7 +258,7 @@ présentation` ; `ouvre word`, `ouvre excel`, `ouvre powerpoint`, `ouvre outlook
 
 | À dire | Effet |
 | --- | --- |
-| `active la grille vocale` | Grille de 9 zones sur l'écran |
+| `active la grille vocale` | Découpe l'écran en 9 zones, désignées à l'oral (aucune grille n'est dessinée) |
 | `5`, `grille 5`, `zone 5` | Choisit une zone (deux niveaux successifs) |
 | `désactive la grille` | Ferme la grille |
 | `défiler vers le haut`, `défiler vers le bas` | Défilement (la quantité est celle dite : `défiler vers le bas 5`) |
@@ -352,8 +352,9 @@ son contenu sont refusés comme projet courant. Tous les sous-processus ont un d
 
 `lance serveur http`, `lance serveur flask`, `lance serveur django` ; `crée page html X`,
 `crée style css X`, `crée script javascript X`, `crée composant react X`, `crée api rest X`,
-`valide html` ; `crée base de données sqlite X`, `crée table X`, `exécute requête sqlite X`
-(lecture seule), `exécute script sql X dans base Y`, `lance mysql`, `arrête mysql`,
+`valide html` ; `crée base de données sqlite X`, `crée table X dans la base Y`,
+`exécute requête sqlite SELECT … dans Y` (lecture seule), `exécute script sql X dans base Y`
+(lecture seule ; un script qui écrit demande « confirme l'exécution du script »), `lance mysql`, `arrête mysql`,
 `lance mongodb`, `sauvegarde base de données X` ; `crée structure de projet python X`,
 `génère documentation`, `planifie sprint X`.
 

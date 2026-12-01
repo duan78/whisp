@@ -863,6 +863,10 @@ class TestDansLaChaine:
             pile.enter_context(patch.object(accessibilite, "_narrateur_demarre", return_value=False))
             for module in (navigateur, clavier):
                 pile.enter_context(patch.object(module, "detect_application_context", return_value=premier_plan))
+            # Rien n'est ouvert : la liste réelle des fenêtres dépend du poste (et, forcé en
+            # « Windows » sous Linux, tombait sur « tasklist »)
+            for nom in ("obtenir_applications_ouvertes", "obtenir_fenetres_ouvertes"):
+                pile.enter_context(patch.object(fenetres, nom, return_value=[]))
             for nom, simulacre in simulacres.items():
                 pile.enter_context(patch.object(systeme, nom, simulacre))
             return CommandProcessor.__new__(CommandProcessor)._executer(phrase, "web")

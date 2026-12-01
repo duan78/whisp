@@ -56,6 +56,30 @@ def validate_db_user(name: str) -> bool:
     return bool(re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.\-]{0,63}', name or ''))
 
 
+# La base visée vient après « base », « base de données » ou « sqlite » — ou, seule, en fin
+# de phrase après « dans ». Prendre le premier mot après « dans » donnait « la » pour
+# « dans la base test » et « dans » pour « sqlite dans test ». Après « sqlite », un mot clé
+# SQL est le début de la requête (« exécute requête sqlite SELECT … »), pas un nom de base.
+_MOTS_CLES_SQL = r"dans|select|with|pragma|insert|update|delete|drop|create|alter|replace|attach"
+_MOTIF_BASE_NOMMEE = re.compile(
+    r"(?:base(?:\s+de\s+donn[ée]es)?|sqlite)\s+(?:nomm[ée]e|appel[ée]e)?\s*[\"']?(?!(?:" + _MOTS_CLES_SQL + r")\b)([\w.\-]+)",
+    re.IGNORECASE)
+_MOTIF_BASE_EN_FIN = re.compile(
+    r"\bdans\s+(?:la\s+)?(?:base\s+)?(?:de\s+donn[ée]es\s+)?[\"']?([\w.\-]+)\s*[.!?]?\s*$",
+    re.IGNORECASE)
+_MOTIF_TABLE = re.compile(r"\btable\s+(?:nomm[ée]e|appel[ée]e)?\s*[\"']?([\w.\-]+)", re.IGNORECASE)
+# La requête s'arrête là où commence la mention de la base (« … dans test », « … base test »)
+_MOTIF_REQUETE = re.compile(
+    r"requ[êe]te\s+(?:sqlite|sql)?\s*[\"':]?(.+?)(?:\s+(?:dans|base|sqlite)\b.*|$)",
+    re.IGNORECASE | re.DOTALL)
+
+
+def _nom_de_base(texte):
+    """Nom de la base de données visée par la phrase, ou None."""
+    correspondance = _MOTIF_BASE_NOMMEE.search(texte) or _MOTIF_BASE_EN_FIN.search(texte)
+    return correspondance.group(1) if correspondance else None
+
+
 def validate_sql_query(query: str) -> bool:
     """Valide une requête SQL utilisateur (allowlist stricte : SELECT seul).
 
@@ -185,14 +209,13 @@ def executer_commande_database(texte):
         else:
             return "Nom de base de données non spécifié"
     
-    elif "crée table" in texte and "sqlite" in texte:
+    elif "crée table" in texte and ("sqlite" in texte or "base" in texte):
         # Extraire le nom de la table et de la base de données
-        match_table = re.search(r"table\s+(?:nommée|appelée)?\s*[:\"]?(.+?)[\"]?(?:\s|$)", texte)
-        match_db = re.search(r"(?:dans|base|sqlite)\s+(?:nommée|appelée)?\s*[:\"]?(.+?)[\"]?(?:\s|$)", texte)
+        correspondance_table = _MOTIF_TABLE.search(texte)
+        table_name = correspondance_table.group(1) if correspondance_table else None
+        db_name = _nom_de_base(texte)
 
-        if match_table and match_db:
-            table_name = match_table.group(1).strip()
-            db_name = match_db.group(1).strip()
+        if table_name and db_name:
             if not db_name.endswith('.db'):
                 db_name += '.db'
 
@@ -231,12 +254,11 @@ def executer_commande_database(texte):
     
     elif "exécute requête sqlite" in texte:
         # Extraire la requête et la base de données
-        match_query = re.search(r"requête\s+(?:sql)?\s*[:\"]?(.+?)[\"]?(?:\s|dans|$)", texte)
-        match_db = re.search(r"(?:dans|base|sqlite)\s+(?:nommée|appelée)?\s*[:\"]?(.+?)[\"]?(?:\s|$)", texte)
+        correspondance_requete = _MOTIF_REQUETE.search(texte)
+        db_name = _nom_de_base(texte)
 
-        if match_query and match_db:
-            query = match_query.group(1).strip()
-            db_name = match_db.group(1).strip()
+        if correspondance_requete and db_name:
+            query = correspondance_requete.group(1).strip()
             if not db_name.endswith('.db'):
                 db_name += '.db'
 
@@ -330,10 +352,9 @@ def executer_commande_database(texte):
             try:
                 if db_type == "sqlite":
                     # Extraire le nom de la base de données
-                    match_db = re.search(r"(?:dans|base)\s+(?:nommée|appelée)?\s*[:\"]?(.+?)[\"]?(?:\s|$)", texte)
-                    if not match_db:
+                    db_name = _nom_de_base(texte)
+                    if not db_name:
                         return "Nom de base de données SQLite non spécifié"
-                    db_name = match_db.group(1).strip()
                     if not db_name.endswith('.db'):
                         db_name += '.db'
                     if not validate_db_name(db_name):
@@ -411,9 +432,8 @@ def executer_commande_database(texte):
             db_type = "mongodb"
         
         # Extraire le nom de la base de données
-        match_db = re.search(r"(?:base de données|base)\s+(?:nommée|appelée)?\s*[:\"]?(.+?)[\"]?(?:\s|$)", texte)
-        if match_db:
-            db_name = match_db.group(1).strip()
+        db_name = _nom_de_base(texte)
+        if db_name:
 
             # Le nom désigne la base aux clients SGBD et sert à nommer la sauvegarde :
             # il est validé avant tout usage
