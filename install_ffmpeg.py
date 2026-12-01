@@ -3,12 +3,14 @@ Script d'installation de ffmpeg pour l'assistant vocal Whisp
 """
 
 import os
-import sys
 import platform
-import subprocess
 import shutil
-import zipfile
+import subprocess
+import tempfile
 import urllib.request
+import zipfile
+
+from core.archives import extraire_archive, ArchiveRefusee
 
 def get_ffmpeg_url():
     """Retourne l'URL de téléchargement de ffmpeg en fonction du système d'exploitation"""
@@ -20,91 +22,90 @@ def get_ffmpeg_url():
     else:  # Linux
         return None  # Installation via le gestionnaire de paquets
 
+def instructions_path(dest_dir):
+    """Ce qu'il reste à faire une fois les exécutables copiés : ajouter leur dossier au
+    PATH utilisateur. Le script ne le modifie jamais — setx, appelé sans shell, y
+    inscrivait la chaîne « %PATH% » à la place du PATH."""
+    return (
+        "Pour que ffmpeg soit trouvé, ajoutez ce dossier au PATH utilisateur,\n"
+        "puis rouvrez un terminal :\n"
+        f"    {dest_dir}\n"
+        "  Paramètres > Système > Informations système > Paramètres avancés du système\n"
+        "  > Variables d'environnement > Path (utilisateur) > Nouveau\n"
+        "ou, dans PowerShell :\n"
+        f'    [Environment]::SetEnvironmentVariable("Path", '
+        f'[Environment]::GetEnvironmentVariable("Path", "User") + ";{dest_dir}", "User")'
+    )
+
 def install_ffmpeg_windows(download_url):
     """Installe ffmpeg sur Windows"""
     print("Téléchargement de ffmpeg...")
     
-    # Créer un dossier temporaire
-    temp_dir = os.path.join(os.path.expanduser("~"), "ffmpeg_temp")
-    os.makedirs(temp_dir, exist_ok=True)
-    
-    # Télécharger le fichier zip
-    zip_path = os.path.join(temp_dir, "ffmpeg.zip")
-    urllib.request.urlretrieve(download_url, zip_path)  # nosec B310
-    
-    print("Extraction des fichiers...")
-    with zipfile.ZipFile(zip_path, 'r') as zip_ref:
-        zip_ref.extractall(temp_dir)
-    
-    # Trouver le dossier bin contenant les exécutables
-    bin_dir = None
-    for root, dirs, files in os.walk(temp_dir):
-        if "ffmpeg.exe" in files:
-            bin_dir = root
-            break
-    
-    if not bin_dir:
-        print("Impossible de trouver ffmpeg.exe dans l'archive téléchargée.")
-        return False
+    # Dossier temporaire créé pour l'occasion et retiré quoi qu'il arrive : c'était
+    # ~/ffmpeg_temp, un dossier fixe du domicile, que shutil.rmtree vidait entièrement
+    temp_dir = tempfile.mkdtemp(prefix="whisp_ffmpeg_")
     
     # Créer le dossier de destination
     dest_dir = os.path.join(os.path.expanduser("~"), "ffmpeg", "bin")
-    os.makedirs(dest_dir, exist_ok=True)
     
-    # Copier les fichiers exécutables
-    for file in ["ffmpeg.exe", "ffplay.exe", "ffprobe.exe"]:
-        if os.path.exists(os.path.join(bin_dir, file)):
-            shutil.copy2(os.path.join(bin_dir, file), os.path.join(dest_dir, file))
-    
-    # Ajouter au PATH
-    user_path = os.environ.get("PATH", "")
-    if dest_dir not in user_path:
-        print(f"Ajout de {dest_dir} au PATH...")
-        # Cette commande modifie le PATH pour la session en cours
-        os.environ["PATH"] = dest_dir + os.pathsep + user_path
+    try:
+        # Télécharger le fichier zip
+        zip_path = os.path.join(temp_dir, "ffmpeg.zip")
+        urllib.request.urlretrieve(download_url, zip_path)  # nosec B310
         
-        # Pour une modification permanente, on utilise setx (Windows uniquement).
-        # shell=True est inutile et nuisible ici : sous Windows, une liste
-        # d'arguments combinée à shell=True n'exécute que le premier élément.
-        subprocess.run(["setx", "PATH", f"{dest_dir};%PATH%"])
+        print("Extraction des fichiers...")
+        try:
+            extraire_archive(zip_path, temp_dir)
+        except (ArchiveRefusee, zipfile.BadZipFile) as e:
+            print(f"Archive ffmpeg inutilisable : {e}")
+            return False
+        
+        # Trouver le dossier bin contenant les exécutables
+        bin_dir = None
+        for root, dirs, files in os.walk(temp_dir):
+            if "ffmpeg.exe" in files:
+                bin_dir = root
+                break
+        
+        if not bin_dir:
+            print("Impossible de trouver ffmpeg.exe dans l'archive téléchargée.")
+            return False
+        
+        os.makedirs(dest_dir, exist_ok=True)
+        
+        # Copier les fichiers exécutables
+        for file in ["ffmpeg.exe", "ffplay.exe", "ffprobe.exe"]:
+            if os.path.exists(os.path.join(bin_dir, file)):
+                shutil.copy2(os.path.join(bin_dir, file), os.path.join(dest_dir, file))
+    finally:
+        shutil.rmtree(temp_dir, ignore_errors=True)
     
-    # Nettoyer les fichiers temporaires
-    shutil.rmtree(temp_dir)
+    print(instructions_path(dest_dir))
     
     print("ffmpeg a été installé avec succès!")
     return True
 
 def install_ffmpeg_macos():
-    """Installe ffmpeg sur macOS"""
+    """Installe ffmpeg sur macOS avec Homebrew, qui doit déjà être installé. Le script
+    d'installation de Homebrew, téléchargé et exécuté en une commande, n'est plus lancé."""
     try:
-        # Vérifier si Homebrew est installé
-        subprocess.run(["brew", "--version"], check=True, stdout=subprocess.PIPE)
-        
+        subprocess.run(["brew", "--version"], check=True, stdout=subprocess.PIPE,
+                       stdin=subprocess.DEVNULL, timeout=60)
+    except (subprocess.SubprocessError, OSError):
+        print("Homebrew n'est pas installé. Installez-le en suivant https://brew.sh,")
+        print("puis exécutez : brew install ffmpeg")
+        return False
+    
+    try:
         # Installer ffmpeg via Homebrew
         print("Installation de ffmpeg via Homebrew...")
-        subprocess.run(["brew", "install", "ffmpeg"], check=True)
+        subprocess.run(["brew", "install", "ffmpeg"], check=True, stdin=subprocess.DEVNULL)
         
         print("ffmpeg a été installé avec succès!")
         return True
-    except subprocess.CalledProcessError:
-        print("Homebrew n'est pas installé. Installation de Homebrew...")
-        try:
-            # Installer Homebrew
-            subprocess.run(
-                ["/bin/bash", "-c",
-                 "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"],
-                check=True,
-            )
-            
-            # Installer ffmpeg
-            print("Installation de ffmpeg via Homebrew...")
-            subprocess.run(["brew", "install", "ffmpeg"], check=True)
-            
-            print("ffmpeg a été installé avec succès!")
-            return True
-        except subprocess.CalledProcessError as e:
-            print(f"Erreur lors de l'installation: {e}")
-            return False
+    except (subprocess.SubprocessError, OSError) as e:
+        print(f"Erreur lors de l'installation: {e}")
+        return False
 
 def install_ffmpeg_linux():
     """Installe ffmpeg sur Linux"""

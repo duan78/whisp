@@ -5,9 +5,10 @@ Alternative à PyAudio pour la reconnaissance vocale
 
 import os
 import sys
-import zipfile
 import urllib.request
 from pathlib import Path
+
+from core.archives import extraire_archive
 
 
 def download_file(url: str, dest_path: str, description: str = "fichier"):
@@ -50,9 +51,9 @@ def extract_zip(zip_path: str, dest_dir: str):
     """
     print(f"[EXTRACT] Extraction de {zip_path}...")
 
+    # Decompression surveillee : rien ne s'ecrit hors du dossier cible
     try:
-        with zipfile.ZipFile(zip_path, 'r') as zip_ref:
-            zip_ref.extractall(dest_dir)
+        extraire_archive(zip_path, dest_dir)
 
         print(f"[OK] Extraction terminée: {dest_dir}")
         return True
@@ -96,7 +97,7 @@ def install_vosk_model(model_name: str = "vosk-model-small-fr-0.22"):
     try:
         os.remove(zip_path)
         print(f"[DELETE]  Fichier ZIP supprimé")
-    except:
+    except OSError:
         pass
 
     print(f"\n[SUCCESS] Modèle {model_name} installé avec succès !")

@@ -4,6 +4,7 @@ Module de commandes pour les environnements de développement (IDE, etc.)
 
 import subprocess
 import os
+import shutil
 import pyautogui
 import re
 import time
@@ -15,12 +16,52 @@ validator = InputValidator()
 # Caractères autorisés pour un nom de package/image (pip, npm, docker) :
 # pas de métacaractères de shell, pas de chemins absolus ni de ".."
 _NAME_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9@/._\-+~=,]*$')
+# Caractères autorisés pour un chemin du projet (black, autopep8…), qui réécrivent
+# en place ce qu'on leur donne : même règle, un « . » en tête en plus (« . », « ./src »)
+_PATH_RE = re.compile(r'^[A-Za-z0-9_.][A-Za-z0-9_@/._\-]*$')
+
+# Délais des sous-processus. Ils tournent sous le verrou des commandes : un pip
+# install ou un pytest qui ne rend jamais la main fige la voix et le chat.
+TIMEOUT_COMMANDE_S = 300
+TIMEOUT_INSTALLATION_S = 900     # pip install, npm install
+TIMEOUT_TESTS_S = 900            # pytest, unittest
 
 def _safe_name(name: str) -> bool:
     """Valide un nom de package / image / script passé en argument de subprocess."""
     if not name or '..' in name or name.startswith(('/', '\\')) or os.path.isabs(name):
         return False
     return bool(_NAME_RE.match(name))
+
+def _safe_path(path: str) -> bool:
+    """Valide un chemin de fichier ou de dossier du projet, passé en argument de subprocess."""
+    if not path or '..' in path or path.startswith(('-', '/', '\\')) or os.path.isabs(path):
+        return False
+    return bool(_PATH_RE.match(path))
+
+def _resoudre(nom: str) -> str:
+    """Chemin de l'exécutable, ou le nom seul s'il n'est pas trouvé. Sous Windows,
+    CreateProcess ne résout pas les « .cmd » (code.cmd, npm.cmd) : donné seul, le nom
+    lève FileNotFoundError."""
+    return shutil.which(nom) or nom
+
+def _run(args, timeout=TIMEOUT_COMMANDE_S, capture=False, check=False):
+    """Lance un sous-processus : (résultat, None), ou (None, message) quand l'exécutable
+    manque, que le délai est dépassé, que le lancement échoue ou — avec check — que la
+    commande rend un code de sortie non nul."""
+    try:
+        options = ({"capture_output": True, "text": True, "encoding": "utf-8", "errors": "replace"}
+                   if capture or check else {})
+        resultat = subprocess.run(args, timeout=timeout, check=check, **options)
+    except FileNotFoundError:
+        return None, f"« {args[0]} » n'est pas installé ou absent du PATH"
+    except subprocess.TimeoutExpired:
+        return None, f"« {' '.join(args[:2])} » a dépassé {timeout} secondes et a été abandonnée"
+    except subprocess.CalledProcessError as e:
+        sortie = (e.stderr or e.stdout or "").strip()
+        return None, f"code de sortie {e.returncode}" + (f" : {sortie[:300]}" if sortie else "")
+    except (OSError, subprocess.SubprocessError) as e:
+        return None, f"Erreur système : {e}"
+    return resultat, None
 
 def executer_commande_dev(texte):
     """Exécute des commandes liées aux environnements de développement"""
@@ -34,28 +75,33 @@ def executer_commande_dev(texte):
     # ===== COMMANDES VS CODE =====
     if "ouvre vs code" in texte or "lance vs code" in texte or "ouvre visual studio code" in texte:
         try:
-            subprocess.Popen(["code"])
+            subprocess.Popen([_resoudre("code")])
             return "VS Code ouvert"
-        except:
-            return "Impossible d'ouvrir VS Code"
+        except OSError as e:
+            return f"Impossible d'ouvrir VS Code : {e}"
     
     elif "ouvre dossier dans vs code" in texte or "ouvre projet dans vs code" in texte:
-        # Extraire le chemin du dossier si spécifié
-        match = re.search(r"dossier\s+(?:nommé|appelé)?\s*[:\"]?(.+?)[\"]?$", texte)
+        # Extraire le chemin du dossier si spécifié (après « vs code » : « dossier »
+        # apparaît déjà dans la commande elle-même)
+        match = re.search(r"vs code\s+(?:le\s+|un\s+)?(?:dossier|projet)\s+(?:nommé|appelé)?\s*[:\"]?(.+?)\s*\"?$", texte)
         if match:
             folder_path = match.group(1).strip()
+            # Sous Windows, code est un « .cmd » : ses arguments sont relus par
+            # l'interpréteur de commande, d'où un chemin du projet seulement
+            if not _safe_path(folder_path):
+                return f"Dossier non autorisé : {folder_path} (chemin relatif du projet, sans « .. »)"
             try:
-                subprocess.Popen(["code", folder_path])
+                subprocess.Popen([_resoudre("code"), folder_path])
                 return f"Dossier {folder_path} ouvert dans VS Code"
-            except:
-                return f"Impossible d'ouvrir {folder_path} dans VS Code"
+            except OSError as e:
+                return f"Impossible d'ouvrir {folder_path} dans VS Code : {e}"
         else:
             # Ouvrir le dossier courant
             try:
-                subprocess.Popen(["code", "."])
+                subprocess.Popen([_resoudre("code"), "."])
                 return "Dossier courant ouvert dans VS Code"
-            except:
-                return "Impossible d'ouvrir le dossier courant dans VS Code"
+            except OSError as e:
+                return f"Impossible d'ouvrir le dossier courant dans VS Code : {e}"
     
     # ===== RACCOURCIS VS CODE =====
     elif "vs code" in texte and "palette de commandes" in texte:
@@ -93,15 +139,15 @@ def executer_commande_dev(texte):
     # ===== COMMANDES PYCHARM =====
     elif "ouvre pycharm" in texte or "lance pycharm" in texte:
         try:
-            subprocess.Popen(["pycharm"])
+            subprocess.Popen([_resoudre("pycharm")])
             return "PyCharm ouvert"
-        except:
+        except OSError:
             try:
                 # Chemin alternatif pour PyCharm
                 subprocess.Popen(["C:\\Program Files\\JetBrains\\PyCharm Community Edition\\bin\\pycharm64.exe"])
                 return "PyCharm ouvert"
-            except:
-                return "Impossible d'ouvrir PyCharm"
+            except OSError as e:
+                return f"Impossible d'ouvrir PyCharm : {e}"
     
     # ===== RACCOURCIS PYCHARM =====
     elif "pycharm" in texte and "recherche partout" in texte:
@@ -122,18 +168,16 @@ def executer_commande_dev(texte):
     
     # ===== COMMANDES DOCKER =====
     elif "docker status" in texte or "état docker" in texte:
-        try:
-            result = subprocess.run(["docker", "ps"], capture_output=True, text=True)
-            return f"Conteneurs Docker en cours d'exécution :\n{result.stdout}"
-        except:
-            return "Erreur lors de l'exécution de docker ps"
+        result, erreur = _run(["docker", "ps"], capture=True)
+        if erreur:
+            return f"Erreur lors de l'exécution de docker ps : {erreur}"
+        return f"Conteneurs Docker en cours d'exécution :\n{result.stdout}"
     
     elif "docker images" in texte or "liste des images docker" in texte:
-        try:
-            result = subprocess.run(["docker", "images"], capture_output=True, text=True)
-            return f"Images Docker disponibles :\n{result.stdout}"
-        except:
-            return "Erreur lors de l'exécution de docker images"
+        result, erreur = _run(["docker", "images"], capture=True)
+        if erreur:
+            return f"Erreur lors de l'exécution de docker images : {erreur}"
+        return f"Images Docker disponibles :\n{result.stdout}"
     
     elif "lance conteneur" in texte and "docker" in texte:
         # Extraire le nom de l'image
@@ -142,11 +186,10 @@ def executer_commande_dev(texte):
             image_name = match.group(1).strip()
             if not _safe_name(image_name):
                 return "Nom d'image invalide"
-            try:
-                subprocess.run(["docker", "run", "-d", image_name])
-                return f"Conteneur Docker lancé avec l'image {image_name}"
-            except:
-                return f"Erreur lors du lancement du conteneur avec l'image {image_name}"
+            _, erreur = _run(["docker", "run", "-d", image_name], check=True)
+            if erreur:
+                return f"Erreur lors du lancement du conteneur avec l'image {image_name} : {erreur}"
+            return f"Conteneur Docker lancé avec l'image {image_name}"
         else:
             return "Nom d'image non spécifié"
     
@@ -156,18 +199,18 @@ def executer_commande_dev(texte):
         match = re.search(r"(?:environnement virtuel|venv)\s+(?:nommé|appelé)?\s*[:\"]?(.+?)[\"]?(?:\s|$)", texte)
         if match:
             env_name = match.group(1).strip()
-            try:
-                subprocess.run(["python", "-m", "venv", env_name])
-                return f"Environnement virtuel {env_name} créé"
-            except:
-                return f"Erreur lors de la création de l'environnement virtuel {env_name}"
+            if not _safe_name(env_name):
+                return "Nom d'environnement virtuel invalide"
+            _, erreur = _run([_resoudre("python"), "-m", "venv", env_name], check=True)
+            if erreur:
+                return f"Erreur lors de la création de l'environnement virtuel {env_name} : {erreur}"
+            return f"Environnement virtuel {env_name} créé"
         else:
             # Nom par défaut
-            try:
-                subprocess.run(["python", "-m", "venv", "venv"])
-                return "Environnement virtuel 'venv' créé"
-            except:
-                return "Erreur lors de la création de l'environnement virtuel"
+            _, erreur = _run([_resoudre("python"), "-m", "venv", "venv"], check=True)
+            if erreur:
+                return f"Erreur lors de la création de l'environnement virtuel : {erreur}"
+            return "Environnement virtuel 'venv' créé"
     
     elif "active environnement virtuel" in texte or "active venv" in texte:
         # Extraire le nom de l'environnement
@@ -192,20 +235,18 @@ def executer_commande_dev(texte):
             package_name = match.group(1).strip()
             if not _safe_name(package_name):
                 return "Nom de package invalide"
-            try:
-                subprocess.run(["pip", "install", package_name])
-                return f"Package {package_name} installé"
-            except:
-                return f"Erreur lors de l'installation du package {package_name}"
+            _, erreur = _run(["pip", "install", package_name], timeout=TIMEOUT_INSTALLATION_S, check=True)
+            if erreur:
+                return f"Erreur lors de l'installation du package {package_name} : {erreur}"
+            return f"Package {package_name} installé"
         else:
             return "Nom de package non spécifié"
     
     elif "liste des packages" in texte or "pip list" in texte:
-        try:
-            result = subprocess.run(["pip", "list"], capture_output=True, text=True)
-            return f"Packages installés :\n{result.stdout[:500]}..."
-        except:
-            return "Erreur lors de l'affichage des packages installés"
+        result, erreur = _run(["pip", "list"], capture=True)
+        if erreur:
+            return f"Erreur lors de l'affichage des packages installés : {erreur}"
+        return f"Packages installés :\n{result.stdout[:500]}..."
     
     # ===== COMMANDES NPM =====
     elif "npm install" in texte or "installe package npm" in texte:
@@ -215,25 +256,24 @@ def executer_commande_dev(texte):
             package_name = match.group(1).strip()
             if not _safe_name(package_name):
                 return "Nom de package npm invalide"
-            try:
-                subprocess.run(["npm", "install", package_name])
-                return f"Package npm {package_name} installé"
-            except:
-                return f"Erreur lors de l'installation du package npm {package_name}"
+            _, erreur = _run([_resoudre("npm"), "install", package_name],
+                             timeout=TIMEOUT_INSTALLATION_S, check=True)
+            if erreur:
+                return f"Erreur lors de l'installation du package npm {package_name} : {erreur}"
+            return f"Package npm {package_name} installé"
         else:
             # Installation globale des dépendances
-            try:
-                subprocess.run(["npm", "install"])
-                return "Dépendances npm installées"
-            except:
-                return "Erreur lors de l'installation des dépendances npm"
+            _, erreur = _run([_resoudre("npm"), "install"], timeout=TIMEOUT_INSTALLATION_S, check=True)
+            if erreur:
+                return f"Erreur lors de l'installation des dépendances npm : {erreur}"
+            return "Dépendances npm installées"
     
     elif "npm start" in texte or "démarre application npm" in texte:
         try:
-            subprocess.Popen(["npm", "start"])
+            subprocess.Popen([_resoudre("npm"), "start"])
             return "Application npm démarrée"
-        except:
-            return "Erreur lors du démarrage de l'application npm"
+        except OSError as e:
+            return f"Erreur lors du démarrage de l'application npm : {e}"
     
     # ===== COMMANDES PYTHON =====
     elif "exécute script python" in texte or "lance script python" in texte:
@@ -244,38 +284,34 @@ def executer_commande_dev(texte):
             if not _safe_name(script_name) or not script_name.endswith('.py'):
                 return "Nom de script invalide (chemin relatif simple avec extension .py uniquement)"
             try:
-                subprocess.Popen(["python", script_name])
+                subprocess.Popen([_resoudre("python"), script_name])
                 return f"Script Python {script_name} exécuté"
-            except:
-                return f"Erreur lors de l'exécution du script Python {script_name}"
+            except OSError as e:
+                return f"Erreur lors de l'exécution du script Python {script_name} : {e}"
         else:
             return "Nom de script non spécifié"
     
     # ===== COMMANDES TESTS =====
     elif "lance les tests" in texte or "exécute les tests" in texte:
         if "pytest" in texte:
-            try:
-                result = subprocess.run(["pytest"], capture_output=True, text=True)
-                return f"Tests pytest exécutés :\n{result.stdout[:500]}..."
-            except:
-                return "Erreur lors de l'exécution des tests pytest"
+            result, erreur = _run(["pytest"], timeout=TIMEOUT_TESTS_S, capture=True)
+            if erreur:
+                return f"Erreur lors de l'exécution des tests pytest : {erreur}"
+            return f"Tests pytest exécutés :\n{result.stdout[:500]}..."
         elif "unittest" in texte:
-            try:
-                result = subprocess.run(["python", "-m", "unittest", "discover"], capture_output=True, text=True)
-                return f"Tests unittest exécutés :\n{result.stdout[:500]}..."
-            except:
-                return "Erreur lors de l'exécution des tests unittest"
+            result, erreur = _run([_resoudre("python"), "-m", "unittest", "discover"],
+                                  timeout=TIMEOUT_TESTS_S, capture=True)
+            if erreur:
+                return f"Erreur lors de l'exécution des tests unittest : {erreur}"
+            return f"Tests unittest exécutés :\n{result.stdout[:500]}..."
         else:
-            # Par défaut, essayer pytest
-            try:
-                result = subprocess.run(["pytest"], capture_output=True, text=True)
-                return f"Tests exécutés :\n{result.stdout[:500]}..."
-            except:
-                try:
-                    result = subprocess.run(["python", "-m", "unittest", "discover"], capture_output=True, text=True)
-                    return f"Tests exécutés :\n{result.stdout[:500]}..."
-                except:
-                    return "Erreur lors de l'exécution des tests"
+            # Par défaut, pytest s'il est installé, sinon unittest
+            args = (["pytest"] if shutil.which("pytest")
+                    else [_resoudre("python"), "-m", "unittest", "discover"])
+            result, erreur = _run(args, timeout=TIMEOUT_TESTS_S, capture=True)
+            if erreur:
+                return f"Erreur lors de l'exécution des tests : {erreur}"
+            return f"Tests exécutés :\n{result.stdout[:500]}..."
     
     # ===== COMMANDES FORMATAGE DE CODE =====
     elif "formate le code" in texte:
@@ -284,37 +320,38 @@ def executer_commande_dev(texte):
             match = re.search(r"(?:fichier|dossier)\s+(?:nommé|appelé)?\s*[:\"]?(.+?)[\"]?(?:\s|$)", texte)
             if match:
                 path = match.group(1).strip()
-                try:
-                    subprocess.run(["black", path])
-                    return f"Code formaté avec Black : {path}"
-                except:
-                    return f"Erreur lors du formatage avec Black : {path}"
+                # Black réécrit les fichiers en place : rien hors du projet
+                if not _safe_path(path):
+                    return f"Chemin non autorisé pour Black : {path} (chemin relatif du projet, sans « .. »)"
+                _, erreur = _run(["black", path], check=True)
+                if erreur:
+                    return f"Erreur lors du formatage avec Black : {path} : {erreur}"
+                return f"Code formaté avec Black : {path}"
             else:
                 # Formater le dossier courant
-                try:
-                    subprocess.run(["black", "."])
-                    return "Code du dossier courant formaté avec Black"
-                except:
-                    return "Erreur lors du formatage avec Black"
+                _, erreur = _run(["black", "."], check=True)
+                if erreur:
+                    return f"Erreur lors du formatage avec Black : {erreur}"
+                return "Code du dossier courant formaté avec Black"
         elif "autopep8" in texte:
             # Extraire le chemin du fichier
             match = re.search(r"(?:fichier|dossier)\s+(?:nommé|appelé)?\s*[:\"]?(.+?)[\"]?(?:\s|$)", texte)
             if match:
                 path = match.group(1).strip()
-                try:
-                    subprocess.run(["autopep8", "--in-place", "--aggressive", "--aggressive", path])
-                    return f"Code formaté avec autopep8 : {path}"
-                except:
-                    return f"Erreur lors du formatage avec autopep8 : {path}"
+                if not _safe_path(path):
+                    return f"Chemin non autorisé pour autopep8 : {path} (chemin relatif du projet, sans « .. »)"
+                _, erreur = _run(["autopep8", "--in-place", "--aggressive", "--aggressive", path], check=True)
+                if erreur:
+                    return f"Erreur lors du formatage avec autopep8 : {path} : {erreur}"
+                return f"Code formaté avec autopep8 : {path}"
             else:
                 return "Chemin du fichier non spécifié pour autopep8"
         else:
             # Par défaut, essayer black
-            try:
-                subprocess.run(["black", "."])
-                return "Code du dossier courant formaté avec Black"
-            except:
-                return "Outil de formatage non disponible. Installez Black ou autopep8."
+            _, erreur = _run(["black", "."], check=True)
+            if erreur:
+                return f"Outil de formatage non disponible ou en échec ({erreur}). Installez Black ou autopep8."
+            return "Code du dossier courant formaté avec Black"
     
     # ===== COMMANDES LINTING =====
     elif "vérifie le code" in texte or "lint le code" in texte:
@@ -323,45 +360,41 @@ def executer_commande_dev(texte):
             match = re.search(r"(?:fichier|dossier)\s+(?:nommé|appelé)?\s*[:\"]?(.+?)[\"]?(?:\s|$)", texte)
             if match:
                 path = match.group(1).strip()
-                try:
-                    result = subprocess.run(["flake8", path], capture_output=True, text=True)
-                    if result.stdout:
-                        return f"Problèmes détectés par flake8 :\n{result.stdout[:500]}..."
-                    else:
-                        return "Aucun problème détecté par flake8"
-                except:
-                    return f"Erreur lors de la vérification avec flake8 : {path}"
+                result, erreur = _run(["flake8", path], capture=True)
+                if erreur:
+                    return f"Erreur lors de la vérification avec flake8 : {path} : {erreur}"
+                if result.stdout:
+                    return f"Problèmes détectés par flake8 :\n{result.stdout[:500]}..."
+                else:
+                    return "Aucun problème détecté par flake8"
             else:
                 # Vérifier le dossier courant
-                try:
-                    result = subprocess.run(["flake8"], capture_output=True, text=True)
-                    if result.stdout:
-                        return f"Problèmes détectés par flake8 :\n{result.stdout[:500]}..."
-                    else:
-                        return "Aucun problème détecté par flake8"
-                except:
-                    return "Erreur lors de la vérification avec flake8"
+                result, erreur = _run(["flake8"], capture=True)
+                if erreur:
+                    return f"Erreur lors de la vérification avec flake8 : {erreur}"
+                if result.stdout:
+                    return f"Problèmes détectés par flake8 :\n{result.stdout[:500]}..."
+                else:
+                    return "Aucun problème détecté par flake8"
         elif "pylint" in texte:
             # Extraire le chemin du fichier
             match = re.search(r"(?:fichier|dossier)\s+(?:nommé|appelé)?\s*[:\"]?(.+?)[\"]?(?:\s|$)", texte)
             if match:
                 path = match.group(1).strip()
-                try:
-                    result = subprocess.run(["pylint", path], capture_output=True, text=True)
-                    return f"Résultats pylint :\n{result.stdout[:500]}..."
-                except:
-                    return f"Erreur lors de la vérification avec pylint : {path}"
+                result, erreur = _run(["pylint", path], capture=True)
+                if erreur:
+                    return f"Erreur lors de la vérification avec pylint : {path} : {erreur}"
+                return f"Résultats pylint :\n{result.stdout[:500]}..."
             else:
                 return "Chemin du fichier non spécifié pour pylint"
         else:
             # Par défaut, essayer flake8
-            try:
-                result = subprocess.run(["flake8"], capture_output=True, text=True)
-                if result.stdout:
-                    return f"Problèmes détectés :\n{result.stdout[:500]}..."
-                else:
-                    return "Aucun problème détecté"
-            except:
-                return "Outil de linting non disponible. Installez flake8 ou pylint."
+            result, erreur = _run(["flake8"], capture=True)
+            if erreur:
+                return f"Outil de linting non disponible ou en échec ({erreur}). Installez flake8 ou pylint."
+            if result.stdout:
+                return f"Problèmes détectés :\n{result.stdout[:500]}..."
+            else:
+                return "Aucun problème détecté"
     
     return None  # Commande non reconnue

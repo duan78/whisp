@@ -8,10 +8,19 @@ import pyautogui
 import re
 import time
 import sqlite3
+import contextlib
 from text_processing import ecrire_texte_avec_accents
 from input_validation import InputValidator, ValidationError
 
 validator = InputValidator()
+
+# Délais des commandes système et des clients SGBD. Ils s'exécutent sous le verrou
+# des commandes : un client qui attend une saisie figeait la voix et le chat.
+TIMEOUT_SERVICE_S = 120        # net start / stop, service
+TIMEOUT_CLIENT_S = 300         # mysql, psql, mysqldump, pg_dump, mongodump
+
+# Phrase qui autorise l'exécution d'un script qui écrit dans la base
+CONFIRMATION_SCRIPT = "confirme l'exécution du script"
 
 
 def validate_table_name(name: str) -> bool:
@@ -39,7 +48,14 @@ def validate_db_name(name: str) -> bool:
         return False
     if '..' in name:  # Prevent path traversal
         return False
+    if name.startswith('-'):  # Jamais une option des clients SGBD (mysqldump -u root -p <nom>)
+        return False
     return True
+
+
+def validate_db_user(name: str) -> bool:
+    """Valide un nom d'utilisateur de base de données passé à un client SGBD."""
+    return bool(re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.\-]{0,63}', name or ''))
 
 
 def validate_sql_query(query: str) -> bool:
@@ -73,6 +89,71 @@ def validate_sql_query(query: str) -> bool:
                  no_literals, re.IGNORECASE):
         return False
     return True
+
+def _sql_sans_texte(script: str) -> str:
+    """Le script SQL débarrassé de ses commentaires et de ses chaînes et identifiants
+    entre guillemets : il n'en reste que des mots-clé, des noms et des opérateurs."""
+    sortie, i, n = [], 0, len(script)
+    while i < n:
+        c = script[i]
+        if script.startswith("--", i):                 # commentaire jusqu'en fin de ligne
+            i = script.find("\n", i)
+            i = n if i < 0 else i
+        elif script.startswith("/*", i):               # commentaire encadré
+            i = script.find("*/", i + 2)
+            i = n if i < 0 else i + 2
+        elif c in "'\"`[":                             # chaîne ou identifiant entre guillemets
+            fermant = "]" if c == "[" else c
+            i += 1
+            while i < n and script[i] != fermant:
+                i += 2 if c != "[" and script[i] == c else 1     # « '' » est une apostrophe
+            i += 1
+            sortie.append("''" if c == "'" else " ")
+        else:
+            sortie.append(c)
+            i += 1
+    return "".join(sortie)
+
+_MOTS_ECRITURE = re.compile(
+    r'\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|REPLACE|ATTACH|DETACH|VACUUM|REINDEX)\b', re.IGNORECASE)
+
+def validate_sql_script(script: str) -> bool:
+    """Valide un script SQL de plusieurs instructions (« exécute script sql ») :
+    lecture seule. Chaque instruction doit être une consultation (SELECT, WITH…
+    SELECT, PRAGMA) et aucun mot-clé d'écriture ne doit apparaître. Un script qui
+    écrit ne passe qu'après « confirme l'exécution du script »."""
+    sans_texte = _sql_sans_texte(script or "")
+    if _MOTS_ECRITURE.search(sans_texte):
+        return False
+    instructions = [partie.strip() for partie in sans_texte.split(";") if partie.strip()]
+    return bool(instructions) and all(
+        instruction.upper().startswith(("SELECT", "WITH", "PRAGMA")) for instruction in instructions)
+
+def _run(args, timeout, entree=None):
+    """Lance une commande système : (résultat, None), ou (None, message) si elle est
+    absente, dépasse le délai, échoue ou rend un code de sortie non nul. Sans entrée
+    à lui transmettre, l'entrée standard est fermée : rien n'attend alors une saisie."""
+    options = {"input": entree} if entree is not None else {"stdin": subprocess.DEVNULL}
+    try:
+        resultat = subprocess.run(args, capture_output=True, text=True, encoding="utf-8",
+                                  errors="replace", timeout=timeout, **options)
+    except FileNotFoundError:
+        return None, f"« {args[0]} » n'est pas installé ou absent du PATH"
+    except subprocess.TimeoutExpired:
+        return None, f"« {' '.join(args[:2])} » a dépassé {timeout} secondes et a été abandonnée"
+    except (OSError, subprocess.SubprocessError) as e:
+        return None, f"Erreur système : {e}"
+    if resultat.returncode != 0:
+        return None, (resultat.stderr or resultat.stdout or f"code de sortie {resultat.returncode}").strip()[:300]
+    return resultat, None
+
+def _utilisateur(texte, defaut):
+    """Le nom d'utilisateur dit dans la commande (« utilisateur root »), ou None s'il est invalide."""
+    user = defaut
+    match_user = re.search(r"utilisateur\s+(?:nommé|appelé)?\s*[:\"]?(.+?)[\"]?(?:\s|$)", texte)
+    if match_user:
+        user = match_user.group(1).strip()
+    return user if validate_db_user(user) else None
 
 def executer_commande_database(texte):
     """Exécute des commandes liées aux bases de données"""
@@ -169,8 +250,6 @@ def executer_commande_database(texte):
             if not validate_sql_query(query):
                 return "Seules les requêtes SELECT (en lecture seule) sont autorisées"
 
-            query_upper = query.strip().upper()
-
             try:
                 # Créer une connexion à la base de données avec context manager
                 with sqlite3.connect(db_name) as conn:
@@ -201,42 +280,23 @@ def executer_commande_database(texte):
     
     # ===== COMMANDES MYSQL =====
     elif "lance mysql" in texte or "démarre mysql" in texte:
-        try:
-            # Tenter de démarrer le service MySQL
-            if os.name == 'nt':  # Windows
-                subprocess.run(["net", "start", "MySQL"], check=True,
-                             capture_output=True, text=True)
-            else:  # Unix/Linux
-                subprocess.run(["sudo", "service", "mysql", "start"], check=True,
-                             capture_output=True, text=True)
-
-            return "Service MySQL démarré"
-        except subprocess.CalledProcessError as e:
-            return f"Erreur lors du démarrage du service MySQL : {e.stderr}"
-        except FileNotFoundError:
-            return "Commande système non trouvée"
-        except Exception as e:
-            return f"Erreur lors du démarrage du service MySQL : {str(e)}"
+        args = ["net", "start", "MySQL"] if os.name == 'nt' else ["sudo", "service", "mysql", "start"]
+        _, erreur = _run(args, TIMEOUT_SERVICE_S)
+        if erreur:
+            return f"Erreur lors du démarrage du service MySQL : {erreur}"
+        return "Service MySQL démarré"
     
     elif "arrête mysql" in texte or "stoppe mysql" in texte:
-        try:
-            # Tenter d'arrêter le service MySQL
-            if os.name == 'nt':  # Windows
-                subprocess.run(["net", "stop", "MySQL"], check=True,
-                             capture_output=True, text=True)
-            else:  # Unix/Linux
-                subprocess.run(["sudo", "service", "mysql", "stop"], check=True,
-                             capture_output=True, text=True)
-
-            return "Service MySQL arrêté"
-        except subprocess.CalledProcessError as e:
-            return f"Erreur lors de l'arrêt du service MySQL : {e.stderr}"
-        except FileNotFoundError:
-            return "Commande système non trouvée"
-        except Exception as e:
-            return f"Erreur lors de l'arrêt du service MySQL : {str(e)}"
+        args = ["net", "stop", "MySQL"] if os.name == 'nt' else ["sudo", "service", "mysql", "stop"]
+        _, erreur = _run(args, TIMEOUT_SERVICE_S)
+        if erreur:
+            return f"Erreur lors de l'arrêt du service MySQL : {erreur}"
+        return "Service MySQL arrêté"
     
-    elif "exécute script sql" in texte:
+    elif "exécute script sql" in texte or "exécution du script sql" in texte:
+        # « exécute script sql f dans base b » ; « confirme l'exécution du script sql f
+        # dans base b » exécute aussi un script qui écrit dans la base
+        confirme = CONFIRMATION_SCRIPT in texte
         # Extraire le nom du fichier SQL
         match = re.search(r"script\s+(?:sql|nommé|appelé)?\s*[:\"]?(.+?)[\"]?(?:\s|$)", texte)
         if match:
@@ -255,80 +315,72 @@ def executer_commande_database(texte):
             if '..' in sql_file or sql_file.startswith('/') or os.path.isabs(sql_file):
                 return "Chemin de fichier SQL non autorisé"
 
+            # Lire le script. Sans confirmation, seules les consultations y sont exécutées :
+            # il était auparavant exécuté tel quel, DROP TABLE et DELETE compris
+            try:
+                with open(sql_file, 'r', encoding='utf-8') as f:
+                    sql_script = f.read()
+            except FileNotFoundError:
+                return f"Fichier SQL '{sql_file}' non trouvé"
+            except (OSError, UnicodeDecodeError) as e:
+                return f"Fichier SQL '{sql_file}' illisible : {e}"
+            if not confirme and not validate_sql_script(sql_script):
+                return (f"Le script SQL '{sql_file}' n'est pas une simple consultation (SELECT, "
+                        f"WITH, PRAGMA) : sans confirmation, il n'est pas exécuté. Dites "
+                        f"« {CONFIRMATION_SCRIPT} sql {sql_file} » pour l'exécuter.")
+
             try:
                 if db_type == "sqlite":
                     # Extraire le nom de la base de données
                     match_db = re.search(r"(?:dans|base)\s+(?:nommée|appelée)?\s*[:\"]?(.+?)[\"]?(?:\s|$)", texte)
-                    if match_db:
-                        db_name = match_db.group(1).strip()
-                        if not db_name.endswith('.db'):
-                            db_name += '.db'
-
-                        # Validate inputs
-                        if not validate_db_name(db_name):
-                            return "Nom de base de données invalide"
-
-                        try:
-                            # Lire le contenu du fichier SQL
-                            with open(sql_file, 'r', encoding='utf-8') as f:
-                                sql_script = f.read()
-                        except FileNotFoundError:
-                            return f"Fichier SQL '{sql_file}' non trouvé"
-                        except PermissionError:
-                            return f"Permission refusée pour lire le fichier '{sql_file}'"
-
-                        # Exécuter le script avec context manager
-                        try:
-                            with sqlite3.connect(db_name) as conn:
-                                cursor = conn.cursor()
-                                cursor.executescript(sql_script)
-                                conn.commit()
-
-                            return f"Script SQL '{sql_file}' exécuté sur la base SQLite '{db_name}'"
-                        except sqlite3.OperationalError as e:
-                            return f"Erreur opérationnelle sur la base de données : {str(e)}"
-                        except sqlite3.Error as e:
-                            return f"Erreur lors de l'exécution du script : {str(e)}"
-                    else:
+                    if not match_db:
                         return "Nom de base de données SQLite non spécifié"
+                    db_name = match_db.group(1).strip()
+                    if not db_name.endswith('.db'):
+                        db_name += '.db'
+                    if not validate_db_name(db_name):
+                        return "Nom de base de données invalide"
+
+                    # Exécuter le script avec context manager
+                    try:
+                        if confirme:
+                            with contextlib.closing(sqlite3.connect(db_name)) as conn, conn:
+                                conn.executescript(sql_script)
+                        else:
+                            if not os.path.isfile(db_name):
+                                return f"Base de données '{db_name}' non trouvée"
+                            # Connexion en lecture seule : SQLite lui-même refuse alors toute écriture
+                            with contextlib.closing(
+                                    sqlite3.connect(f"file:{db_name}?mode=ro", uri=True)) as conn:
+                                conn.executescript(sql_script)
+                        return f"Script SQL '{sql_file}' exécuté sur la base SQLite '{db_name}'"
+                    except sqlite3.OperationalError as e:
+                        return f"Erreur opérationnelle sur la base de données : {str(e)}"
+                    except sqlite3.Error as e:
+                        return f"Erreur lors de l'exécution du script : {str(e)}"
 
                 elif db_type == "mysql":
                     # Extraire les informations de connexion
-                    user = "root"  # Par défaut
-                    match_user = re.search(r"utilisateur\s+(?:nommé|appelé)?\s*[:\"]?(.+?)[\"]?(?:\s|$)", texte)
-                    if match_user:
-                        user = match_user.group(1).strip()
+                    user = _utilisateur(texte, "root")
+                    if user is None:
+                        return "Nom d'utilisateur invalide"
 
-                    # Exécuter le script avec mysql (shell=False : args en liste)
-                    try:
-                        result = subprocess.run(["mysql", "-u", user, "-p"],
-                                              capture_output=True, text=True)
-                        if result.returncode != 0:
-                            return f"Erreur MySQL : {result.stderr}"
-                        return f"Script SQL '{sql_file}' exécuté sur MySQL"
-                    except subprocess.CalledProcessError as e:
-                        return f"Erreur lors de l'exécution du script MySQL : {e.stderr}"
-                    except FileNotFoundError:
-                        return "Commande mysql non trouvée"
+                    # Le script est transmis sur l'entrée standard : sans lui, mysql
+                    # attendait indéfiniment, et le succès était annoncé quand même
+                    _, erreur = _run(["mysql", "-u", user, "-p"], TIMEOUT_CLIENT_S, entree=sql_script)
+                    if erreur:
+                        return f"Erreur lors de l'exécution du script MySQL : {erreur}"
+                    return f"Script SQL '{sql_file}' exécuté sur MySQL"
 
                 elif db_type == "postgresql":
-                    # Extraire les informations de connexion
-                    user = "postgres"  # Par défaut
-                    match_user = re.search(r"utilisateur\s+(?:nommé|appelé)?\s*[:\"]?(.+?)[\"]?(?:\s|$)", texte)
-                    if match_user:
-                        user = match_user.group(1).strip()
+                    user = _utilisateur(texte, "postgres")
+                    if user is None:
+                        return "Nom d'utilisateur invalide"
 
-                    # Exécuter le script avec psql
-                    try:
-                        result = subprocess.run(["psql", "-U", user, "-f", sql_file],
-                                              capture_output=True, text=True)
-                        if result.returncode != 0:
-                            return f"Erreur PostgreSQL : {result.stderr}"
-                        return f"Script SQL '{sql_file}' exécuté sur PostgreSQL"
-                    except subprocess.CalledProcessError as e:
-                        return f"Erreur lors de l'exécution du script PostgreSQL : {e.stderr}"
-                    except FileNotFoundError:
-                        return "Commande psql non trouvée"
+                    _, erreur = _run(["psql", "-U", user, "-f", sql_file], TIMEOUT_CLIENT_S)
+                    if erreur:
+                        return f"Erreur lors de l'exécution du script PostgreSQL : {erreur}"
+                    return f"Script SQL '{sql_file}' exécuté sur PostgreSQL"
             except Exception as e:
                 return f"Erreur lors de l'exécution du script SQL : {str(e)}"
         else:
@@ -336,40 +388,18 @@ def executer_commande_database(texte):
     
     # ===== COMMANDES MONGODB =====
     elif "lance mongodb" in texte or "démarre mongodb" in texte:
-        try:
-            # Tenter de démarrer le service MongoDB
-            if os.name == 'nt':  # Windows
-                subprocess.run(["net", "start", "MongoDB"], check=True,
-                             capture_output=True, text=True)
-            else:  # Unix/Linux
-                subprocess.run(["sudo", "service", "mongod", "start"], check=True,
-                             capture_output=True, text=True)
-
-            return "Service MongoDB démarré"
-        except subprocess.CalledProcessError as e:
-            return f"Erreur lors du démarrage du service MongoDB : {e.stderr}"
-        except FileNotFoundError:
-            return "Commande système non trouvée"
-        except Exception as e:
-            return f"Erreur lors du démarrage du service MongoDB : {str(e)}"
+        args = ["net", "start", "MongoDB"] if os.name == 'nt' else ["sudo", "service", "mongod", "start"]
+        _, erreur = _run(args, TIMEOUT_SERVICE_S)
+        if erreur:
+            return f"Erreur lors du démarrage du service MongoDB : {erreur}"
+        return "Service MongoDB démarré"
     
     elif "arrête mongodb" in texte or "stoppe mongodb" in texte:
-        try:
-            # Tenter d'arrêter le service MongoDB
-            if os.name == 'nt':  # Windows
-                subprocess.run(["net", "stop", "MongoDB"], check=True,
-                             capture_output=True, text=True)
-            else:  # Unix/Linux
-                subprocess.run(["sudo", "service", "mongod", "stop"], check=True,
-                             capture_output=True, text=True)
-
-            return "Service MongoDB arrêté"
-        except subprocess.CalledProcessError as e:
-            return f"Erreur lors de l'arrêt du service MongoDB : {e.stderr}"
-        except FileNotFoundError:
-            return "Commande système non trouvée"
-        except Exception as e:
-            return f"Erreur lors de l'arrêt du service MongoDB : {str(e)}"
+        args = ["net", "stop", "MongoDB"] if os.name == 'nt' else ["sudo", "service", "mongod", "stop"]
+        _, erreur = _run(args, TIMEOUT_SERVICE_S)
+        if erreur:
+            return f"Erreur lors de l'arrêt du service MongoDB : {erreur}"
+        return "Service MongoDB arrêté"
     
     # ===== COMMANDES DE SAUVEGARDE =====
     elif "sauvegarde base de données" in texte or "exporte base de données" in texte:
@@ -386,6 +416,11 @@ def executer_commande_database(texte):
         match_db = re.search(r"(?:base de données|base)\s+(?:nommée|appelée)?\s*[:\"]?(.+?)[\"]?(?:\s|$)", texte)
         if match_db:
             db_name = match_db.group(1).strip()
+
+            # Le nom désigne la base aux clients SGBD et sert à nommer la sauvegarde :
+            # il est validé avant tout usage
+            if not validate_db_name(db_name):
+                return "Nom de base de données invalide"
             
             try:
                 # Générer un nom de fichier de sauvegarde avec la date
@@ -396,84 +431,60 @@ def executer_commande_database(texte):
                     if not db_name.endswith('.db'):
                         db_name += '.db'
 
-                    # Validate database name
-                    if not validate_db_name(db_name):
-                        return "Nom de base de données invalide"
-
-                    # Copier le fichier de base de données
-                    import shutil
+                    if not os.path.isfile(db_name):
+                        return f"Base de données '{db_name}' non trouvée"
                     backup_file += ".db"
 
+                    # Copie par l'API de sauvegarde de SQLite : cohérente même si la
+                    # base est en cours d'écriture, qu'une copie du fichier pouvait surprendre à moitié
                     try:
-                        shutil.copy2(db_name, backup_file)
-                        return f"Base de données SQLite '{db_name}' sauvegardée dans '{backup_file}'"
-                    except FileNotFoundError:
-                        return f"Base de données '{db_name}' non trouvée"
-                    except PermissionError:
-                        return "Permission refusée pour copier la base de données"
+                        with contextlib.closing(sqlite3.connect(db_name)) as source, \
+                             contextlib.closing(sqlite3.connect(backup_file)) as cible:
+                            source.backup(cible)
+                    except sqlite3.Error as e:
+                        with contextlib.suppress(OSError):
+                            os.remove(backup_file)
+                        return f"Erreur lors de la sauvegarde : {str(e)}"
+                    return f"Base de données SQLite '{db_name}' sauvegardée dans '{backup_file}'"
 
                 elif db_type == "mysql":
                     backup_file += ".sql"
 
-                    # Extraire les informations de connexion
-                    user = "root"  # Par défaut
-                    match_user = re.search(r"utilisateur\s+(?:nommé|appelé)?\s*[:\"]?(.+?)[\"]?(?:\s|$)", texte)
-                    if match_user:
-                        user = match_user.group(1).strip()
+                    user = _utilisateur(texte, "root")
+                    if user is None:
+                        return "Nom d'utilisateur invalide"
 
                     # Exécuter la sauvegarde avec mysqldump (shell=False : args en liste)
-                    try:
-                        result = subprocess.run(["mysqldump", "-u", user, "-p", db_name],
-                                              capture_output=True, text=True)
-                        if result.returncode != 0:
-                            return f"Erreur MySQL : {result.stderr}"
+                    resultat, erreur = _run(["mysqldump", "-u", user, "-p", db_name], TIMEOUT_CLIENT_S)
+                    if erreur:
+                        return f"Erreur lors de la sauvegarde MySQL : {erreur}"
 
-                        # Write to backup file
-                        with open(backup_file, 'w', encoding='utf-8') as f:
-                            f.write(result.stdout)
+                    # Write to backup file
+                    with open(backup_file, 'w', encoding='utf-8') as f:
+                        f.write(resultat.stdout)
 
-                        return f"Base de données MySQL '{db_name}' sauvegardée dans '{backup_file}'"
-                    except subprocess.CalledProcessError as e:
-                        return f"Erreur lors de la sauvegarde MySQL : {e.stderr}"
-                    except FileNotFoundError:
-                        return "Commande mysqldump non trouvée"
+                    return f"Base de données MySQL '{db_name}' sauvegardée dans '{backup_file}'"
 
                 elif db_type == "postgresql":
                     backup_file += ".sql"
 
-                    # Extraire les informations de connexion
-                    user = "postgres"  # Par défaut
-                    match_user = re.search(r"utilisateur\s+(?:nommé|appelé)?\s*[:\"]?(.+?)[\"]?(?:\s|$)", texte)
-                    if match_user:
-                        user = match_user.group(1).strip()
+                    user = _utilisateur(texte, "postgres")
+                    if user is None:
+                        return "Nom d'utilisateur invalide"
 
-                    # Exécuter la sauvegarde avec pg_dump
-                    try:
-                        result = subprocess.run(["pg_dump", "-U", user, "-d", db_name, "-f", backup_file],
-                                              capture_output=True, text=True)
-                        if result.returncode != 0:
-                            return f"Erreur PostgreSQL : {result.stderr}"
-                        return f"Base de données PostgreSQL '{db_name}' sauvegardée dans '{backup_file}'"
-                    except subprocess.CalledProcessError as e:
-                        return f"Erreur lors de la sauvegarde PostgreSQL : {e.stderr}"
-                    except FileNotFoundError:
-                        return "Commande pg_dump non trouvée"
+                    _, erreur = _run(["pg_dump", "-U", user, "-d", db_name, "-f", backup_file], TIMEOUT_CLIENT_S)
+                    if erreur:
+                        return f"Erreur lors de la sauvegarde PostgreSQL : {erreur}"
+                    return f"Base de données PostgreSQL '{db_name}' sauvegardée dans '{backup_file}'"
 
                 elif db_type == "mongodb":
                     backup_dir = f"{backup_file}_dir"
                     os.makedirs(backup_dir, exist_ok=True)
 
-                    # Exécuter la sauvegarde avec mongodump
-                    try:
-                        result = subprocess.run(["mongodump", "--db", db_name, "--out", backup_dir],
-                                              capture_output=True, text=True)
-                        if result.returncode != 0:
-                            return f"Erreur MongoDB : {result.stderr}"
-                        return f"Base de données MongoDB '{db_name}' sauvegardée dans '{backup_dir}'"
-                    except subprocess.CalledProcessError as e:
-                        return f"Erreur lors de la sauvegarde MongoDB : {e.stderr}"
-                    except FileNotFoundError:
-                        return "Commande mongodump non trouvée"
+                    _, erreur = _run(["mongodump", "--db", db_name, "--out", backup_dir], TIMEOUT_CLIENT_S)
+                    if erreur:
+                        return f"Erreur lors de la sauvegarde MongoDB : {erreur}"
+                    return f"Base de données MongoDB '{db_name}' sauvegardée dans '{backup_dir}'"
             except Exception as e:
                 return f"Erreur lors de la sauvegarde de la base de données : {str(e)}"
         else:

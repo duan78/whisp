@@ -4,6 +4,10 @@ Module de commandes pour le développement web
 
 import subprocess
 import os
+import sys
+import atexit
+import contextlib
+import signal
 import pyautogui
 import re
 import webbrowser
@@ -15,6 +19,57 @@ from error_handler import get_error_handler, ErrorCategory, ErrorSeverity
 
 validator = InputValidator()
 error_handler = get_error_handler()
+
+# Serveurs de développement lancés par Whisp (http.server, Flask, Django). Ils sont
+# gardés ici et arrêtés à la sortie : sans cela, un http.server servant le dossier du
+# projet, .env compris, survivait à l'assistant.
+_serveurs = []
+
+# Formules qui demandent explicitement d'exposer un serveur sur le réseau : par défaut
+# il n'est accessible que de ce poste (127.0.0.1)
+_FORMULES_EXPOSITION = ("sur le réseau", "0.0.0.0", "toutes les interfaces")
+
+def _expose_sur_reseau(texte):
+    return any(formule in texte for formule in _FORMULES_EXPOSITION)
+
+def _lancer_serveur(args):
+    """Lance un serveur de développement et le garde dans le registre : (processus, None),
+    ou (None, message) si le lancement échoue. Sous macOS et Linux il part dans une
+    session à lui, pour être arrêté avec ses enfants."""
+    try:
+        processus = subprocess.Popen(args, start_new_session=os.name != "nt")
+    except (subprocess.SubprocessError, FileNotFoundError, PermissionError, OSError) as e:
+        error_handler.log_error(ErrorCategory.COMMAND, f"Subprocess error: {e}", ErrorSeverity.MEDIUM)
+        return None, f"{e}"
+    _serveurs.append(processus)
+    return processus, None
+
+def arreter_serveurs():
+    """Termine les serveurs de développement lancés par Whisp. Retourne leur nombre."""
+    restants, _serveurs[:] = list(_serveurs), []
+    arretes = 0
+    for processus in restants:
+        if processus.poll() is not None:
+            continue    # déjà terminé
+        if os.name == 'nt':
+            # Un Django ou un Flask en mode débogage relance le serveur dans un processus
+            # enfant : l'arbre entier est terminé, un terminate() seul le laissait tourner
+            try:
+                subprocess.run(["taskkill", "/PID", str(processus.pid), "/T", "/F"],
+                               capture_output=True, timeout=30)
+            except (OSError, subprocess.SubprocessError):
+                processus.terminate()
+        else:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(processus.pid, signal.SIGTERM)
+        try:
+            processus.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            processus.kill()
+        arretes += 1
+    return arretes
+
+atexit.register(arreter_serveurs)
 
 def executer_commande_web_dev(texte):
     """Exécute des commandes liées au développement web"""
@@ -33,29 +88,30 @@ def executer_commande_web_dev(texte):
         match = re.search(r"port\s+(\d+)", texte)
         if match:
             port = match.group(1)
+        if not 1 <= int(port) <= 65535:
+            return f"Port invalide : {port} (entre 1 et 65535)"
         
-        try:
-            # Utiliser le module http.server de Python
-            subprocess.Popen(["python", "-m", "http.server", port])
-            return f"Serveur HTTP démarré sur le port {port}"
-        except (subprocess.SubprocessError, FileNotFoundError, PermissionError, OSError) as e:
-            error_handler.log_error(ErrorCategory.COMMAND, f"Subprocess error: {e}", ErrorSeverity.MEDIUM)
-            return f"Erreur lors du démarrage du serveur HTTP"
+        # Lié à 127.0.0.1 : le serveur distribue le dossier du projet, .env compris.
+        # L'exposition sur le réseau reste possible sur demande explicite.
+        expose = _expose_sur_reseau(texte)
+        _, erreur = _lancer_serveur([sys.executable, "-m", "http.server", port,
+                                     "--bind", "0.0.0.0" if expose else "127.0.0.1"])
+        if erreur:
+            return f"Erreur lors du démarrage du serveur HTTP : {erreur}"
+        acces = ("accessible sur le réseau" if expose
+                 else f"accessible de ce poste sur http://127.0.0.1:{port}")
+        return (f"Serveur HTTP démarré sur le port {port}, {acces}. "
+                f"Dites « arrête les serveurs » pour l'arrêter.")
     
     elif "lance serveur flask" in texte or "démarre serveur flask" in texte:
-        try:
-            # Chercher le fichier app.py ou run.py
-            if os.path.exists("app.py"):
-                subprocess.Popen(["python", "app.py"])
-                return "Serveur Flask démarré avec app.py"
-            elif os.path.exists("run.py"):
-                subprocess.Popen(["python", "run.py"])
-                return "Serveur Flask démarré avec run.py"
-            else:
-                return "Fichier app.py ou run.py non trouvé"
-        except (subprocess.SubprocessError, FileNotFoundError, PermissionError, OSError) as e:
-            error_handler.log_error(ErrorCategory.COMMAND, f"Subprocess error: {e}", ErrorSeverity.MEDIUM)
-            return "Erreur lors du démarrage du serveur Flask"
+        # Chercher le fichier app.py ou run.py
+        for fichier in ("app.py", "run.py"):
+            if os.path.exists(fichier):
+                _, erreur = _lancer_serveur([sys.executable, fichier])
+                if erreur:
+                    return f"Erreur lors du démarrage du serveur Flask : {erreur}"
+                return f"Serveur Flask démarré avec {fichier}. Dites « arrête les serveurs » pour l'arrêter."
+        return "Fichier app.py ou run.py non trouvé"
     
     elif "lance serveur django" in texte or "démarre serveur django" in texte:
         port = "8000"  # Port par défaut
@@ -64,13 +120,24 @@ def executer_commande_web_dev(texte):
         match = re.search(r"port\s+(\d+)", texte)
         if match:
             port = match.group(1)
+        if not 1 <= int(port) <= 65535:
+            return f"Port invalide : {port} (entre 1 et 65535)"
         
-        try:
-            subprocess.Popen(["python", "manage.py", "runserver", f"0.0.0.0:{port}"])
-            return f"Serveur Django démarré sur le port {port}"
-        except (subprocess.SubprocessError, FileNotFoundError, PermissionError, OSError) as e:
-            error_handler.log_error(ErrorCategory.COMMAND, f"Subprocess error: {e}", ErrorSeverity.MEDIUM)
-            return "Erreur lors du démarrage du serveur Django"
+        # Lié à 127.0.0.1, sauf demande explicite de l'exposer sur le réseau
+        adresse = "0.0.0.0" if _expose_sur_reseau(texte) else "127.0.0.1"
+        _, erreur = _lancer_serveur([sys.executable, "manage.py", "runserver", f"{adresse}:{port}"])
+        if erreur:
+            return f"Erreur lors du démarrage du serveur Django : {erreur}"
+        return (f"Serveur Django démarré sur le port {port} à l'adresse {adresse}. "
+                f"Dites « arrête les serveurs » pour l'arrêter.")
+    
+    elif any(formule in texte for formule in ("arrête les serveurs", "arrête le serveur",
+                                               "stoppe les serveurs", "stoppe le serveur")):
+        arretes = arreter_serveurs()
+        if not arretes:
+            return "Aucun serveur de développement lancé par Whisp n'est en cours"
+        pluriel = "s" if arretes > 1 else ""
+        return f"{arretes} serveur{pluriel} de développement arrêté{pluriel}"
     
     # ===== COMMANDES FRONTEND =====
     elif "crée composant react" in texte or "nouveau composant react" in texte:
@@ -368,13 +435,11 @@ document.addEventListener('DOMContentLoaded', function() {
                 with open(os.path.join(folder_name, "server.js"), 'w', encoding='utf-8') as f:
                     f.write("""const express = require('express');
 const bodyParser = require('body-parser');
-const cors = require('cors');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
 // Middleware
-app.use(cors());
 app.use(bodyParser.json());
 app.use(bodyParser.urlencoded({ extended: true }));
 
@@ -550,8 +615,7 @@ exports.deleteItem = (req, res) => {
   }},
   "dependencies": {{
     "express": "^4.17.1",
-    "body-parser": "^1.19.0",
-    "cors": "^2.8.5"
+    "body-parser": "^1.19.0"
   }},
   "devDependencies": {{
     "nodemon": "^2.0.7"

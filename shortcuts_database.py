@@ -5,9 +5,11 @@ Base de données des raccourcis clavier pour l'assistant Whisp
 import json
 import os
 import subprocess
+import sys
 import re
 import threading
 import unicodedata
+import urllib.parse
 from pathlib import Path
 from os_detection import get_os_type, adapt_shortcut
 
@@ -27,6 +29,7 @@ SCRIPTS_DIR = Path.home() / '.whisp' / 'scripts'
 # Ce dictionnaire sert de valeurs par défaut et sera stocké en base de données
 # Dictionnaire des raccourcis clavier courants, par système puis par application.
 # Structure : {os: {application: {commande: (touche, touche, …)}}}.
+# Les touches sont les noms pyautogui (« space », « enter »), pas leur nom français.
 # Ce dictionnaire sert de valeurs par défaut et sera stocké en base de données.
 DEFAULT_RACCOURCIS = {'windows': {'global': {'copier': ('ctrl', 'c'),
                             'coller': ('ctrl', 'v'),
@@ -51,7 +54,7 @@ DEFAULT_RACCOURCIS = {'windows': {'global': {'copier': ('ctrl', 'c'),
                           'centré': ('ctrl', 'e'),
                           'aligné à droite': ('ctrl', 'r'),
                           'justifié': ('ctrl', 'j'),
-                          'style normal': ('ctrl', 'espace'),
+                          'style normal': ('ctrl', 'space'),
                           'augmenter taille police': ('ctrl', 'shift', '>'),
                           'diminuer taille police': ('ctrl', 'shift', '<'),
                           'insérer tableau': ('alt', 'n', 't'),
@@ -65,8 +68,8 @@ DEFAULT_RACCOURCIS = {'windows': {'global': {'copier': ('ctrl', 'c'),
                            'somme automatique': ('alt', '='),
                            'insérer ligne': ('ctrl', '+'),
                            'supprimer ligne': ('ctrl', '-'),
-                           'sélectionner colonne': ('ctrl', 'espace'),
-                           'sélectionner ligne': ('shift', 'espace'),
+                           'sélectionner colonne': ('ctrl', 'space'),
+                           'sélectionner ligne': ('shift', 'space'),
                            'formater cellule': ('ctrl', '1'),
                            'filtrer': ('ctrl', 'shift', 'l'),
                            'créer graphique': ('f11',),
@@ -152,7 +155,7 @@ DEFAULT_RACCOURCIS = {'windows': {'global': {'copier': ('ctrl', 'c'),
                       'centré': ('cmd', 'e'),
                       'aligné à droite': ('cmd', 'r'),
                       'justifié': ('cmd', 'j'),
-                      'style normal': ('cmd', 'espace'),
+                      'style normal': ('cmd', 'space'),
                       'augmenter taille police': ('cmd', 'shift', '>'),
                       'diminuer taille police': ('cmd', 'shift', '<'),
                       'insérer tableau': ('option', 'cmd', 't'),
@@ -166,8 +169,8 @@ DEFAULT_RACCOURCIS = {'windows': {'global': {'copier': ('ctrl', 'c'),
                        'somme automatique': ('cmd', 'shift', 't'),
                        'insérer ligne': ('cmd', 'shift', '+'),
                        'supprimer ligne': ('cmd', '-'),
-                       'sélectionner colonne': ('ctrl', 'espace'),
-                       'sélectionner ligne': ('shift', 'espace'),
+                       'sélectionner colonne': ('ctrl', 'space'),
+                       'sélectionner ligne': ('shift', 'space'),
                        'formater cellule': ('cmd', '1'),
                        'filtrer': ('cmd', 'shift', 'f'),
                        'créer graphique': ('fn', 'f11'),
@@ -253,7 +256,7 @@ DEFAULT_RACCOURCIS = {'windows': {'global': {'copier': ('ctrl', 'c'),
                         'centré': ('ctrl', 'e'),
                         'aligné à droite': ('ctrl', 'r'),
                         'justifié': ('ctrl', 'j'),
-                        'style normal': ('ctrl', 'espace'),
+                        'style normal': ('ctrl', 'space'),
                         'augmenter taille police': ('ctrl', 'shift', '>'),
                         'diminuer taille police': ('ctrl', 'shift', '<'),
                         'insérer tableau': ('alt', 'n', 't'),
@@ -267,8 +270,8 @@ DEFAULT_RACCOURCIS = {'windows': {'global': {'copier': ('ctrl', 'c'),
                          'somme automatique': ('alt', '='),
                          'insérer ligne': ('ctrl', '+'),
                          'supprimer ligne': ('ctrl', '-'),
-                         'sélectionner colonne': ('ctrl', 'espace'),
-                         'sélectionner ligne': ('shift', 'espace'),
+                         'sélectionner colonne': ('ctrl', 'space'),
+                         'sélectionner ligne': ('shift', 'space'),
                          'formater cellule': ('ctrl', '1'),
                          'filtrer': ('ctrl', 'shift', 'l'),
                          'créer graphique': ('f11',),
@@ -366,9 +369,16 @@ def initialize_shortcuts_database(conn):
                 )
                 ajoutes += cursor.rowcount
 
+    # Une seule ligne existante est corrigée : « espace », que pyautogui ne connaît
+    # pas (la touche est « space »), inscrit dans les bases antérieures au correctif
+    cursor.execute(
+        "UPDATE shortcuts SET shortcut = REPLACE(shortcut, '\"espace\"', '\"space\"') "
+        "WHERE shortcut LIKE '%\"espace\"%'")
+    ajoutes += cursor.rowcount
+
     if ajoutes:
         conn.commit()
-        print(f"{ajoutes} raccourcis clavier ajoutés à la base de données")
+        print(f"{ajoutes} raccourcis clavier ajoutés ou corrigés dans la base de données")
 
     return True
 
@@ -556,6 +566,61 @@ def _executer_raccourci_personnalise_impl(voice_command):
 _pile_raccourcis = threading.local()
 
 
+def _url_valide(url):
+    """Une adresse http:// ou https:// seulement. Sous Windows, webbrowser.open passe par
+    os.startfile, qui ouvre aussi bien un fichier local (file://), un chemin réseau
+    (\\\\hôte\\partage) qu'un exécutable."""
+    if not isinstance(url, str) or re.search(r"[\s\x00-\x1f\x7f]", url):
+        return False
+    try:
+        partie = urllib.parse.urlsplit(url)
+    except ValueError:
+        return False
+    return partie.scheme in ("http", "https") and bool(partie.netloc)
+
+
+def _app_valide(chemin):
+    """La cible d'un raccourci « app » : un exécutable ou un raccourci (.exe, .lnk)
+    existant du disque local, ou une application du Store (« shell:AppsFolder\\<AppID> »).
+    Jamais un chemin réseau : os.startfile lance n'importe quel fichier, y compris
+    depuis un partage."""
+    if not isinstance(chemin, str) or re.search(r"[\x00-\x1f]", chemin):
+        return False
+    if chemin.startswith(("\\\\", "//")):        # partage réseau
+        return False
+    if chemin.lower().startswith("shell:appsfolder\\"):
+        return (sys.platform == "win32"
+                and re.fullmatch(r"shell:AppsFolder\\[A-Za-z0-9._\-!]+", chemin, re.IGNORECASE) is not None)
+    if sys.platform == "win32":
+        return chemin.lower().endswith((".exe", ".lnk")) and os.path.isfile(chemin)
+    if sys.platform == "darwin":
+        return chemin.lower().endswith(".app") and os.path.exists(chemin)
+    return os.path.isfile(chemin) and os.access(chemin, os.X_OK)
+
+
+def valider_action_raccourci(action_type, action_data):
+    """None si les données conviennent au type d'action, sinon la raison du refus.
+    Même règle à la création (voix, interface web, base) et à l'exécution : un raccourci
+    inscrit avant ces règles y est soumis quand même."""
+    if action_type == 'url' and not _url_valide(action_data):
+        return "une adresse http:// ou https:// seulement"
+    if action_type == 'app' and not _app_valide(action_data):
+        return ("une application locale seulement : sous Windows un fichier .exe ou .lnk "
+                "existant, ou « shell:AppsFolder\\<AppID> »")
+    return None
+
+
+# Variables que core/config.py pose dans l'environnement au démarrage : un script de
+# raccourci, lancé avec l'environnement de Whisp, en héritait
+_MARQUEURS_CLE_API = ("API_KEY", "MISTRAL", "OPENAI")
+
+
+def _environnement_sans_cles():
+    """L'environnement du processus, sans les variables dont le nom évoque une clé API."""
+    return {nom: valeur for nom, valeur in os.environ.items()
+            if not any(marqueur in nom.upper() for marqueur in _MARQUEURS_CLE_API)}
+
+
 def executer_action_raccourci(shortcut):
     """Exécute l'action d'un raccourci personnel. True si elle a été exécutée."""
     action_type = shortcut['action_type']
@@ -577,8 +642,11 @@ def executer_action_raccourci(shortcut):
         return True
 
     elif action_type == 'url':
-        # Ouvrir une URL
+        # Ouvrir une adresse http(s) seulement
         import webbrowser
+        if not _url_valide(action_data):
+            print(f"URL non autorisée pour le raccourci « {shortcut.get('name', '')} » : {action_data!r}")
+            return False
         webbrowser.open(action_data)
         return True
 
@@ -587,10 +655,9 @@ def executer_action_raccourci(shortcut):
         return _rejouer_commande(shortcut)
 
     elif action_type == 'app':
-        # Lancer une application
-        # Vérifier si le chemin existe
-        if not os.path.exists(action_data):
-            print(f"Chemin d'application non trouvé: {action_data}")
+        # Lancer une application : exécutable ou raccourci local seulement
+        if not _app_valide(action_data):
+            print(f"Application non autorisée pour le raccourci « {shortcut.get('name', '')} » : {action_data!r}")
             return False
 
         # Lancer l'application sans interpréteur de commande (shell=False)
@@ -601,7 +668,7 @@ def executer_action_raccourci(shortcut):
             except (OSError, AttributeError):
                 subprocess.Popen([action_data], shell=False)
         else:  # Linux/Mac
-            opener = 'open' if os.name == 'darwin' else 'xdg-open'
+            opener = 'open' if sys.platform == 'darwin' else 'xdg-open'
             subprocess.Popen([opener, action_data], shell=False)
 
         return True
@@ -621,7 +688,7 @@ def executer_action_raccourci(shortcut):
             script_path = SCRIPTS_DIR / script_name
 
             # Vérifier que le fichier est dans le répertoire de confiance
-            if not str(script_path.resolve()).startswith(str(SCRIPTS_DIR.resolve())):
+            if not script_path.resolve().is_relative_to(SCRIPTS_DIR.resolve()):
                 print(f"Erreur: tentative de sortir du répertoire de confiance")
                 return False
 
@@ -636,11 +703,13 @@ def executer_action_raccourci(shortcut):
                 print(f"Erreur: seuls les scripts .py sont autorisés")
                 return False
 
-            # Exécuter le script dans un subprocess séparé (isolation)
+            # Exécuter le script dans un subprocess séparé (isolation), avec le Python
+            # de Whisp et sans les clés API de son environnement
             result = subprocess.run(
-                ['python', str(script_path)],
+                [sys.executable, str(script_path)],
                 capture_output=True,
                 text=True,
+                env=_environnement_sans_cles(),
                 timeout=30  # Timeout de 30 secondes pour éviter les scripts qui bloquent
             )
 
@@ -771,7 +840,8 @@ def _analyser_action(action):
     for prefixe in ("le site web ", "le site ", "l'adresse ", "l'url ", "le lien ", "site "):
         if faible.startswith(prefixe):
             url = _url_du_site(action[len(prefixe):])
-            return "url", url, None if url else "site inconnu (donnez une adresse complète, comme exemple.com)"
+            return "url", url, None if _url_valide(url) else \
+                "site inconnu (donnez une adresse complète, comme exemple.com)"
     for prefixe in ("le raccourci clavier ", "les touches ", "la combinaison "):
         if faible.startswith(prefixe):
             touches = _touches(action[len(prefixe):])

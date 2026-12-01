@@ -1,7 +1,8 @@
 """Blueprint for custom voice shortcut routes.
 
 Extracted verbatim from ``web_interface.py``. Only the decorators changed
-(``@app.*`` -> ``@bp.*``); route bodies are unchanged.
+(``@app.*`` -> ``@bp.*``); route bodies are unchanged, except the validation of
+the action data on add and update.
 """
 
 import traceback
@@ -58,14 +59,19 @@ def add_custom_shortcut_route():
         if not name or not voice_command or not action_type or not action_data:
             return jsonify({"success": False, "error": "Tous les champs sont requis"})
 
-        # Valider le type d'action contre une allowlist (anti-RCE)
-        from shortcuts_database import ALLOWED_ACTION_TYPES
+        # Valider le type d'action contre une allowlist (anti-RCE), et ses données :
+        # une URL http(s) ou une application locale, jamais un fichier ou un chemin
+        # réseau que l'exécution ouvrirait
+        from shortcuts_database import ALLOWED_ACTION_TYPES, valider_action_raccourci
         if action_type not in ALLOWED_ACTION_TYPES:
             return jsonify({
                 "success": False,
                 "error": f"Type d'action non autorisé: {action_type}. "
                          f"Types valides: {', '.join(sorted(ALLOWED_ACTION_TYPES))}"
             })
+        refus = valider_action_raccourci(action_type, action_data)
+        if refus:
+            return jsonify({"success": False, "error": f"Données d'action non autorisées : {refus}"})
 
         # Sauvegarder le raccourci
         shortcut_id = save_custom_shortcut(name, voice_command, action_type, action_data)
@@ -111,15 +117,24 @@ def update_custom_shortcut_route():
         if not shortcut_id:
             return jsonify({"success": False, "error": "ID du raccourci non spécifié"})
 
-        # Valider le type d'action contre une allowlist (anti-RCE)
-        if action_type is not None:
-            from shortcuts_database import ALLOWED_ACTION_TYPES
-            if action_type not in ALLOWED_ACTION_TYPES:
-                return jsonify({
-                    "success": False,
-                    "error": f"Type d'action non autorisé: {action_type}. "
-                             f"Types valides: {', '.join(sorted(ALLOWED_ACTION_TYPES))}"
-                })
+        # Valider le type d'action contre une allowlist (anti-RCE), et les données
+        # avec le type qui restera le sien si un seul des deux champs est transmis
+        from shortcuts_database import ALLOWED_ACTION_TYPES, valider_action_raccourci
+        if action_type is not None and action_type not in ALLOWED_ACTION_TYPES:
+            return jsonify({
+                "success": False,
+                "error": f"Type d'action non autorisé: {action_type}. "
+                         f"Types valides: {', '.join(sorted(ALLOWED_ACTION_TYPES))}"
+            })
+        if action_data is not None:
+            type_verifie = action_type
+            if type_verifie is None:
+                from database_manager import get_custom_shortcuts
+                existant = next((s for s in get_custom_shortcuts() if s["id"] == shortcut_id), None)
+                type_verifie = existant["action_type"] if existant else None
+            refus = valider_action_raccourci(type_verifie, action_data)
+            if refus:
+                return jsonify({"success": False, "error": f"Données d'action non autorisées : {refus}"})
 
         # Mettre à jour le raccourci
         success = update_custom_shortcut(

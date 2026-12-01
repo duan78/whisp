@@ -995,6 +995,14 @@ def save_custom_shortcut(conn, name, voice_command, action_type, action_data):
         print(f"Type d'action non autorisé pour save_custom_shortcut: {action_type}")
         return None
 
+    # Defense-in-depth : mêmes règles sur les données que la voix et l'interface
+    # (import local : shortcuts_database importe ce module)
+    from shortcuts_database import valider_action_raccourci
+    refus = valider_action_raccourci(action_type, action_data)
+    if refus:
+        print(f"Données d'action non autorisées pour save_custom_shortcut: {refus}")
+        return None
+
     try:
         cursor = conn.cursor()
 
@@ -1165,6 +1173,24 @@ def update_custom_shortcut(conn, shortcut_id, name=None, voice_command=None, act
 
     try:
         cursor = conn.cursor()
+
+        # Defense-in-depth : mêmes règles sur les données que la voix et l'interface,
+        # sur le couple (type, données) qui résultera de la mise à jour quand un seul
+        # des deux champs est transmis (import local : shortcuts_database importe ce module)
+        if action_type is not None or action_data is not None:
+            from shortcuts_database import valider_action_raccourci
+            type_final, donnees_finales = action_type, action_data
+            if type_final is None or donnees_finales is None:
+                ligne = cursor.execute(
+                    "SELECT action_type, action_data FROM custom_shortcuts WHERE id = ?", (shortcut_id,)
+                ).fetchone()
+                if ligne is not None:
+                    type_final = action_type if action_type is not None else ligne[0]
+                    donnees_finales = action_data if action_data is not None else ligne[1]
+            refus = valider_action_raccourci(type_final, donnees_finales)
+            if refus:
+                print(f"Données d'action non autorisées pour update_custom_shortcut: {refus}")
+                return False
 
         # Construire la requête de mise à jour
         query_parts = []
