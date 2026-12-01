@@ -9,10 +9,8 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <title>Whisp Assistant Vocal</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='vendor/font-awesome/6.4.0/css/all.min.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='vendor/inter/4.0/inter.css') }}">
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Cpath fill='%234361ee' d='M256 32C114.52 32 0 146.496 0 288v48a32 32 0 0 0 17.689 28.622l14.383 7.191C34.083 431.903 83.421 480 144 480h24c13.255 0 24-10.745 24-24V280c0-13.255-10.745-24-24-24h-24c-31.342 0-59.671 12.879-80 33.627V288c0-105.869 86.131-192 192-192s192 86.131 192 192v1.627C427.671 268.879 399.342 256 368 256h-24c-13.255 0-24 10.745-24 24v176c0 13.255 10.745 24 24 24h24c60.579 0 109.917-48.098 111.928-108.187l14.382-7.191A32 32 0 0 0 512 336v-48c0-141.479-114.496-256-256-256z'/%3E%3C/svg%3E">
     <!-- Script de détection précoce pour éviter les flashs de contenu non stylisé -->
     <script>
@@ -514,6 +512,60 @@
                                 </div>
                             </div>
                         </div>
+
+                        <div class="metrics-card">
+                            <h3>Whisper French (continu, hors ligne)</h3>
+                            <div class="metrics-grid">
+                                <div class="metric">
+                                    <span class="metric-label">Requêtes totales:</span>
+                                    <span id="whisper-french-requests" class="metric-value">0</span>
+                                </div>
+                                <div class="metric">
+                                    <span class="metric-label">Succès:</span>
+                                    <span id="whisper-french-success" class="metric-value">0</span>
+                                </div>
+                                <div class="metric">
+                                    <span class="metric-label">Erreurs:</span>
+                                    <span id="whisper-french-errors" class="metric-value">0</span>
+                                </div>
+                                <div class="metric">
+                                    <span class="metric-label">Taux de succès:</span>
+                                    <span id="whisper-french-success-rate" class="metric-value">0%</span>
+                                </div>
+                                <div class="metric">
+                                    <span class="metric-label">Latence moyenne:</span>
+                                    <span id="whisper-french-avg-latency" class="metric-value">0 ms</span>
+                                </div>
+                                <div class="metric">
+                                    <span class="metric-label">Latence min:</span>
+                                    <span id="whisper-french-min-latency" class="metric-value">0 ms</span>
+                                </div>
+                                <div class="metric">
+                                    <span class="metric-label">Latence max:</span>
+                                    <span id="whisper-french-max-latency" class="metric-value">0 ms</span>
+                                </div>
+                                <div class="metric">
+                                    <span class="metric-label">Dernière latence:</span>
+                                    <span id="whisper-french-last-latency" class="metric-value">0 ms</span>
+                                </div>
+                                <div class="metric">
+                                    <span class="metric-label">Durée audio moyenne:</span>
+                                    <span id="whisper-french-avg-audio-duration" class="metric-value">0 s</span>
+                                </div>
+                                <div class="metric">
+                                    <span class="metric-label">Dernière durée audio:</span>
+                                    <span id="whisper-french-last-audio-duration" class="metric-value">0 s</span>
+                                </div>
+                                <div class="metric">
+                                    <span class="metric-label">Mots par minute:</span>
+                                    <span id="whisper-french-words-per-minute" class="metric-value">0</span>
+                                </div>
+                                <div class="metric">
+                                    <span class="metric-label">Dernière requête:</span>
+                                    <span id="whisper-french-last-request-time" class="metric-value">-</span>
+                                </div>
+                            </div>
+                        </div>
                     </div>
                     
                     <div class="metrics-comparison">
@@ -538,6 +590,10 @@
                                         <div id="whisper-ct2-latency-bar" class="comparison-bar whisper-ct2-bar" style="width: 0%"></div>
                                         <span class="comparison-bar-label">Whisper CT2</span>
                                     </div>
+                                    <div class="comparison-bar-container">
+                                        <div id="whisper-french-latency-bar" class="comparison-bar whisper-french-bar" style="width: 0%"></div>
+                                        <span class="comparison-bar-label">Whisper French</span>
+                                    </div>
                                 </div>
                             </div>
                             <div class="comparison-metric">
@@ -559,6 +615,10 @@
                                         <div id="whisper-ct2-success-bar" class="comparison-bar whisper-ct2-bar" style="width: 0%"></div>
                                         <span class="comparison-bar-label">Whisper CT2</span>
                                     </div>
+                                    <div class="comparison-bar-container">
+                                        <div id="whisper-french-success-bar" class="comparison-bar whisper-french-bar" style="width: 0%"></div>
+                                        <span class="comparison-bar-label">Whisper French</span>
+                                    </div>
                                 </div>
                             </div>
                             <div class="comparison-metric">
@@ -579,6 +639,10 @@
                                     <div class="comparison-bar-container">
                                         <div id="whisper-ct2-wpm-bar" class="comparison-bar whisper-ct2-bar" style="width: 0%"></div>
                                         <span class="comparison-bar-label">Whisper CT2</span>
+                                    </div>
+                                    <div class="comparison-bar-container">
+                                        <div id="whisper-french-wpm-bar" class="comparison-bar whisper-french-bar" style="width: 0%"></div>
+                                        <span class="comparison-bar-label">Whisper French</span>
                                     </div>
                                 </div>
                             </div>
@@ -906,9 +970,10 @@
             
             // Variables globales
             let isRunning = false;
-            let lastLogTimestamp = null;
-            let sttMetrics = {
-                speechrecognition: {
+            
+            // Métriques vierges d'un moteur ; « whisper » porte en plus le coût cumulé
+            function metricsVides() {
+                const moteur = () => ({
                     requests: 0,
                     success: 0,
                     errors: 0,
@@ -920,61 +985,25 @@
                     last_audio_duration: 0,
                     words_per_minute: 0,
                     last_request_time: '-'
-                },
-                whisper: {
-                    requests: 0,
-                    success: 0,
-                    errors: 0,
-                    avg_latency: 0,
-                    min_latency: Infinity,
-                    max_latency: 0,
-                    last_latency: 0,
-                    avg_audio_duration: 0,
-                    last_audio_duration: 0,
-                    words_per_minute: 0,
-                    cost: 0,
-                    last_request_time: '-'
-                },
-                vosk: {
-                    requests: 0,
-                    success: 0,
-                    errors: 0,
-                    avg_latency: 0,
-                    min_latency: Infinity,
-                    max_latency: 0,
-                    last_latency: 0,
-                    avg_audio_duration: 0,
-                    last_audio_duration: 0,
-                    words_per_minute: 0,
-                    last_request_time: '-'
-                },
-                sherpa_ncnn: {
-                    requests: 0,
-                    success: 0,
-                    errors: 0,
-                    avg_latency: 0,
-                    min_latency: Infinity,
-                    max_latency: 0,
-                    last_latency: 0,
-                    avg_audio_duration: 0,
-                    last_audio_duration: 0,
-                    words_per_minute: 0,
-                    last_request_time: '-'
-                },
-                whisper_ct2: {
-                    requests: 0,
-                    success: 0,
-                    errors: 0,
-                    avg_latency: 0,
-                    min_latency: Infinity,
-                    max_latency: 0,
-                    last_latency: 0,
-                    avg_audio_duration: 0,
-                    last_audio_duration: 0,
-                    words_per_minute: 0,
-                    last_request_time: '-'
-                }
-            };
+                });
+                return {
+                    speechrecognition: moteur(),
+                    whisper: { ...moteur(), cost: 0 },
+                    vosk: moteur(),
+                    whisper_ct2: moteur(),
+                    whisper_french: moteur()
+                };
+            }
+            // Moteurs suivis par le serveur (get_stt_metrics) et préfixe des identifiants
+            // de leur carte dans l'onglet « Métriques STT »
+            const CARTES_MOTEURS = [
+                ['speechrecognition', 'sr'],
+                ['whisper', 'whisper'],
+                ['vosk', 'vosk'],
+                ['whisper_ct2', 'whisper-ct2'],
+                ['whisper_french', 'whisper-french']
+            ];
+            let sttMetrics = metricsVides();
             let apiKeys = {
                 openai: null,
                 mistral: null
@@ -987,7 +1016,6 @@
             const logsContainer = document.getElementById('logs-container');
             const lastCommand = document.getElementById('last-command');
             const lastResponse = document.getElementById('last-response');
-            const sttEngineSelect = document.getElementById('stt-engine');
             const ttsEngineSelect = document.getElementById('tts-engine');
             const apiSettingsButton = document.getElementById('api-settings-button');
             const apiSettingsModal = document.getElementById('api-settings-modal');
@@ -1004,8 +1032,8 @@
             const helpModal = document.getElementById('help-modal');
             const closeButtons = document.querySelectorAll('.close');
             const clearLogsButton = document.querySelector('.clear-logs-button');
-            const darkModeButton = document.getElementById('toggle-dark-mode');
-            const animationsButton = document.getElementById('toggle-animations');
+            // Thème et animations : gérés par le pied de page commun (components/footer.html).
+            // Un second gestionnaire ici basculait <body> en plus de <html>.
             
             // Gestion des onglets
             const tabButtons = document.querySelectorAll('.tab-button');
@@ -1078,6 +1106,25 @@
             // Gestion des filtres de logs. Les entrées sont cherchées au moment du clic :
             // la liste était figée à vide au chargement et le filtre ne masquait rien.
             const filterButtons = document.querySelectorAll('.filter-button');
+            let filtreActif = 'all';
+
+            // Une entrée passe-t-elle le filtre en cours ?
+            function entreeVisible(entry) {
+                return filtreActif === 'all' || entry.classList.contains(filtreActif);
+            }
+
+            // Appliquer le filtre en cours à toutes les entrées affichées
+            function appliquerFiltreJournal() {
+                logsContainer.querySelectorAll('.log-entry').forEach(entry => {
+                    if (entreeVisible(entry)) {
+                        entry.style.display = 'block';
+                        entry.removeAttribute('aria-hidden');
+                    } else {
+                        entry.style.display = 'none';
+                        entry.setAttribute('aria-hidden', 'true');
+                    }
+                });
+            }
 
             filterButtons.forEach(button => {
                 button.addEventListener('click', () => {
@@ -1091,18 +1138,8 @@
                     button.classList.add('active');
                     button.setAttribute('aria-pressed', 'true');
                     
-                    const filter = button.getAttribute('data-filter');
-                    
-                    // Filtrer les entrées de logs
-                    logsContainer.querySelectorAll('.log-entry').forEach(entry => {
-                        if (filter === 'all' || entry.classList.contains(filter)) {
-                            entry.style.display = 'block';
-                            entry.removeAttribute('aria-hidden');
-                        } else {
-                            entry.style.display = 'none';
-                            entry.setAttribute('aria-hidden', 'true');
-                        }
-                    });
+                    filtreActif = button.getAttribute('data-filter');
+                    appliquerFiltreJournal();
                     
                     // Annoncer le changement pour les lecteurs d'écran
                     const visibleCount = Array.from(logsContainer.querySelectorAll('.log-entry')).filter(entry => 
@@ -1142,13 +1179,8 @@
                 });
             }
             
-            // Gestion du changement de moteur STT
-            if (sttEngineSelect) {
-                sttEngineSelect.addEventListener('change', function() {
-                    const engine = this.value;
-                    changeSTTEngine(engine);
-                });
-            }
+            // Le moteur de reconnaissance se choisit dans la page Configuration (/config) :
+            // cette page n'a pas de sélecteur de moteur STT.
             
             // Gestion du changement de moteur TTS
             if (ttsEngineSelect) {
@@ -1271,74 +1303,7 @@
                     .then(data => {
                         if (data.success) {
                             // Réinitialiser les métriques locales
-                            sttMetrics = {
-                                speechrecognition: {
-                                    requests: 0,
-                                    success: 0,
-                                    errors: 0,
-                                    avg_latency: 0,
-                                    min_latency: Infinity,
-                                    max_latency: 0,
-                                    last_latency: 0,
-                                    avg_audio_duration: 0,
-                                    last_audio_duration: 0,
-                                    words_per_minute: 0,
-                                    last_request_time: '-'
-                                },
-                                whisper: {
-                                    requests: 0,
-                                    success: 0,
-                                    errors: 0,
-                                    avg_latency: 0,
-                                    min_latency: Infinity,
-                                    max_latency: 0,
-                                    last_latency: 0,
-                                    avg_audio_duration: 0,
-                                    last_audio_duration: 0,
-                                    words_per_minute: 0,
-                                    cost: 0,
-                                    last_request_time: '-'
-                                },
-                                vosk: {
-                                    requests: 0,
-                                    success: 0,
-                                    errors: 0,
-                                    avg_latency: 0,
-                                    min_latency: Infinity,
-                                    max_latency: 0,
-                                    last_latency: 0,
-                                    avg_audio_duration: 0,
-                                    last_audio_duration: 0,
-                                    words_per_minute: 0,
-                                    last_request_time: '-'
-                                },
-                                sherpa_ncnn: {
-                                    requests: 0,
-                                    success: 0,
-                                    errors: 0,
-                                    avg_latency: 0,
-                                    min_latency: Infinity,
-                                    max_latency: 0,
-                                    last_latency: 0,
-                                    avg_audio_duration: 0,
-                                    last_audio_duration: 0,
-                                    words_per_minute: 0,
-                                    last_request_time: '-'
-                                },
-                                whisper_ct2: {
-                                    requests: 0,
-                                    success: 0,
-                                    errors: 0,
-                                    avg_latency: 0,
-                                    min_latency: Infinity,
-                                    max_latency: 0,
-                                    last_latency: 0,
-                                    avg_audio_duration: 0,
-                                    last_audio_duration: 0,
-                                    words_per_minute: 0,
-                                    last_request_time: '-'
-                                }
-                            };
+                            sttMetrics = metricsVides();
                             
                             // Mettre à jour l'interface
                             updateSTTMetricsUI();
@@ -1391,65 +1356,30 @@
                 });
             }
             
+            // Vider le journal à l'écran et remettre le message de replacement
+            function viderJournal() {
+                logsContainer.innerHTML = '';
+                entreesAffichees.clear();
+                const vide = document.createElement('div');
+                vide.className = 'logs-empty-state';
+                vide.innerHTML = '<i class="fas fa-clipboard-list"></i>';
+                const texte = document.createElement('p');
+                texte.textContent = "Le journal d'activité s'affichera ici";
+                vide.appendChild(texte);
+                logsContainer.appendChild(vide);
+            }
+            
             // Gestion du bouton d'effacement des logs
             if (clearLogsButton) {
                 clearLogsButton.addEventListener('click', () => {
+                    // /clear_logs efface aussi l'historique conservé en base : la confirmation le dit
+                    if (!confirm("Effacer le journal d'activité ? L'historique conservé en base est aussi effacé.")) return;
+                    
                     // Vider aussi côté serveur et dans la conversation : l'historique
                     // revenait à chaque chargement de page.
                     fetch('/clear_logs', { method: 'POST' }).catch(error => console.error('Erreur:', error));
                     if (window.chatInterface) window.chatInterface.effacerMessages();
-                    if (logsContainer) {
-                        logsContainer.innerHTML = '';
-                        const vide = document.createElement('div');
-                        vide.className = 'logs-empty-state';
-                        vide.innerHTML = '<i class="fas fa-clipboard-list"></i>';
-                        const texte = document.createElement('p');
-                        texte.textContent = "Le journal d'activité s'affichera ici";
-                        vide.appendChild(texte);
-                        logsContainer.appendChild(vide);
-                    }
-                });
-            }
-            
-            // Gestion du mode sombre
-            if (darkModeButton) {
-                // Vérifier si le mode sombre est activé
-                if (localStorage.getItem('darkMode') === 'true') {
-                    document.body.classList.add('dark-mode');
-                    darkModeButton.querySelector('i').className = 'fas fa-sun';
-                }
-                
-                darkModeButton.addEventListener('click', () => {
-                    document.body.classList.toggle('dark-mode');
-                    const isDarkMode = document.body.classList.contains('dark-mode');
-                    localStorage.setItem('darkMode', isDarkMode);
-                    
-                    // Changer l'icône
-                    const icon = darkModeButton.querySelector('i');
-                    if (icon) {
-                        icon.className = isDarkMode ? 'fas fa-sun' : 'fas fa-moon';
-                    }
-                });
-            }
-            
-            // Gestion des animations
-            if (animationsButton) {
-                // Vérifier si les animations sont désactivées
-                if (localStorage.getItem('animationsDisabled') === 'true') {
-                    document.body.classList.add('reduced-motion');
-                    animationsButton.querySelector('i').className = 'fas fa-film-slash';
-                }
-                
-                animationsButton.addEventListener('click', () => {
-                    document.body.classList.toggle('reduced-motion');
-                    const isReduced = document.body.classList.contains('reduced-motion');
-                    localStorage.setItem('animationsDisabled', isReduced);
-                    
-                    // Changer l'icône
-                    const icon = animationsButton.querySelector('i');
-                    if (icon) {
-                        icon.className = isReduced ? 'fas fa-film-slash' : 'fas fa-film';
-                    }
+                    viderJournal();
                 });
             }
             
@@ -1477,17 +1407,19 @@
                     toggleButton.setAttribute('aria-pressed', String(!isRunning));
                 }
                 
-                // Mettre à jour les sélecteurs de moteurs
-                if (sttEngineSelect) {
-                    sttEngineSelect.value = data.stt_engine || 'speechrecognition';
-                    // Ne pas désactiver les sélecteurs, ils doivent rester utilisables
-                }
-                
+                // Mettre à jour le sélecteur de moteur TTS
                 if (ttsEngineSelect) {
                     ttsEngineSelect.value = data.tts_engine || 'pyttsx3';
-                    // Ne pas désactiver les sélecteurs, ils doivent rester utilisables
                 }
-                
+
+                // Indicateur vocal du visualiseur (static/js/audio-visualizer.js) :
+                // à l'écoute, ou en attente quand l'écoute est suspendue
+                publierEtatVocal(isRunning ? 'listening' : 'idle');
+            }
+
+            // Fait connaître l'état de l'écoute au visualiseur audio
+            function publierEtatVocal(etat) {
+                window.dispatchEvent(new CustomEvent('whisp:state-change', { detail: { state: etat } }));
             }
             
             // Clés des entrées déjà affichées : le même message arrive par l'historique
@@ -1531,7 +1463,12 @@
                 logEntry.appendChild(horodatage);
                 logEntry.appendChild(message);
 
-                // Ajouter au conteneur
+                // Ajouter au conteneur : le filtre en cours s'applique aussi aux nouvelles
+                // entrées, sinon une commande apparaissait sous le filtre « Erreurs »
+                if (!entreeVisible(logEntry)) {
+                    logEntry.style.display = 'none';
+                    logEntry.setAttribute('aria-hidden', 'true');
+                }
                 logsContainer.appendChild(logEntry);
                 
                 // Faire défiler vers le bas
@@ -1618,17 +1555,6 @@
                         
                         // Mettre à jour la variable locale
                         apiKeys[type] = key;
-                        
-                        // Si c'est la clé OpenAI et que le moteur actuel est Whisper, vérifier si on peut l'utiliser
-                        if (type === 'openai' && sttEngineSelect && sttEngineSelect.value === 'whisper') {
-                            if (!key) {
-                                addLogEntry({
-                                    timestamp: new Date().toLocaleTimeString(),
-                                    message: "Clé API OpenAI requise pour utiliser Whisper. Veuillez configurer une clé ou changer de moteur.",
-                                    type: 'warning'
-                                });
-                            }
-                        }
                     } else {
                         addLogEntry({
                             timestamp: new Date().toLocaleTimeString(),
@@ -1647,122 +1573,6 @@
                 });
             }
             
-            // Fonction pour changer le moteur STT
-            function changeSTTEngine(engine) {
-                // Désactiver temporairement le sélecteur pendant le changement
-                if (sttEngineSelect) {
-                    sttEngineSelect.disabled = true;
-                }
-                
-                // Vérifier si la clé API OpenAI est configurée pour Whisper
-                if (engine === 'whisper' && !apiKeys.openai) {
-                    addLogEntry({
-                        timestamp: new Date().toLocaleTimeString(),
-                        message: "Clé API OpenAI non configurée. Veuillez la configurer dans les paramètres.",
-                        type: 'error'
-                    });
-                    
-                    // Ouvrir automatiquement le modal de configuration
-                    apiSettingsModal.style.display = 'block';
-                    
-                    // Remettre le sélecteur à sa valeur précédente
-                    fetch('/status')
-                        .then(response => response.json())
-                        .then(data => {
-                            sttEngineSelect.value = data.stt_engine || 'speechrecognition';
-                            // Réactiver le sélecteur
-                            sttEngineSelect.disabled = false;
-                        })
-                        .catch(() => {
-                            // Réactiver le sélecteur en cas d'erreur
-                            sttEngineSelect.disabled = false;
-                        });
-                    
-                    return;
-                }
-                
-                fetch('/set_stt_engine', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json'
-                    },
-                    body: JSON.stringify({ engine: engine })
-                })
-                .then(response => response.json())
-                .then(data => {
-                    if (data.success) {
-                        addLogEntry({
-                            timestamp: new Date().toLocaleTimeString(),
-                            message: `Moteur STT changé pour ${sttEngineSelect.options[sttEngineSelect.selectedIndex].text}`,
-                            type: 'info'
-                        });
-                        
-                        // Si l'assistant est en cours d'exécution, le redémarrer
-                        if (isRunning) {
-                            fetch('/restart_recognition', {
-                                method: 'POST'
-                            })
-                            .then(response => response.json())
-                            .then(data => {
-                                if (data.success) {
-                                    addLogEntry({
-                                        timestamp: new Date().toLocaleTimeString(),
-                                        message: "Reconnaissance vocale redémarrée",
-                                        type: 'info'
-                                    });
-                                } else {
-                                    addLogEntry({
-                                        timestamp: new Date().toLocaleTimeString(),
-                                        message: data.error || "Erreur lors du redémarrage de la reconnaissance vocale",
-                                        type: 'error'
-                                    });
-                                }
-                            });
-                        }
-                    } else {
-                        addLogEntry({
-                            timestamp: new Date().toLocaleTimeString(),
-                            message: data.error || "Erreur lors du changement de moteur STT",
-                            type: 'error'
-                        });
-                        
-                        // Remettre le sélecteur à sa valeur précédente
-                        fetch('/status')
-                            .then(response => response.json())
-                            .then(data => {
-                                sttEngineSelect.value = data.stt_engine || 'speechrecognition';
-                            });
-                    }
-                })
-                .catch(error => {
-                    console.error('Erreur:', error);
-                    addLogEntry({
-                        timestamp: new Date().toLocaleTimeString(),
-                        message: "Erreur de communication avec le serveur",
-                        type: 'error'
-                    });
-                    
-                    // Remettre le sélecteur à sa valeur précédente
-                    fetch('/status')
-                        .then(response => response.json())
-                        .then(data => {
-                            sttEngineSelect.value = data.stt_engine || 'speechrecognition';
-                        })
-                        .finally(() => {
-                            // Réactiver le sélecteur
-                            if (sttEngineSelect) {
-                                sttEngineSelect.disabled = false;
-                            }
-                        });
-                })
-                .finally(() => {
-                    // Réactiver le sélecteur
-                    if (sttEngineSelect) {
-                        sttEngineSelect.disabled = false;
-                    }
-                });
-            }
-            
             // Fonction pour mettre à jour les métriques STT dans l'interface
             function updateSTTMetricsUI() {
                 // Vérifier que les métriques existent
@@ -1771,109 +1581,45 @@
                     return;
                 }
                 
-                // Mettre à jour les métriques pour SpeechRecognition
-                if (sttMetrics.speechrecognition) {
-                    const srMetrics = sttMetrics.speechrecognition;
-                    if (document.getElementById('sr-requests')) {
-                        document.getElementById('sr-requests').textContent = srMetrics.requests || 0;
-                        document.getElementById('sr-success').textContent = srMetrics.success || 0;
-                        document.getElementById('sr-errors').textContent = srMetrics.errors || 0;
-                        document.getElementById('sr-success-rate').textContent = 
-                            srMetrics.requests > 0 ? `${Math.round((srMetrics.success / srMetrics.requests) * 100)}%` : '0%';
-                        document.getElementById('sr-avg-latency').textContent = `${Math.round(srMetrics.avg_latency || 0)} ms`;
-                        document.getElementById('sr-min-latency').textContent = 
-                            srMetrics.min_latency !== Infinity ? `${Math.round(srMetrics.min_latency || 0)} ms` : '0 ms';
-                        document.getElementById('sr-max-latency').textContent = `${Math.round(srMetrics.max_latency || 0)} ms`;
-                        document.getElementById('sr-last-latency').textContent = `${Math.round(srMetrics.last_latency || 0)} ms`;
-                        document.getElementById('sr-avg-audio-duration').textContent = `${(srMetrics.avg_audio_duration || 0).toFixed(1)} s`;
-                        document.getElementById('sr-last-audio-duration').textContent = `${(srMetrics.last_audio_duration || 0).toFixed(1)} s`;
-                        document.getElementById('sr-words-per-minute').textContent = Math.round(srMetrics.words_per_minute || 0);
-                        document.getElementById('sr-last-request-time').textContent = srMetrics.last_request_time || '-';
+                CARTES_MOTEURS.forEach(([moteur, prefixe]) => {
+                    const m = sttMetrics[moteur];
+                    // Ce moteur n'a pas de carte dans la page (ou n'est pas suivi)
+                    if (!m || !document.getElementById(`${prefixe}-requests`)) return;
+                    
+                    const afficher = (suffixe, valeur) => {
+                        document.getElementById(`${prefixe}-${suffixe}`).textContent = valeur;
+                    };
+                    
+                    afficher('requests', m.requests || 0);
+                    afficher('success', m.success || 0);
+                    afficher('errors', m.errors || 0);
+                    afficher('success-rate', m.requests > 0 ? `${Math.round((m.success / m.requests) * 100)}%` : '0%');
+                    afficher('avg-latency', `${Math.round(m.avg_latency || 0)} ms`);
+                    // Une latence minimale jamais mesurée vaut Infinity : elle s'affiche « 0 ms »
+                    afficher('min-latency', `${Math.round(Number.isFinite(m.min_latency) ? m.min_latency : 0)} ms`);
+                    afficher('max-latency', `${Math.round(m.max_latency || 0)} ms`);
+                    afficher('last-latency', `${Math.round(m.last_latency || 0)} ms`);
+                    afficher('avg-audio-duration', `${(m.avg_audio_duration || 0).toFixed(1)} s`);
+                    afficher('last-audio-duration', `${(m.last_audio_duration || 0).toFixed(1)} s`);
+                    afficher('words-per-minute', Math.round(m.words_per_minute || 0));
+                    if (moteur === 'whisper') {
+                        afficher('cost', `$${(m.cost || 0).toFixed(4)}`);
                     }
-                }
-                
-                // Mettre à jour les métriques pour Whisper
-                if (sttMetrics.whisper) {
-                    const whisperMetrics = sttMetrics.whisper;
-                    if (document.getElementById('whisper-requests')) {
-                        document.getElementById('whisper-requests').textContent = whisperMetrics.requests || 0;
-                        document.getElementById('whisper-success').textContent = whisperMetrics.success || 0;
-                        document.getElementById('whisper-errors').textContent = whisperMetrics.errors || 0;
-                        document.getElementById('whisper-success-rate').textContent = 
-                            whisperMetrics.requests > 0 ? `${Math.round((whisperMetrics.success / whisperMetrics.requests) * 100)}%` : '0%';
-                        document.getElementById('whisper-avg-latency').textContent = `${Math.round(whisperMetrics.avg_latency || 0)} ms`;
-                        document.getElementById('whisper-min-latency').textContent = 
-                            whisperMetrics.min_latency !== Infinity ? `${Math.round(whisperMetrics.min_latency || 0)} ms` : '0 ms';
-                        document.getElementById('whisper-max-latency').textContent = `${Math.round(whisperMetrics.max_latency || 0)} ms`;
-                        document.getElementById('whisper-last-latency').textContent = `${Math.round(whisperMetrics.last_latency || 0)} ms`;
-                        document.getElementById('whisper-avg-audio-duration').textContent = `${(whisperMetrics.avg_audio_duration || 0).toFixed(1)} s`;
-                        document.getElementById('whisper-last-audio-duration').textContent = `${(whisperMetrics.last_audio_duration || 0).toFixed(1)} s`;
-                        document.getElementById('whisper-words-per-minute').textContent = Math.round(whisperMetrics.words_per_minute || 0);
-                        document.getElementById('whisper-cost').textContent = `$${(whisperMetrics.cost || 0).toFixed(4)}`;
-                        document.getElementById('whisper-last-request-time').textContent = whisperMetrics.last_request_time || '-';
-                    }
-                }
-                
-                // Mettre à jour les métriques pour Vosk
-                if (sttMetrics.vosk) {
-                    const voskMetrics = sttMetrics.vosk;
-                    if (document.getElementById('vosk-requests')) {
-                        document.getElementById('vosk-requests').textContent = voskMetrics.requests || 0;
-                        document.getElementById('vosk-success').textContent = voskMetrics.success || 0;
-                        document.getElementById('vosk-errors').textContent = voskMetrics.errors || 0;
-                        document.getElementById('vosk-success-rate').textContent = 
-                            voskMetrics.requests > 0 ? `${Math.round((voskMetrics.success / voskMetrics.requests) * 100)}%` : '0%';
-                        document.getElementById('vosk-avg-latency').textContent = `${Math.round(voskMetrics.avg_latency || 0)} ms`;
-                        document.getElementById('vosk-min-latency').textContent = 
-                            voskMetrics.min_latency !== Infinity ? `${Math.round(voskMetrics.min_latency || 0)} ms` : '0 ms';
-                        document.getElementById('vosk-max-latency').textContent = `${Math.round(voskMetrics.max_latency || 0)} ms`;
-                        document.getElementById('vosk-last-latency').textContent = `${Math.round(voskMetrics.last_latency || 0)} ms`;
-                        document.getElementById('vosk-avg-audio-duration').textContent = `${(voskMetrics.avg_audio_duration || 0).toFixed(1)} s`;
-                        document.getElementById('vosk-last-audio-duration').textContent = `${(voskMetrics.last_audio_duration || 0).toFixed(1)} s`;
-                        document.getElementById('vosk-words-per-minute').textContent = Math.round(voskMetrics.words_per_minute || 0);
-                        document.getElementById('vosk-last-request-time').textContent = voskMetrics.last_request_time || '-';
-                    }
-                }
-                
-                // Mettre à jour les métriques pour Sherpa NCNN si l'élément existe
-                if (document.getElementById('sherpa-ncnn-requests') && sttMetrics.sherpa_ncnn) {
-                    const sherpaMetrics = sttMetrics.sherpa_ncnn;
-                    document.getElementById('sherpa-ncnn-requests').textContent = sherpaMetrics.requests || 0;
-                    document.getElementById('sherpa-ncnn-success').textContent = sherpaMetrics.success || 0;
-                    document.getElementById('sherpa-ncnn-errors').textContent = sherpaMetrics.errors || 0;
-                    document.getElementById('sherpa-ncnn-success-rate').textContent = 
-                        sherpaMetrics.requests > 0 ? `${Math.round((sherpaMetrics.success / sherpaMetrics.requests) * 100)}%` : '0%';
-                    document.getElementById('sherpa-ncnn-avg-latency').textContent = `${Math.round(sherpaMetrics.avg_latency || 0)} ms`;
-                    document.getElementById('sherpa-ncnn-min-latency').textContent = 
-                        sherpaMetrics.min_latency !== Infinity ? `${Math.round(sherpaMetrics.min_latency || 0)} ms` : '0 ms';
-                    document.getElementById('sherpa-ncnn-max-latency').textContent = `${Math.round(sherpaMetrics.max_latency || 0)} ms`;
-                    document.getElementById('sherpa-ncnn-last-latency').textContent = `${Math.round(sherpaMetrics.last_latency || 0)} ms`;
-                    document.getElementById('sherpa-ncnn-avg-audio-duration').textContent = `${(sherpaMetrics.avg_audio_duration || 0).toFixed(1)} s`;
-                    document.getElementById('sherpa-ncnn-last-audio-duration').textContent = `${(sherpaMetrics.last_audio_duration || 0).toFixed(1)} s`;
-                    document.getElementById('sherpa-ncnn-words-per-minute').textContent = Math.round(sherpaMetrics.words_per_minute || 0);
-                    document.getElementById('sherpa-ncnn-last-request-time').textContent = sherpaMetrics.last_request_time || '-';
-                }
-                
-                // Mettre à jour les métriques pour Whisper CT2
-                if (sttMetrics.whisper_ct2) {
-                    const whisperCt2Metrics = sttMetrics.whisper_ct2;
-                    if (document.getElementById('whisper-ct2-requests')) {
-                        document.getElementById('whisper-ct2-requests').textContent = whisperCt2Metrics.requests || 0;
-                        document.getElementById('whisper-ct2-success').textContent = whisperCt2Metrics.success || 0;
-                        document.getElementById('whisper-ct2-errors').textContent = whisperCt2Metrics.errors || 0;
-                        document.getElementById('whisper-ct2-success-rate').textContent = 
-                            whisperCt2Metrics.requests > 0 ? `${Math.round((whisperCt2Metrics.success / whisperCt2Metrics.requests) * 100)}%` : '0%';
-                        document.getElementById('whisper-ct2-avg-latency').textContent = `${Math.round(whisperCt2Metrics.avg_latency || 0)} ms`;
-                        document.getElementById('whisper-ct2-min-latency').textContent = 
-                            whisperCt2Metrics.min_latency !== Infinity ? `${Math.round(whisperCt2Metrics.min_latency || 0)} ms` : '0 ms';
-                        document.getElementById('whisper-ct2-max-latency').textContent = `${Math.round(whisperCt2Metrics.max_latency || 0)} ms`;
-                        document.getElementById('whisper-ct2-last-latency').textContent = `${Math.round(whisperCt2Metrics.last_latency || 0)} ms`;
-                        document.getElementById('whisper-ct2-avg-audio-duration').textContent = `${(whisperCt2Metrics.avg_audio_duration || 0).toFixed(1)} s`;
-                        document.getElementById('whisper-ct2-last-audio-duration').textContent = `${(whisperCt2Metrics.last_audio_duration || 0).toFixed(1)} s`;
-                        document.getElementById('whisper-ct2-words-per-minute').textContent = Math.round(whisperCt2Metrics.words_per_minute || 0);
-                        document.getElementById('whisper-ct2-last-request-time').textContent = whisperCt2Metrics.last_request_time || '-';
-                    }
-                }
+                    afficher('last-request-time', m.last_request_time || '-');
+                });
+            }
+            
+            // Échelle absolue de la latence moyenne : barre pleine sous 500 ms, vide à
+            // 3 000 ms, linéaire entre les deux. Une échelle relative aux autres moteurs
+            // laissait un moteur seul, et toujours le plus lent, avec une barre invisible.
+            const LATENCE_RAPIDE_MS = 500;
+            const LATENCE_LENTE_MS = 3000;
+
+            function largeurLatence(latenceMoyenne) {
+                if (!(latenceMoyenne > 0)) return 0;
+                const ecart = (latenceMoyenne - LATENCE_RAPIDE_MS) / (LATENCE_LENTE_MS - LATENCE_RAPIDE_MS);
+                const rapport = Math.min(1, Math.max(0, ecart));
+                return Math.round((1 - rapport) * 100);
             }
             
             // Fonction pour mettre à jour les barres de comparaison
@@ -1884,165 +1630,26 @@
                     return;
                 }
                 
-                const srMetrics = sttMetrics.speechrecognition || { avg_latency: 0, requests: 0, success: 0, words_per_minute: 0 };
-                const whisperMetrics = sttMetrics.whisper || { avg_latency: 0, requests: 0, success: 0, words_per_minute: 0 };
-                const voskMetrics = sttMetrics.vosk || { avg_latency: 0, requests: 0, success: 0, words_per_minute: 0 };
-                const sherpaMetrics = sttMetrics.sherpa_ncnn || { avg_latency: 0, requests: 0, success: 0, words_per_minute: 0 };
-                const whisperCt2Metrics = sttMetrics.whisper_ct2 || { avg_latency: 0, requests: 0, success: 0, words_per_minute: 0 };
+                // Mots par minute : échelle relative au moteur le plus rapide (plus grand = mieux)
+                const maxWpm = Math.max(0, ...CARTES_MOTEURS.map(([moteur]) => (sttMetrics[moteur] || {}).words_per_minute || 0));
                 
-                // Latence (plus petite est meilleure)
-                let srLatencyWidth = 0;
-                let whisperLatencyWidth = 0;
-                let voskLatencyWidth = 0;
-                let sherpaLatencyWidth = 0;
-                let whisperCt2LatencyWidth = 0;
-                
-                // Calculer les largeurs relatives pour la latence (inversée car plus petite est meilleure)
-                if (srMetrics.avg_latency > 0 || whisperMetrics.avg_latency > 0 || voskMetrics.avg_latency > 0 || 
-                    sherpaMetrics.avg_latency > 0 || whisperCt2Metrics.avg_latency > 0) {
+                CARTES_MOTEURS.forEach(([moteur, prefixe]) => {
+                    const m = sttMetrics[moteur] || {};
+                    const motsParMinute = m.words_per_minute || 0;
                     
-                    const maxLatency = Math.max(
-                        srMetrics.avg_latency > 0 ? srMetrics.avg_latency : 0,
-                        whisperMetrics.avg_latency > 0 ? whisperMetrics.avg_latency : 0,
-                        voskMetrics.avg_latency > 0 ? voskMetrics.avg_latency : 0,
-                        sherpaMetrics.avg_latency > 0 ? sherpaMetrics.avg_latency : 0,
-                        whisperCt2Metrics.avg_latency > 0 ? whisperCt2Metrics.avg_latency : 0
-                    );
+                    const barre = (nom, largeur, valeur) => {
+                        const element = document.getElementById(`${prefixe}-${nom}-bar`);
+                        if (!element) return;
+                        element.style.width = `${largeur}%`;
+                        element.setAttribute('data-value', valeur);
+                    };
                     
-                    // Inverser pour que plus petite latence = plus grande barre
-                    if (srMetrics.avg_latency > 0) {
-                        srLatencyWidth = Math.round((1 - (srMetrics.avg_latency / maxLatency)) * 100);
-                    }
+                    const tauxSucces = m.requests > 0 ? Math.round((m.success / m.requests) * 100) : 0;
                     
-                    if (whisperMetrics.avg_latency > 0) {
-                        whisperLatencyWidth = Math.round((1 - (whisperMetrics.avg_latency / maxLatency)) * 100);
-                    }
-                    
-                    if (voskMetrics.avg_latency > 0) {
-                        voskLatencyWidth = Math.round((1 - (voskMetrics.avg_latency / maxLatency)) * 100);
-                    }
-                    
-                    if (sherpaMetrics.avg_latency > 0) {
-                        sherpaLatencyWidth = Math.round((1 - (sherpaMetrics.avg_latency / maxLatency)) * 100);
-                    }
-                    
-                    if (whisperCt2Metrics.avg_latency > 0) {
-                        whisperCt2LatencyWidth = Math.round((1 - (whisperCt2Metrics.avg_latency / maxLatency)) * 100);
-                    }
-                }
-                
-                // Taux de succès
-                let srSuccessWidth = srMetrics.requests > 0 ? Math.round((srMetrics.success / srMetrics.requests) * 100) : 0;
-                let whisperSuccessWidth = whisperMetrics.requests > 0 ? Math.round((whisperMetrics.success / whisperMetrics.requests) * 100) : 0;
-                let voskSuccessWidth = voskMetrics.requests > 0 ? Math.round((voskMetrics.success / voskMetrics.requests) * 100) : 0;
-                let sherpaSuccessWidth = sherpaMetrics.requests > 0 ? Math.round((sherpaMetrics.success / sherpaMetrics.requests) * 100) : 0;
-                let whisperCt2SuccessWidth = whisperCt2Metrics.requests > 0 ? Math.round((whisperCt2Metrics.success / whisperCt2Metrics.requests) * 100) : 0;
-                
-                // Mots par minute
-                let srWpmWidth = 0;
-                let whisperWpmWidth = 0;
-                let voskWpmWidth = 0;
-                let sherpaWpmWidth = 0;
-                let whisperCt2WpmWidth = 0;
-                
-                // Calculer les largeurs relatives pour les mots par minute
-                if (srMetrics.words_per_minute > 0 || whisperMetrics.words_per_minute > 0 || voskMetrics.words_per_minute > 0 || 
-                    sherpaMetrics.words_per_minute > 0 || whisperCt2Metrics.words_per_minute > 0) {
-                    
-                    const maxWpm = Math.max(
-                        srMetrics.words_per_minute,
-                        whisperMetrics.words_per_minute,
-                        voskMetrics.words_per_minute,
-                        sherpaMetrics.words_per_minute,
-                        whisperCt2Metrics.words_per_minute
-                    );
-                    
-                    if (maxWpm > 0) {
-                        srWpmWidth = Math.round((srMetrics.words_per_minute / maxWpm) * 100);
-                        whisperWpmWidth = Math.round((whisperMetrics.words_per_minute / maxWpm) * 100);
-                        voskWpmWidth = Math.round((voskMetrics.words_per_minute / maxWpm) * 100);
-                        sherpaWpmWidth = Math.round((sherpaMetrics.words_per_minute / maxWpm) * 100);
-                        whisperCt2WpmWidth = Math.round((whisperCt2Metrics.words_per_minute / maxWpm) * 100);
-                    }
-                }
-                
-                // Mettre à jour les barres de latence
-                if (document.getElementById('sr-latency-bar')) {
-                    document.getElementById('sr-latency-bar').style.width = `${srLatencyWidth}%`;
-                    document.getElementById('sr-latency-bar').setAttribute('data-value', `${Math.round(srMetrics.avg_latency || 0)} ms`);
-                }
-                
-                if (document.getElementById('whisper-latency-bar')) {
-                    document.getElementById('whisper-latency-bar').style.width = `${whisperLatencyWidth}%`;
-                    document.getElementById('whisper-latency-bar').setAttribute('data-value', `${Math.round(whisperMetrics.avg_latency || 0)} ms`);
-                }
-                
-                if (document.getElementById('vosk-latency-bar')) {
-                    document.getElementById('vosk-latency-bar').style.width = `${voskLatencyWidth}%`;
-                    document.getElementById('vosk-latency-bar').setAttribute('data-value', `${Math.round(voskMetrics.avg_latency || 0)} ms`);
-                }
-                
-                if (document.getElementById('sherpa-ncnn-latency-bar')) {
-                    document.getElementById('sherpa-ncnn-latency-bar').style.width = `${sherpaLatencyWidth}%`;
-                    document.getElementById('sherpa-ncnn-latency-bar').setAttribute('data-value', `${Math.round(sherpaMetrics.avg_latency || 0)} ms`);
-                }
-                
-                if (document.getElementById('whisper-ct2-latency-bar')) {
-                    document.getElementById('whisper-ct2-latency-bar').style.width = `${whisperCt2LatencyWidth}%`;
-                    document.getElementById('whisper-ct2-latency-bar').setAttribute('data-value', `${Math.round(whisperCt2Metrics.avg_latency || 0)} ms`);
-                }
-                
-                // Mettre à jour les barres de taux de succès
-                if (document.getElementById('sr-success-bar')) {
-                    document.getElementById('sr-success-bar').style.width = `${srSuccessWidth}%`;
-                    document.getElementById('sr-success-bar').setAttribute('data-value', `${srSuccessWidth}%`);
-                }
-                
-                if (document.getElementById('whisper-success-bar')) {
-                    document.getElementById('whisper-success-bar').style.width = `${whisperSuccessWidth}%`;
-                    document.getElementById('whisper-success-bar').setAttribute('data-value', `${whisperSuccessWidth}%`);
-                }
-                
-                if (document.getElementById('vosk-success-bar')) {
-                    document.getElementById('vosk-success-bar').style.width = `${voskSuccessWidth}%`;
-                    document.getElementById('vosk-success-bar').setAttribute('data-value', `${voskSuccessWidth}%`);
-                }
-                
-                if (document.getElementById('sherpa-ncnn-success-bar')) {
-                    document.getElementById('sherpa-ncnn-success-bar').style.width = `${sherpaSuccessWidth}%`;
-                    document.getElementById('sherpa-ncnn-success-bar').setAttribute('data-value', `${sherpaSuccessWidth}%`);
-                }
-                
-                if (document.getElementById('whisper-ct2-success-bar')) {
-                    document.getElementById('whisper-ct2-success-bar').style.width = `${whisperCt2SuccessWidth}%`;
-                    document.getElementById('whisper-ct2-success-bar').setAttribute('data-value', `${whisperCt2SuccessWidth}%`);
-                }
-                
-                // Mettre à jour les barres de mots par minute
-                if (document.getElementById('sr-wpm-bar')) {
-                    document.getElementById('sr-wpm-bar').style.width = `${srWpmWidth}%`;
-                    document.getElementById('sr-wpm-bar').setAttribute('data-value', `${Math.round(srMetrics.words_per_minute || 0)} mots/min`);
-                }
-                
-                if (document.getElementById('whisper-wpm-bar')) {
-                    document.getElementById('whisper-wpm-bar').style.width = `${whisperWpmWidth}%`;
-                    document.getElementById('whisper-wpm-bar').setAttribute('data-value', `${Math.round(whisperMetrics.words_per_minute || 0)} mots/min`);
-                }
-                
-                if (document.getElementById('vosk-wpm-bar')) {
-                    document.getElementById('vosk-wpm-bar').style.width = `${voskWpmWidth}%`;
-                    document.getElementById('vosk-wpm-bar').setAttribute('data-value', `${Math.round(voskMetrics.words_per_minute || 0)} mots/min`);
-                }
-                
-                if (document.getElementById('sherpa-ncnn-wpm-bar')) {
-                    document.getElementById('sherpa-ncnn-wpm-bar').style.width = `${sherpaWpmWidth}%`;
-                    document.getElementById('sherpa-ncnn-wpm-bar').setAttribute('data-value', `${Math.round(sherpaMetrics.words_per_minute || 0)} mots/min`);
-                }
-                
-                if (document.getElementById('whisper-ct2-wpm-bar')) {
-                    document.getElementById('whisper-ct2-wpm-bar').style.width = `${whisperCt2WpmWidth}%`;
-                    document.getElementById('whisper-ct2-wpm-bar').setAttribute('data-value', `${Math.round(whisperCt2Metrics.words_per_minute || 0)} mots/min`);
-                }
+                    barre('latency', largeurLatence(m.avg_latency), `${Math.round(m.avg_latency || 0)} ms`);
+                    barre('success', tauxSucces, `${tauxSucces}%`);
+                    barre('wpm', maxWpm > 0 ? Math.round((motsParMinute / maxWpm) * 100) : 0, `${Math.round(motsParMinute)} mots/min`);
+                });
             }
             
             // Initialisation : récupérer l'état actuel
@@ -2164,18 +1771,16 @@
                     const data = JSON.parse(event.data);
                     const chat = window.chatInterface;
 
+                    // Chaque ligne du journal alimente le journal (typée, avec icône) et, quand
+                    // elle a sa place dans la conversation (commande, réponse, erreur), la
+                    // conversation. Même horodatage serveur et même clé de dédoublonnage que
+                    // l'historique (/get_logs) : une ligne reçue en direct, puis de nouveau au
+                    // rechargement de l'historique après une reconnexion, ne s'affiche qu'une fois.
+                    // Les trames « command » / « response » ne portent que le texte brut, sans
+                    // horodatage : leur contenu arrive déjà par la trame « log », qui le porte.
                     if (data.type === 'log') {
-                        // Le journal affiche la trame « log » (typée, avec icône) ; la
-                        // conversation est nourrie par les trames « command » / « response »,
-                        // qui portent le texte brut.
                         addLogEntry(data.data);
-                        if (chat && (data.data.type === 'error' || data.data.type === 'warning')) {
-                            chat.addMessage(data.data.message, data.data.type, data.data.timestamp);
-                        }
-                    } else if (data.type === 'command') {
-                        if (chat) chat.addMessage(data.data, 'command');
-                    } else if (data.type === 'response') {
-                        if (chat) chat.addMessage(data.data, 'response');
+                        if (chat) chat.ajouterDepuisJournal(data.data);
                     } else if (data.type === 'status') {
                         updateUI(data.data);
                     } else if (data.type === 'metrics') {
@@ -2202,10 +1807,7 @@
             };
 
             // La conversation a été effacée depuis le chat : vider aussi le journal
-            window.addEventListener('whisp:logs-cleared', () => {
-                if (logsContainer) logsContainer.innerHTML = '';
-                entreesAffichees.clear();
-            });
+            window.addEventListener('whisp:logs-cleared', viderJournal);
 
             evtSource.onerror = function() {
                 // EventSource se reconnecte seul : ne signaler que la fermeture définitive.
@@ -2304,8 +1906,7 @@
     <div aria-live="polite" aria-atomic="true" id="status-updates" class="sr-only"></div>
     <div aria-live="polite" aria-atomic="false" id="live-logs" class="sr-only"></div>
 
-    <!-- Skip Links -->
-    <a href="#main-content" class="skip-link">Aller au contenu principal</a>
-    <a href="#control-panel" class="skip-link" style="left: 200px;">Aller au panneau de contrôle</a>
+    <!-- Le lien d'évitement « Aller au contenu principal » est en tête du corps de la page.
+         Un second lien visait #control-panel, qui n'existe pas : il ne menait nulle part. -->
 </body>
 </html>

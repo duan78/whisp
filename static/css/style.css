@@ -1708,7 +1708,7 @@ footer a:hover::after {
     background: linear-gradient(90deg, var(--warning-color), #e67e22);
 }
 
-.sherpa-ncnn-bar {
+.whisper-french-bar {
     background: linear-gradient(90deg, var(--success-color), #27ae60);
 }
 
@@ -1731,8 +1731,8 @@ footer a:hover::after {
     background: var(--warning-color);
 }
 
-.comparison-bar-label:has(+ .sherpa-ncnn-bar)::before,
-.comparison-bar-container:has(.sherpa-ncnn-bar) .comparison-bar-label::before {
+.comparison-bar-label:has(+ .whisper-french-bar)::before,
+.comparison-bar-container:has(.whisper-french-bar) .comparison-bar-label::before {
     background: var(--success-color);
 }
 

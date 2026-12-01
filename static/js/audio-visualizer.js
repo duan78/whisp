@@ -13,11 +13,10 @@ class AudioVisualizer {
     }
 
     this.ctx = this.canvas.getContext('2d');
-    this.audioContext = null;
-    this.analyser = null;
     this.dataArray = null;
     this.isListening = false;
     this.animationId = null;
+    this.observeurTaille = null;
 
     // Configuration
     this.config = {
@@ -41,18 +40,31 @@ class AudioVisualizer {
   }
 
   async init() {
-    // Setup canvas size
-    this.resizeCanvas();
-    window.addEventListener('resize', () => this.resizeCanvas());
+    // Le canvas est dans un onglet masqué au chargement (largeur nulle) : il est
+    // redimensionné dès que son conteneur devient visible ou change de taille.
+    this.redimensionner = () => {
+      this.resizeCanvas();
+      this.redessiner();
+    };
+    window.addEventListener('resize', this.redimensionner);
+    if (typeof ResizeObserver !== 'undefined') {
+      this.observeurTaille = new ResizeObserver(this.redimensionner);
+      if (this.canvas.parentElement) this.observeurTaille.observe(this.canvas.parentElement);
+    }
+    this.redimensionner();
 
     // Écouter les changements de thème
     this.updateColors();
     window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
       this.updateColors();
+      this.redessiner();
     });
 
     // Écouter les changements de thème manuels
-    const observer = new MutationObserver(() => this.updateColors());
+    const observer = new MutationObserver(() => {
+      this.updateColors();
+      this.redessiner();
+    });
     observer.observe(document.documentElement, {
       attributes: true,
       attributeFilter: ['data-theme', 'class']
@@ -67,12 +79,22 @@ class AudioVisualizer {
 
   resizeCanvas() {
     const parent = this.canvas.parentElement;
-    if (parent) {
-      this.canvas.width = parent.clientWidth;
-      this.canvas.height = parent.clientHeight || 120;
-    }
+    if (!parent) return;
+    // Conteneur masqué (onglet non actif) : la dernière taille connue est conservée
+    if (!parent.clientWidth) return;
+    this.canvas.width = parent.clientWidth;
+    this.canvas.height = parent.clientHeight || 120;
     this.width = this.canvas.width;
     this.height = this.canvas.height;
+  }
+
+  // Redessine l'état en cours (la taille du canvas vient de changer, ou les couleurs)
+  redessiner() {
+    if (this.isListening) {
+      this.draw();
+    } else {
+      this.drawIdleState();
+    }
   }
 
   updateColors() {
@@ -89,38 +111,24 @@ class AudioVisualizer {
   async startListening() {
     if (this.isListening) return;
 
-    try {
-      // Créer l'AudioContext
-      this.audioContext = new (window.AudioContext || window.webkitAudioContext)();
-
-      // Créer l'analyseur
-      this.analyser = this.audioContext.createAnalyser();
-      this.analyser.fftSize = this.config.fftSize;
-      this.analyser.smoothingTimeConstant = this.config.smoothingTimeConstant;
-
-      // Créer le tableau de données
-      const bufferLength = this.analyser.frequencyBinCount;
-      this.dataArray = new Uint8Array(bufferLength);
-
-      // Dans un vrai scénario, on connecterait ici au stream audio du micro
-      // Pour l'instant, on simule avec des données aléatoires
-      this.isListening = true;
-      this.animate();
-
-      this.updateState('listening');
-    } catch (error) {
-      console.error('Erreur lors du démarrage de l\'écoute:', error);
-      this.updateState('error');
+    // Données simulées : aucun flux micro n'est branché ici, l'ouverture d'un
+    // AudioContext ne servait à rien et, faite au chargement sans geste de
+    // l'utilisateur, était refusée par les navigateurs.
+    if (!this.dataArray) {
+      this.dataArray = new Uint8Array(this.config.fftSize / 2);
     }
+
+    this.isListening = true;
+    this.animate();
+
+    this.updateState('listening');
   }
 
   stopListening() {
     this.isListening = false;
     if (this.animationId) {
       cancelAnimationFrame(this.animationId);
-    }
-    if (this.audioContext) {
-      this.audioContext.close();
+      this.animationId = null;
     }
     this.drawIdleState();
     this.updateState('idle');
@@ -298,7 +306,8 @@ class AudioVisualizer {
 
   destroy() {
     this.stopListening();
-    window.removeEventListener('resize', this.resizeCanvas);
+    window.removeEventListener('resize', this.redimensionner);
+    if (this.observeurTaille) this.observeurTaille.disconnect();
   }
 }
 

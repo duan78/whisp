@@ -9,10 +9,8 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <title>Configuration - Whisp Assistant Vocal</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='vendor/font-awesome/6.4.0/css/all.min.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='vendor/inter/4.0/inter.css') }}">
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Cpath fill='%234361ee' d='M256 32C114.52 32 0 146.496 0 288v48a32 32 0 0 0 17.689 28.622l14.383 7.191C34.083 431.903 83.421 480 144 480h24c13.255 0 24-10.745 24-24V280c0-13.255-10.745-24-24-24h-24c-31.342 0-59.671 12.879-80 33.627V288c0-105.869 86.131-192 192-192s192 86.131 192 192v1.627C427.671 268.879 399.342 256 368 256h-24c-13.255 0-24 10.745-24 24v176c0 13.255 10.745 24 24 24h24c60.579 0 109.917-48.098 111.928-108.187l14.382-7.191A32 32 0 0 0 512 336v-48c0-141.479-114.496-256-256-256z'/%3E%3C/svg%3E">
     <!-- Script de détection précoce pour éviter les flashs de contenu non stylisé -->
     <script>
@@ -1058,35 +1056,35 @@
                             <h4>SpeechRecognition</h4>
                             <p>Moteur par lot utilisant l'API Web Speech. Fonctionne par défaut dans la plupart des navigateurs.</p>
                             <p><strong>Type :</strong> Par lot</p>
-                            <p><strong>Connexion Internet :</strong> Requise</p>
+                            <p><strong>Connexion :</strong> en ligne — audio envoyé à Google en clair</p>
                         </div>
                         
                         <div class="engine-option" data-engine="whisper">
                             <h4>OpenAI Whisper API</h4>
                             <p>Haute précision, supporte de nombreuses langues. Nécessite une clé API OpenAI.</p>
                             <p><strong>Type :</strong> Continu</p>
-                            <p><strong>Connexion Internet :</strong> Requise</p>
+                            <p><strong>Connexion :</strong> en ligne — OpenAI</p>
                         </div>
                         
                         <div class="engine-option" data-engine="vosk">
                             <h4>Vosk</h4>
                             <p>Moteur de reconnaissance vocale hors ligne. Fonctionne sans connexion Internet.</p>
                             <p><strong>Type :</strong> Continu</p>
-                            <p><strong>Connexion Internet :</strong> Non requise</p>
+                            <p><strong>Connexion :</strong> hors ligne</p>
                         </div>
                         
                         <div class="engine-option" data-engine="whisper_ct2">
                             <h4>Whisper CT2</h4>
                             <p>Version optimisée de Whisper fonctionnant localement. Bonne précision sans connexion Internet.</p>
                             <p><strong>Type :</strong> Continu</p>
-                            <p><strong>Connexion Internet :</strong> Non requise</p>
+                            <p><strong>Connexion :</strong> hors ligne</p>
                         </div>
                         
                         <div class="engine-option" data-engine="whisper_french">
                             <h4>Whisper French</h4>
                             <p>Modèle optimisé spécifiquement pour le français, basé sur Whisper Large-v3. Excellente précision pour la langue française.</p>
                             <p><strong>Type :</strong> Continu</p>
-                            <p><strong>Connexion Internet :</strong> Non requise</p>
+                            <p><strong>Connexion :</strong> hors ligne</p>
                         </div>
                     </div>
                 </div>
@@ -1095,6 +1093,7 @@
                     <h3><i class="fas fa-sliders-h"></i> Réglages avancés STT</h3>
                     <div class="config-card">
                         <h4><i class="fas fa-cogs"></i> Paramètres de reconnaissance vocale</h4>
+                        <p class="config-hint">Ces réglages s'appliquent au moteur SpeechRecognition (Google). Le moteur par défaut, Vosk, n'en dépend pas.</p>
                         <div id="stt-settings-container" class="config-card-content">
                             <div class="loading">
                                 <i class="fas fa-spinner fa-spin"></i> Chargement des paramètres STT...
@@ -1180,6 +1179,14 @@
                         <!-- Cartes générées depuis /get_tts_engines : chaque moteur y est
                              affiché avec sa disponibilité réelle sur cette machine. -->
                     </div>
+                    <p>
+                        <label class="config-checkbox">
+                            <input type="checkbox" id="moteurs-tts-en-ligne" data-preference="moteurs_tts_en_ligne">
+                            Autoriser les moteurs de voix en ligne comme repli (Edge-TTS, gTTS)
+                        </label>
+                        <br>
+                        <span class="config-hint">sinon, ces moteurs ne servent que s'ils sont choisis</span>
+                    </p>
                 </div>
 
                 <div class="config-section">
@@ -1381,6 +1388,9 @@
                         <div class="config-card-footer">
                             <button class="config-card-button primary" id="add-shortcut-btn">
                                 <i class="fas fa-save"></i> Enregistrer
+                            </button>
+                            <button class="config-card-button" id="cancel-shortcut-btn" type="button" style="display: none;">
+                                <i class="fas fa-times"></i> Annuler la modification
                             </button>
                         </div>
                     </div>
@@ -1769,8 +1779,10 @@
             // Synthèse vocale et projet courant : chargés une fois la page initialisée
             // (leurs éléments sont déclarés plus bas dans ce script)
             setTimeout(() => {
+                chargerMoteursSTT();
                 chargerMoteursTTS();
                 chargerVoixTTS();
+                chargerMoteursTTSEnLigne();
                 chargerProjet();
                 chargerMotDeclencheur();
             }, 0);
@@ -1853,6 +1865,9 @@
                             if (data.success) {
                                 document.getElementById('command-input').value = '';
                                 document.getElementById('alias-input').value = '';
+                                // La liste des alias est affichée depuis /get_all_config :
+                                // sans rechargement, le nouvel alias n'apparaissait pas.
+                                loadAllConfig();
                             }
                         })
                         .catch(error => {
@@ -2207,7 +2222,7 @@
                     const typeClass = getLogTypeClass(log.type);
                     logsHtml += `<tr>
                         <td>${escHtml(log.timestamp)}</td>
-                        <td><span class="config-badge ${typeClass}">${log.type}</span></td>
+                        <td><span class="config-badge ${typeClass}">${escHtml(log.type)}</span></td>
                         <td>${escHtml(log.message)}</td>
                     </tr>`;
                 });
@@ -2295,7 +2310,7 @@
                 
                 // Pour chaque système d'exploitation
                 for (const [os, apps] of Object.entries(shortcuts)) {
-                    shortcutsHtml += `<h4>${getOSName(os)}</h4>`;
+                    shortcutsHtml += `<h4>${escHtml(getOSName(os))}</h4>`;
                     shortcutsHtml += '<div class="config-table-container"><table class="config-table">';
                     shortcutsHtml += '<thead><tr><th>Application</th><th>Commande</th><th>Raccourci</th></tr></thead>';
                     shortcutsHtml += '<tbody>';
@@ -2321,9 +2336,9 @@
             // Fonction pour formater un raccourci clavier
             function formatShortcut(shortcut) {
                 if (Array.isArray(shortcut)) {
-                    return shortcut.map(key => `<kbd>${key}</kbd>`).join(' + ');
+                    return shortcut.map(key => `<kbd>${escHtml(key)}</kbd>`).join(' + ');
                 }
-                return `<kbd>${shortcut}</kbd>`;
+                return `<kbd>${escHtml(shortcut)}</kbd>`;
             }
             
             // Fonction pour obtenir le nom du système d'exploitation
@@ -2436,7 +2451,7 @@
                         // Ajouter une ligne au tableau
                         const row = document.createElement('tr');
                         row.innerHTML = `
-                            <td>${getEngineDisplayName(engine, 'stt')}</td>
+                            <td>${escHtml(getEngineDisplayName(engine, 'stt'))}</td>
                             <td>${engineMetrics.requests || 0}</td>
                             <td>${engineMetrics.success || 0}</td>
                             <td>${engineMetrics.errors || 0}</td>
@@ -2536,108 +2551,159 @@
                 });
             }
             
-            // Gestionnaire d'événements pour ajouter un raccourci personnalisé
-            const addShortcutBtn = document.getElementById('add-shortcut-btn');
-            if (addShortcutBtn) {
-                addShortcutBtn.addEventListener('click', function() {
-                    const name = document.getElementById('shortcut-name').value.trim();
-                    const voiceCommand = document.getElementById('shortcut-command').value.trim();
-                    const actionType = document.getElementById('shortcut-type').value;
-                    
-                    if (!name || !voiceCommand) {
-                        showNotification('Le nom et la commande vocale sont requis', 'error');
-                        return;
-                    }
-                    
-                    // Récupérer les données d'action en fonction du type
-                    let actionData;
-                    switch (actionType) {
-                        case 'keyboard':
-                            actionData = document.getElementById('keyboard-shortcut').value.trim();
-                            if (!actionData) {
-                                showNotification('Veuillez spécifier les touches à simuler', 'error');
-                                return;
-                            }
-                            break;
-                        case 'text':
-                            actionData = document.getElementById('text-content').value.trim();
-                            if (!actionData) {
-                                showNotification('Veuillez saisir le texte à insérer', 'error');
-                                return;
-                            }
-                            break;
-                        case 'url':
-                            actionData = document.getElementById('url-address').value.trim();
-                            if (!actionData || !actionData.startsWith('http')) {
-                                showNotification('Veuillez saisir une URL valide', 'error');
-                                return;
-                            }
-                            break;
-                        case 'app':
-                            actionData = document.getElementById('app-path').value.trim();
-                            if (!actionData) {
-                                showNotification('Veuillez spécifier le chemin de l\'application', 'error');
-                                return;
-                            }
-                            break;
-                        case 'command':
-                            actionData = document.getElementById('command-content').value.trim();
-                            if (!actionData) {
-                                showNotification('Veuillez saisir la commande à exécuter', 'error');
-                                return;
-                            }
-                            break;
-                        default:
-                            showNotification('Type d\'action non valide', 'error');
-                            return;
-                    }
-                    
-                    // Envoyer la requête pour ajouter le raccourci
-                    fetch('/add_custom_shortcut', {
-                        method: 'POST',
-                        headers: {
-                            'Content-Type': 'application/json'
-                        },
-                        body: JSON.stringify({
-                            name: name,
-                            voice_command: voiceCommand,
-                            action_type: actionType,
-                            action_data: actionData
-                        })
-                    })
-                    .then(response => response.json())
-                    .then(data => {
-                        if (data.success) {
-                            showNotification(`Raccourci "${name}" ajouté avec succès`, 'success');
-                            
-                            // Réinitialiser le formulaire
-                            document.getElementById('shortcut-name').value = '';
-                            document.getElementById('shortcut-command').value = '';
-                            document.getElementById('keyboard-shortcut').value = '';
-                            document.getElementById('text-content').value = '';
-                            document.getElementById('url-address').value = '';
-                            document.getElementById('app-path').value = '';
+            // Donnée d'action du formulaire de raccourci, contrôlée selon le type.
+            // Retourne null, après avoir signalé l'erreur, si elle est vide ou invalide.
+            function lireDonneeAction() {
+                const actionType = document.getElementById('shortcut-type').value;
+                const champs = {
+                    keyboard: 'keyboard-shortcut',
+                    text: 'text-content',
+                    url: 'url-address',
+                    app: 'app-path',
+                    command: 'command-content'
+                };
+                const erreurs = {
+                    keyboard: 'Veuillez spécifier les touches à simuler',
+                    text: 'Veuillez saisir le texte à insérer',
+                    url: 'Veuillez saisir une URL valide',
+                    app: 'Veuillez spécifier le chemin de l\'application',
+                    command: 'Veuillez saisir la commande à exécuter'
+                };
+                if (!(actionType in champs)) {
+                    showNotification('Type d\'action non valide', 'error');
+                    return null;
+                }
+                const actionData = document.getElementById(champs[actionType]).value.trim();
+                const valide = actionData && (actionType !== 'url' || actionData.startsWith('http'));
+                if (!valide) {
+                    showNotification(erreurs[actionType], 'error');
+                    return null;
+                }
+                return { actionType, actionData };
+            }
 
-                            // Recharger la liste des raccourcis
-                            loadCustomShortcuts();
-                        } else {
-                            showNotification('Erreur: ' + data.error, 'error');
-                        }
-                    })
-                    .catch(error => {
-                        console.error('Erreur:', error);
-                        showNotification('Erreur de communication avec le serveur', 'error');
-                    });
+            // Nom et commande vocale du formulaire ; null (après signalement) si l'un manque
+            function lireNomEtCommande() {
+                const name = document.getElementById('shortcut-name').value.trim();
+                const voiceCommand = document.getElementById('shortcut-command').value.trim();
+                if (!name || !voiceCommand) {
+                    showNotification('Le nom et la commande vocale sont requis', 'error');
+                    return null;
+                }
+                return { name, voiceCommand };
+            }
+
+            // Vider le formulaire : après un enregistrement, ou l'annulation d'une modification
+            function viderFormulaireRaccourci() {
+                ['shortcut-name', 'shortcut-command', 'keyboard-shortcut', 'text-content',
+                 'url-address', 'app-path', 'command-content'].forEach(id => {
+                    document.getElementById(id).value = '';
                 });
             }
-            
+
+            // Créer un raccourci. Gestionnaire nommé : il est retiré pendant la modification
+            // d'un raccourci existant, puis reposé (voir editCustomShortcut).
+            function creerRaccourci() {
+                const identite = lireNomEtCommande();
+                if (!identite) return;
+                const action = lireDonneeAction();
+                if (!action) return;
+
+                // Envoyer la requête pour ajouter le raccourci
+                fetch('/add_custom_shortcut', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ ...identite, ...action })
+                })
+                .then(response => response.json())
+                .then(data => {
+                    if (data.success) {
+                        showNotification(`Raccourci "${identite.name}" ajouté avec succès`, 'success');
+
+                        viderFormulaireRaccourci();
+
+                        // Recharger la liste des raccourcis
+                        loadCustomShortcuts();
+                    } else {
+                        showNotification('Erreur: ' + data.error, 'error');
+                    }
+                })
+                .catch(error => {
+                    console.error('Erreur:', error);
+                    showNotification('Erreur de communication avec le serveur', 'error');
+                });
+            }
+
+            // Identifiant du raccourci en cours de modification (null : le formulaire crée)
+            let idRaccourciModifie = null;
+
+            // Enregistrer le raccourci en cours de modification
+            function mettreAJourRaccourci() {
+                const id = idRaccourciModifie;
+                if (id === null) return;
+                const identite = lireNomEtCommande();
+                if (!identite) return;
+                // La donnée d'action n'était pas contrôlée ici : un raccourci sans action
+                // pouvait être enregistré
+                const action = lireDonneeAction();
+                if (!action) return;
+
+                fetch('/update_custom_shortcut', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ id: id, ...identite, ...action })
+                })
+                .then(response => response.json())
+                .then(data => {
+                    if (data.success) {
+                        showNotification(`Raccourci "${identite.name}" mis à jour avec succès`, 'success');
+
+                        quitterModificationRaccourci();
+
+                        // Recharger la liste des raccourcis
+                        loadCustomShortcuts();
+                    } else {
+                        showNotification('Erreur: ' + data.error, 'error');
+                    }
+                })
+                .catch(error => {
+                    console.error('Erreur:', error);
+                    showNotification('Erreur de communication avec le serveur', 'error');
+                });
+            }
+
+            // Repasser le formulaire en création : après un enregistrement ou une annulation.
+            // Un seul des deux gestionnaires est posé sur le bouton « Enregistrer » : le
+            // gestionnaire de création restait en place en mode modification, et un clic
+            // envoyait /add_custom_shortcut et /update_custom_shortcut à la fois.
+            function quitterModificationRaccourci() {
+                const bouton = document.getElementById('add-shortcut-btn');
+                bouton.removeEventListener('click', mettreAJourRaccourci);
+                bouton.addEventListener('click', creerRaccourci);
+                bouton.innerHTML = '<i class="fas fa-save"></i> Enregistrer';
+                document.getElementById('cancel-shortcut-btn').style.display = 'none';
+                idRaccourciModifie = null;
+                viderFormulaireRaccourci();
+            }
+
+            const addShortcutBtn = document.getElementById('add-shortcut-btn');
+            if (addShortcutBtn) {
+                addShortcutBtn.addEventListener('click', creerRaccourci);
+                const cancelShortcutBtn = document.getElementById('cancel-shortcut-btn');
+                if (cancelShortcutBtn) cancelShortcutBtn.addEventListener('click', quitterModificationRaccourci);
+            }
+
             // Fonction pour charger les raccourcis personnalisés
             function loadCustomShortcuts() {
                 const container = document.getElementById('custom-shortcuts-container');
                 if (!container) return;
-                
+
                 container.innerHTML = '<div class="loading"><i class="fas fa-spinner fa-spin"></i> Chargement des raccourcis personnalisés...</div>';
-                
+
                 fetch('/get_custom_shortcuts')
                     .then(response => response.json())
                     .then(data => {
@@ -2654,12 +2720,12 @@
                         container.innerHTML = '<div class="empty-state"><i class="fas fa-exclamation-circle"></i><p>Erreur de communication avec le serveur</p></div>';
                     });
             }
-            
+
             // Fonction pour afficher les raccourcis personnalisés
             function displayCustomShortcuts(shortcuts) {
                 const container = document.getElementById('custom-shortcuts-container');
                 if (!container) return;
-                
+
                 if (shortcuts.length === 0) {
                     container.innerHTML = `
                         <div class="empty-state">
@@ -2669,9 +2735,9 @@
                     `;
                     return;
                 }
-                
+
                 let html = '';
-                
+
                 // Grouper les raccourcis par type d'action
                 const groupedShortcuts = {};
                 shortcuts.forEach(shortcut => {
@@ -2680,7 +2746,7 @@
                     }
                     groupedShortcuts[shortcut.action_type].push(shortcut);
                 });
-                
+
                 // Noms conviviaux pour les types d'action
                 const actionTypeNames = {
                     'keyboard': 'Raccourcis clavier',
@@ -2690,7 +2756,7 @@
                     'script': 'Scripts personnalisés',
                     'command': 'Commandes Whisp'
                 };
-                
+
                 // Icônes pour les types d'action
                 const actionTypeIcons = {
                     'keyboard': 'keyboard',
@@ -2700,15 +2766,15 @@
                     'script': 'code',
                     'command': 'terminal'
                 };
-                
+
                 // Créer une section pour chaque type d'action
                 for (const [actionType, shortcuts] of Object.entries(groupedShortcuts)) {
                     const typeName = actionTypeNames[actionType] || actionType;
                     const typeIcon = actionTypeIcons[actionType] || 'cog';
-                    
+
                     html += `
                         <div class="config-card" style="margin-bottom: 1rem;">
-                            <h4><i class="fas fa-${typeIcon}"></i> ${typeName}</h4>
+                            <h4><i class="fas fa-${typeIcon}"></i> ${escHtml(typeName)}</h4>
                             <div class="config-card-content">
                                 <div class="config-table-container">
                                     <table class="config-table">
@@ -2723,18 +2789,20 @@
                                         </thead>
                                         <tbody>
                     `;
-                    
+
                     shortcuts.forEach(shortcut => {
-                        // Formater l'action pour l'affichage
+                        // Formater l'action pour l'affichage. Le texte vient de l'utilisateur :
+                        // il est échappé dans tous les cas (un texte de 30 caractères ou moins
+                        // et le nom d'une application s'inséraient tels quels).
                         let actionDisplay = '';
                         switch (actionType) {
                             case 'keyboard':
                                 actionDisplay = `<kbd>${shortcut.action_data.split('+').map(escHtml).join('</kbd> + <kbd>')}</kbd>`;
                                 break;
                             case 'text':
-                                actionDisplay = shortcut.action_data.length > 30 
-                                    ? `${escHtml(shortcut.action_data.substring(0, 30))}...` 
-                                    : shortcut.action_data;
+                                actionDisplay = shortcut.action_data.length > 30
+                                    ? `${escHtml(shortcut.action_data.substring(0, 30))}...`
+                                    : escHtml(shortcut.action_data);
                                 break;
                             case 'url':
                                 // Seules les adresses http(s) sont cliquables : « javascript: » s'exécutait dans la page
@@ -2743,7 +2811,7 @@
                                 break;
                             case 'app':
                                 const appName = shortcut.action_data.split('\\').pop().split('/').pop();
-                                actionDisplay = appName || shortcut.action_data;
+                                actionDisplay = escHtml(appName || shortcut.action_data);
                                 break;
                             case 'script':
                                 actionDisplay = 'Script Python';
@@ -2752,38 +2820,27 @@
                                 actionDisplay = '« ' + escHtml(shortcut.action_data) + ' »';
                                 break;
                             default:
-                                actionDisplay = shortcut.action_data;
+                                actionDisplay = escHtml(shortcut.action_data);
                         }
-                        
-                        // Formater la date de dernière utilisation
-                        let lastUsed = 'Jamais';
-                        if (shortcut.last_used) {
-                            try {
-                                const date = new Date(shortcut.last_used);
-                                lastUsed = date.toLocaleDateString() + ' ' + date.toLocaleTimeString();
-                            } catch (e) {
-                                lastUsed = shortcut.last_used;
-                            }
-                        }
-                        
+
                         html += `
                             <tr>
                                 <td>${escHtml(shortcut.name)}</td>
                                 <td>${escHtml(shortcut.voice_command)}</td>
                                 <td>${actionDisplay}</td>
-                                <td>${shortcut.usage_count || 0}</td>
+                                <td>${Number(shortcut.usage_count) || 0}</td>
                                 <td>
-                                    <button class="config-card-button" onclick="editCustomShortcut(${shortcut.id})">
+                                    <button class="config-card-button" onclick="editCustomShortcut(${Number(shortcut.id)})">
                                         <i class="fas fa-edit"></i>
                                     </button>
-                                    <button class="config-card-button danger" data-id="${shortcut.id}" data-name="${escHtml(shortcut.name)}" onclick="deleteCustomShortcut(this.dataset.id, this.dataset.name)">
+                                    <button class="config-card-button danger" data-id="${Number(shortcut.id)}" data-name="${escHtml(shortcut.name)}" onclick="deleteCustomShortcut(this.dataset.id, this.dataset.name)">
                                         <i class="fas fa-trash"></i>
                                     </button>
                                 </td>
                             </tr>
                         `;
                     });
-                    
+
                     html += `
                                         </tbody>
                                     </table>
@@ -2792,139 +2849,49 @@
                         </div>
                     `;
                 }
-                
+
                 container.innerHTML = html;
-                
+
                 // Définir les fonctions globales pour éditer et supprimer les raccourcis
                 window.editCustomShortcut = function(id) {
                     // Trouver le raccourci dans la liste
                     const shortcut = shortcuts.find(s => s.id === id);
                     if (!shortcut) return;
-                    
+
                     // Remplir le formulaire avec les données du raccourci
+                    viderFormulaireRaccourci();
                     document.getElementById('shortcut-name').value = shortcut.name;
                     document.getElementById('shortcut-command').value = shortcut.voice_command;
                     document.getElementById('shortcut-type').value = shortcut.action_type;
-                    
+
                     // Déclencher l'événement change pour afficher le bon formulaire
                     const event = new Event('change');
                     document.getElementById('shortcut-type').dispatchEvent(event);
-                    
+
                     // Remplir les données d'action
-                    switch (shortcut.action_type) {
-                        case 'keyboard':
-                            document.getElementById('keyboard-shortcut').value = shortcut.action_data;
-                            break;
-                        case 'text':
-                            document.getElementById('text-content').value = shortcut.action_data;
-                            break;
-                        case 'url':
-                            document.getElementById('url-address').value = shortcut.action_data;
-                            break;
-                        case 'app':
-                            document.getElementById('app-path').value = shortcut.action_data;
-                            break;
-                        case 'command':
-                            document.getElementById('command-content').value = shortcut.action_data;
-                            break;
-                    }
-                    
-                    // Modifier le bouton d'ajout pour qu'il mette à jour le raccourci
-                    const addButton = document.getElementById('add-shortcut-btn');
-                    addButton.innerHTML = '<i class="fas fa-save"></i> Mettre à jour';
-                    addButton.setAttribute('data-edit-id', id);
-                    
+                    const champAction = {
+                        keyboard: 'keyboard-shortcut',
+                        text: 'text-content',
+                        url: 'url-address',
+                        app: 'app-path',
+                        command: 'command-content'
+                    }[shortcut.action_type];
+                    if (champAction) document.getElementById(champAction).value = shortcut.action_data;
+
+                    // Passer le bouton en mode « mise à jour » : le gestionnaire de création
+                    // est retiré, celui de la mise à jour le remplace (un même gestionnaire
+                    // n'est posé qu'une fois, même après plusieurs clics sur « Modifier »).
+                    const bouton = document.getElementById('add-shortcut-btn');
+                    bouton.removeEventListener('click', creerRaccourci);
+                    bouton.addEventListener('click', mettreAJourRaccourci);
+                    bouton.innerHTML = '<i class="fas fa-save"></i> Mettre à jour';
+                    document.getElementById('cancel-shortcut-btn').style.display = '';
+                    idRaccourciModifie = id;
+
                     // Faire défiler jusqu'au formulaire
                     document.getElementById('shortcut-name').scrollIntoView({ behavior: 'smooth' });
-                    
-                    // Remplacer le gestionnaire d'événements du bouton
-                    addButton.removeEventListener('click', addButton.clickHandler);
-                    addButton.clickHandler = function() {
-                        const name = document.getElementById('shortcut-name').value.trim();
-                        const voiceCommand = document.getElementById('shortcut-command').value.trim();
-                        const actionType = document.getElementById('shortcut-type').value;
-                        
-                        if (!name || !voiceCommand) {
-                            showNotification('Le nom et la commande vocale sont requis', 'error');
-                            return;
-                        }
-                        
-                        // Récupérer les données d'action en fonction du type
-                        let actionData;
-                        switch (actionType) {
-                            case 'keyboard':
-                                actionData = document.getElementById('keyboard-shortcut').value.trim();
-                                break;
-                            case 'text':
-                                actionData = document.getElementById('text-content').value.trim();
-                                break;
-                            case 'url':
-                                actionData = document.getElementById('url-address').value.trim();
-                                break;
-                            case 'app':
-                                actionData = document.getElementById('app-path').value.trim();
-                                break;
-                            case 'command':
-                                actionData = document.getElementById('command-content').value.trim();
-                                break;
-                        }
-                        
-                        // Envoyer la requête pour mettre à jour le raccourci
-                        fetch('/update_custom_shortcut', {
-                            method: 'POST',
-                            headers: {
-                                'Content-Type': 'application/json'
-                            },
-                            body: JSON.stringify({
-                                id: id,
-                                name: name,
-                                voice_command: voiceCommand,
-                                action_type: actionType,
-                                action_data: actionData
-                            })
-                        })
-                        .then(response => response.json())
-                        .then(data => {
-                            if (data.success) {
-                                showNotification(`Raccourci "${name}" mis à jour avec succès`, 'success');
-                                
-                                // Réinitialiser le formulaire
-                                document.getElementById('shortcut-name').value = '';
-                                document.getElementById('shortcut-command').value = '';
-                                document.getElementById('keyboard-shortcut').value = '';
-                                document.getElementById('text-content').value = '';
-                                document.getElementById('url-address').value = '';
-                                document.getElementById('app-path').value = '';
-
-                                // Restaurer le bouton d'ajout
-                                addButton.innerHTML = '<i class="fas fa-save"></i> Enregistrer';
-                                addButton.removeAttribute('data-edit-id');
-                                
-                                // Restaurer le gestionnaire d'événements original
-                                addButton.removeEventListener('click', addButton.clickHandler);
-                                addButton.addEventListener('click', window.originalAddShortcutHandler);
-                                
-                                // Recharger la liste des raccourcis
-                                loadCustomShortcuts();
-                            } else {
-                                showNotification('Erreur: ' + data.error, 'error');
-                            }
-                        })
-                        .catch(error => {
-                            console.error('Erreur:', error);
-                            showNotification('Erreur de communication avec le serveur', 'error');
-                        });
-                    };
-                    
-                    // Sauvegarder le gestionnaire original si ce n'est pas déjà fait
-                    if (!window.originalAddShortcutHandler) {
-                        window.originalAddShortcutHandler = addButton.onclick;
-                    }
-                    
-                    // Ajouter le nouveau gestionnaire
-                    addButton.addEventListener('click', addButton.clickHandler);
                 };
-                
+
                 window.deleteCustomShortcut = function(id, name) {
                     if (confirm(`Êtes-vous sûr de vouloir supprimer le raccourci "${name}" ?`)) {
                         fetch('/delete_custom_shortcut', {
@@ -2985,6 +2952,21 @@
                         changeSTTEngine(engine);
                     });
                 });
+            }
+
+            // Moteur réellement à l'écoute : le champ « actif » de /get_stt_engines, affiché
+            // tel quel (le moteur enregistré peut différer de celui qui fonctionne).
+            function chargerMoteursSTT() {
+                fetch('/get_stt_engines')
+                    .then(response => response.json())
+                    .then(data => {
+                        const moteurs = data.success ? (data.moteurs || []) : [];
+                        const actif = moteurs.find(moteur => moteur.actif);
+                        if (!actif) return;
+                        currentSTTEngine = actif.id;
+                        updateSTTEngineUI(actif.id);
+                    })
+                    .catch(error => console.error('Erreur (moteurs STT) :', error));
             }
             
             // Gestionnaire d'événements pour les moteurs TTS (délégation : les cartes sont générées)
@@ -3058,7 +3040,11 @@
             function displayPreferences(preferences) {
                 preferencesContainer.innerHTML = '';
                 
-                if (Object.keys(preferences).length === 0) {
+                // Une valeur nulle n'est pas une préférence : côté serveur, elle la supprime
+                // (/set_preference avec « value: null »). Elle s'affichait « null » ici.
+                const entrees = Object.entries(preferences).filter(([, value]) => value !== null && value !== undefined);
+                
+                if (entrees.length === 0) {
                     preferencesContainer.innerHTML = `
                         <div class="empty-state">
                             <i class="fas fa-cog"></i>
@@ -3068,7 +3054,7 @@
                     return;
                 }
                 
-                for (const [key, value] of Object.entries(preferences)) {
+                for (const [key, value] of entrees) {
                     const preferenceItem = document.createElement('div');
                     preferenceItem.className = 'preference-item';
                     
@@ -3078,7 +3064,7 @@
                     
                     const preferenceValue = document.createElement('div');
                     preferenceValue.className = 'preference-value';
-                    preferenceValue.textContent = typeof value === 'object' ? JSON.stringify(value) : value;
+                    preferenceValue.textContent = typeof value === 'object' ? JSON.stringify(value) : String(value);
                     
                     const preferenceActions = document.createElement('div');
                     preferenceActions.className = 'preference-actions';
@@ -3358,6 +3344,49 @@
                     .catch(error => console.error('Erreur (moteurs TTS) :', error));
             }
 
+            // Moteurs de voix en ligne comme repli : préférence « moteurs_tts_en_ligne »
+            // (fausse tant qu'elle n'est pas choisie). La case reste décochée tant que la
+            // valeur n'a pas été lue.
+            const caseMoteursTTSEnLigne = document.getElementById('moteurs-tts-en-ligne');
+            const cleMoteursTTSEnLigne = caseMoteursTTSEnLigne ? caseMoteursTTSEnLigne.dataset.preference : '';
+
+            function chargerMoteursTTSEnLigne() {
+                if (!caseMoteursTTSEnLigne) return;
+                fetch(`/get_preferences?key=${encodeURIComponent(cleMoteursTTSEnLigne)}`)
+                    .then(response => response.json())
+                    .then(data => {
+                        caseMoteursTTSEnLigne.checked = data.success && data.value === true;
+                    })
+                    .catch(error => console.error('Erreur (moteurs TTS en ligne) :', error));
+            }
+
+            if (caseMoteursTTSEnLigne) {
+                caseMoteursTTSEnLigne.addEventListener('change', function() {
+                    const active = this.checked;
+                    fetch('/set_preference', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ key: cleMoteursTTSEnLigne, value: active })
+                    })
+                        .then(response => response.json())
+                        .then(data => {
+                            if (data.success) {
+                                showNotification(active
+                                    ? 'Moteurs de voix en ligne autorisés comme repli'
+                                    : 'Moteurs de voix en ligne réservés au choix explicite', 'success');
+                            } else {
+                                this.checked = !active;
+                                showNotification('Erreur : ' + data.error, 'error');
+                            }
+                        })
+                        .catch(error => {
+                            console.error('Erreur:', error);
+                            this.checked = !active;
+                            showNotification('Erreur de communication avec le serveur', 'error');
+                        });
+                });
+            }
+
             function chargerVoixTTS() {
                 if (!ttsVoiceSelect) return;
                 fetch('/get_tts_voices')
@@ -3469,9 +3498,9 @@
                     modelOption.setAttribute('data-model-id', model.id);
                     
                     modelOption.innerHTML = `
-                        <h4>${model.name}</h4>
-                        <p>${model.description || 'Aucune description disponible'}</p>
-                        <p><strong>Langue:</strong> ${model.language || 'Non spécifiée'}</p>
+                        <h4>${escHtml(model.name)}</h4>
+                        <p>${escHtml(model.description || 'Aucune description disponible')}</p>
+                        <p><strong>Langue:</strong> ${escHtml(model.language || 'Non spécifiée')}</p>
                     `;
                     
                     modelOption.addEventListener('click', function() {
@@ -3553,16 +3582,16 @@
                 }, 5000);
             }
             
-            // Fonction pour obtenir le nom d'affichage d'un moteur
+            // Fonction pour obtenir le nom d'affichage d'un moteur. Moteurs STT réels :
+            // speechrecognition, whisper, vosk, whisper_ct2, whisper_french (web_interface.MOTEURS_STT).
             function getEngineDisplayName(engine, type) {
                 if (type === 'stt') {
                     const sttEngines = {
                         'speechrecognition': 'SpeechRecognition (par lot)',
-                        'nemo': 'NVIDIA NeMo (continu)',
                         'whisper': 'OpenAI Whisper API (continu)',
                         'vosk': 'Vosk (continu, hors ligne)',
-                        'sherpa_ncnn': 'Sherpa NCNN (continu, hors ligne)',
-                        'whisper_ct2': 'Whisper CT2 (continu, hors ligne)'
+                        'whisper_ct2': 'Whisper CT2 (continu, hors ligne)',
+                        'whisper_french': 'Whisper French (continu, hors ligne)'
                     };
                     return sttEngines[engine] || engine;
                 } else {

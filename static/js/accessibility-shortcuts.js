@@ -19,19 +19,16 @@ class AccessibilityShortcuts {
 
   init() {
     document.addEventListener('keydown', (e) => this.handleKeyPress(e));
-
-    // Afficher les raccourcis disponibles dans l'aide
-    this.addShortcutHelp();
   }
 
   handleKeyPress(e) {
     const key = this.getKeyString(e);
-
-    if (this.shortcuts[key]) {
-      e.preventDefault();
-      const action = this.shortcuts[key];
-      this[action]();
-    }
+    const action = this.shortcuts[key];
+    if (!action) return;
+    // Seuls les raccourcis composés (Alt+Maj+…) sont captés : Échap garde aussi son effet
+    // natif (fermer une liste déroulante, effacer un champ de recherche…)
+    if (key !== 'Escape') e.preventDefault();
+    this[action]();
   }
 
   getKeyString(e) {
@@ -61,63 +58,85 @@ class AccessibilityShortcuts {
     }
   }
 
-  focusChat() {
-    const chatInput = document.getElementById('text-command-input');
-    if (chatInput) {
-      chatInput.focus();
-      this.announce('Zone de saisie de conversation activée');
-    } else {
-      this.announce('Conversation non disponible');
+  // La conversation (saisie, recherche) vit dans un onglet masqué tant qu'il n'est pas
+  // actif : on ouvre l'onglet avant de donner le focus, et on n'annonce « activée » que si
+  // le champ est réellement visible. Retourne la zone de saisie si elle est visible.
+  ouvrirConversation() {
+    const saisie = document.getElementById('text-command-input');
+    if (!saisie) return null;
+    if (!saisie.getClientRects().length) {
+      const onglet = document.querySelector('.tab-button[data-tab="conversation"]');
+      if (onglet) onglet.click();
     }
+    return saisie.getClientRects().length ? saisie : null;
+  }
+
+  focusChat() {
+    const saisie = this.ouvrirConversation();
+    if (!saisie) {
+      this.announce('Zone de saisie de conversation non disponible');
+      return;
+    }
+    saisie.focus();
+    this.announce('Zone de saisie de conversation activée');
   }
 
   focusSearch() {
-    const searchInput = document.getElementById('chat-search-input');
-    if (searchInput) {
-      searchInput.focus();
-      this.announce('Barre de recherche activée');
-    } else {
+    const saisie = this.ouvrirConversation();
+    const recherche = document.getElementById('chat-search-input');
+    if (!saisie || !recherche) {
       this.announce('Recherche non disponible');
+      return;
     }
+
+    // La barre de recherche est repliée par défaut
+    const barre = document.getElementById('chat-search-bar');
+    if (barre && barre.classList.contains('hidden')) {
+      const bouton = document.getElementById('search-chat');
+      if (bouton) bouton.click();
+    }
+    if (!recherche.getClientRects().length) {
+      this.announce('Recherche non disponible');
+      return;
+    }
+    recherche.focus();
+    this.announce('Barre de recherche activée');
   }
 
   toggleTheme() {
-    const themeBtn = document.getElementById('theme-toggle');
-    if (themeBtn) {
-      themeBtn.click();
+    // Même fonction que le bouton du pied de page (components/theme-toggle.html) :
+    // basculer ici de son côté laissait l'icône et la classe en désaccord.
+    if (typeof window.basculerTheme === 'function') {
+      window.basculerTheme();
+      this.announce(document.documentElement.classList.contains('dark-mode') ? 'Mode sombre activé' : 'Mode clair activé');
     } else {
-      // Fallback: toggle dark mode manually
-      const html = document.documentElement;
-      const isDark = html.getAttribute('data-theme') === 'dark' ||
-                     html.classList.contains('dark-mode');
-
-      if (isDark) {
-        html.removeAttribute('data-theme');
-        html.classList.remove('dark-mode');
-        localStorage.setItem('darkMode', 'false');
-        this.announce('Mode clair activé');
-      } else {
-        html.setAttribute('data-theme', 'dark');
-        html.classList.add('dark-mode');
-        localStorage.setItem('darkMode', 'true');
-        this.announce('Mode sombre activé');
-      }
+      this.announce('Changement de thème non disponible');
     }
   }
 
   closeModals() {
-    const modals = document.querySelectorAll('.modal.active, .active');
-    let closedCount = 0;
+    // Fenêtres réellement ouvertes : classe « active » ou affichage en style inline
+    // (l'aide rapide de la page d'accueil). On passe par son bouton de fermeture quand
+    // il existe, pour que la page rende le focus comme après un clic.
+    let fermees = 0;
 
-    modals.forEach(modal => {
-      if (modal.classList.contains('modal')) {
-        modal.classList.remove('active');
-        closedCount++;
+    document.querySelectorAll('.modal').forEach((modale) => {
+      const ouverte = modale.classList.contains('active') ||
+                      (modale.style.display && modale.style.display !== 'none');
+      if (!ouverte) return;
+
+      const boutonFermer = modale.querySelector('.close');
+      if (boutonFermer) {
+        boutonFermer.click();
+      } else {
+        modale.classList.remove('active');
+        modale.style.display = 'none';
       }
+      fermees++;
     });
 
-    if (closedCount > 0) {
-      this.announce(`${closedCount} fenêtre(s) fermée(s)`);
+    if (fermees > 0) {
+      this.announce(`${fermees} fenêtre(s) fermée(s)`);
     }
   }
 
@@ -146,39 +165,6 @@ class AccessibilityShortcuts {
         tempAnnouncement.remove();
       }, 1000);
     }
-  }
-
-  addShortcutHelp() {
-    const helpSection = document.getElementById('keyboard-shortcuts-help');
-    if (!helpSection) return;
-
-    const shortcutsList = Object.entries(this.shortcuts)
-      .filter(([key, action]) => action !== 'closeModals') // Exclude Escape from list
-      .map(([key, action]) => {
-        const label = this.getActionLabel(action);
-        return `<li><kbd>${key}</kbd> - ${label}</li>`;
-      }).join('');
-
-    helpSection.innerHTML = `
-      <h3>Raccourcis clavier</h3>
-      <ul class="shortcuts-list">${shortcutsList}</ul>
-      <p class="shortcuts-note">
-        <i class="fas fa-info-circle" aria-hidden="true"></i>
-        Utilisez <kbd>Échap</kbd> pour fermer les fenêtres modales
-      </p>
-    `;
-  }
-
-  getActionLabel(action) {
-    const labels = {
-      'toggleMicrophone': 'Activer/désactiver le micro',
-      'showHelp': 'Afficher l\'aide',
-      'focusChat': 'Focus sur la conversation',
-      'focusSearch': 'Focus sur la recherche',
-      'toggleTheme': 'Changer le thème',
-      'closeModals': 'Fermer les modales'
-    };
-    return labels[action] || action;
   }
 }
 

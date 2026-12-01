@@ -9,10 +9,8 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <title>Alias de commandes - Whisp Assistant Vocal</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='vendor/font-awesome/6.4.0/css/all.min.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='vendor/inter/4.0/inter.css') }}">
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Cpath fill='%234361ee' d='M256 32C114.52 32 0 146.496 0 288v48a32 32 0 0 0 17.689 28.622l14.383 7.191C34.083 431.903 83.421 480 144 480h24c13.255 0 24-10.745 24-24V280c0-13.255-10.745-24-24-24h-24c-31.342 0-59.671 12.879-80 33.627V288c0-105.869 86.131-192 192-192s192 86.131 192 192v1.627C427.671 268.879 399.342 256 368 256h-24c-13.255 0-24 10.745-24 24v176c0 13.255 10.745 24 24 24h24c60.579 0 109.917-48.098 111.928-108.187l14.382-7.191A32 32 0 0 0 512 336v-48c0-141.479-114.496-256-256-256z'/%3E%3C/svg%3E">
     <!-- Script de détection précoce pour éviter les flashs de contenu non stylisé -->
     <script>
@@ -724,6 +722,8 @@ function escHtml(s) {
                 // Vérifier si aliases est défini et non vide
                 if (!aliases || typeof aliases !== 'object' || Object.keys(aliases).length === 0) {
                     console.warn("Aucun alias à afficher ou format invalide:", aliases);
+                    // Un bouton « Initialiser les alias par défaut » appelait la même route que
+                    // « Recharger » : il n'existe aucune route qui restaure les alias d'origine.
                     aliasesContainer.innerHTML = `
                         <div class="empty-state">
                             <i class="fas fa-tags"></i>
@@ -731,9 +731,6 @@ function escHtml(s) {
                             <div style="margin-top: 20px;">
                                 <button id="reload-aliases" class="add-button" style="margin-right: 10px;">
                                     <i class="fas fa-sync"></i> Recharger les alias
-                                </button>
-                                <button id="initialize-aliases" class="add-button" style="background-color: #4a5568;">
-                                    <i class="fas fa-database"></i> Initialiser les alias par défaut
                                 </button>
                             </div>
                         </div>
@@ -745,35 +742,6 @@ function escHtml(s) {
                         reloadButton.addEventListener('click', function() {
                             showNotification('Rechargement des alias...', 'info');
                             loadAliases();
-                        });
-                    }
-                    
-                    // Ajouter un gestionnaire d'événements pour le bouton d'initialisation
-                    const initButton = document.getElementById('initialize-aliases');
-                    if (initButton) {
-                        initButton.addEventListener('click', function() {
-                            showNotification('Initialisation des alias par défaut...', 'info');
-                            
-                            // Appeler l'API pour recharger les alias depuis la base de données
-                            fetch('/reload_command_aliases', {
-                                method: 'POST',
-                                headers: {
-                                    'Content-Type': 'application/json'
-                                }
-                            })
-                            .then(response => response.json())
-                            .then(data => {
-                                if (data.success) {
-                                    showNotification('Alias initialisés avec succès', 'success');
-                                    loadAliases();
-                                } else {
-                                    showNotification('Erreur: ' + (data.error || 'Échec de l\'initialisation'), 'error');
-                                }
-                            })
-                            .catch(error => {
-                                console.error('Erreur:', error);
-                                showNotification('Erreur de communication avec le serveur', 'error');
-                            });
                         });
                     }
                     

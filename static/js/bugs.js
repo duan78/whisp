@@ -160,6 +160,24 @@ document.addEventListener('DOMContentLoaded', function() {
     if (statusFilter) statusFilter.addEventListener('change', applyFilters);
     if (categoryFilter) categoryFilter.addEventListener('change', applyFilters);
     if (priorityFilter) priorityFilter.addEventListener('change', applyFilters);
+
+    // Compteurs de l'en-tête : problèmes connus listés dans la page (classe du badge de
+    // statut) et tickets (attribut data-status), recalculés après chaque changement.
+    // Les chiffres étaient figés dans le gabarit, en désaccord avec la liste.
+    function majCompteurs() {
+        const enCours = document.getElementById('stat-en-cours');
+        const resolus = document.getElementById('stat-resolus');
+        if (!enCours || !resolus) return;
+
+        let nbEnCours = document.querySelectorAll('.bug-item .status-badge.in-progress').length;
+        let nbResolus = document.querySelectorAll('.bug-item .status-badge.fixed').length;
+        nbEnCours += document.querySelectorAll('.ticket-item[data-status="in-progress"]').length;
+        nbResolus += document.querySelectorAll('.ticket-item[data-status="resolved"]').length;
+
+        enCours.textContent = nbEnCours;
+        resolus.textContent = nbResolus;
+    }
+    majCompteurs();
     
     // Fonction pour ajouter un ticket à la liste
     function addTicketToList(ticket) {
@@ -229,6 +247,8 @@ document.addEventListener('DOMContentLoaded', function() {
         editBtn.addEventListener('click', function() {
             openEditTicket(ticket.id);
         });
+
+        majCompteurs();
     }
     
     // Fonction pour ouvrir le modal de détail d'un ticket
@@ -370,6 +390,7 @@ document.addEventListener('DOMContentLoaded', function() {
                                             </div>
                                         `;
                                     }
+                                    majCompteurs();
                                 } else {
                                     alert("Erreur lors de la suppression du ticket: " + data.error);
                                 }
@@ -473,6 +494,7 @@ document.addEventListener('DOMContentLoaded', function() {
                         categoryBadge.textContent = formData.category;
                     }
                     
+                    majCompteurs();
                     // Appliquer les filtres
                     applyFilters();
                 } else {

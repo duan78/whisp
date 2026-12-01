@@ -1026,6 +1026,67 @@ a:focus-visible {
   }
 }
 
+/* Notifications de la page d'accueil (showNotification dans templates/index.html) :
+   ajoutées directement à <body>, avec une icône, le message et un bouton de fermeture.
+   La classe « closing » lance la disparition avant le retrait de l'élément. */
+.notification {
+  position: fixed;
+  top: 1rem;
+  right: 1rem;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  max-width: 22rem;
+  padding: 0.75rem 1rem;
+  background-color: #4361ee;
+  color: #fff;
+  border-radius: 0.25rem;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.2);
+  font-family: 'Inter', sans-serif;
+  animation: slideIn 0.3s ease;
+  transition: opacity 0.3s, transform 0.3s;
+}
+
+.notification.closing {
+  opacity: 0;
+  transform: translateY(-10px);
+}
+
+.notification > i {
+  flex-shrink: 0;
+}
+
+.notification > span {
+  flex: 1;
+}
+
+.notification .close-notification {
+  flex-shrink: 0;
+  padding: 0.25rem;
+  background: none;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.notification .close-notification:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.notification.success {
+  background-color: #48bb78;
+}
+
+.notification.error {
+  background-color: #f56565;
+}
+
+.notification.warning {
+  background-color: #ed8936;
+}
+
 /* Responsive adjustments */
 @media (max-width: 768px) {
   .chat-controls .btn span {

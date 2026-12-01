@@ -6,7 +6,7 @@
     <title>Bugs et Faiblesses - Assistant Whisp</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/bugs.css') }}">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='vendor/font-awesome/6.4.0/css/all.min.css') }}">
 </head>
 <body>
     <div class="container">
@@ -19,6 +19,9 @@
                 <p class="bugs-intro">Cette page présente les problèmes connus et les améliorations prévues pour l'assistant Whisp. Les erreurs sont classées par catégorie et priorité pour une meilleure visibilité.</p>
                 
                 <div class="bugs-stats">
+                    {#- Les compteurs reprennent les tickets reçus ; static/js/bugs.js y ajoute
+                        les problèmes connus listés plus bas et les tient à jour. -#}
+                    {% set tickets = bug_tickets if bug_tickets is defined and bug_tickets is not none else [] %}
                     <div class="bug-stat">
                         <i class="fas fa-bug"></i>
                         <span class="stat-value">{{ errors|default([])|length }}</span>
@@ -26,12 +29,12 @@
                     </div>
                     <div class="bug-stat">
                         <i class="fas fa-tools"></i>
-                        <span class="stat-value">6</span>
+                        <span class="stat-value" id="stat-en-cours">{{ tickets|selectattr('status', 'equalto', 'in-progress')|list|length }}</span>
                         <span class="stat-label">En cours</span>
                     </div>
                     <div class="bug-stat">
                         <i class="fas fa-check-circle"></i>
-                        <span class="stat-value">13</span>
+                        <span class="stat-value" id="stat-resolus">{{ tickets|selectattr('status', 'equalto', 'resolved')|list|length }}</span>
                         <span class="stat-label">Résolus</span>
                     </div>
                 </div>

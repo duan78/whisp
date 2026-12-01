@@ -10,10 +10,8 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <title>Présentation - Whisp Assistant Vocal - Solution d'accessibilité par commande vocale</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='vendor/font-awesome/6.4.0/css/all.min.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='vendor/inter/4.0/inter.css') }}">
     <!-- Balises pour améliorer l'accessibilité et le référencement -->
     <meta name="robots" content="index, follow">
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Cpath fill='%234361ee' d='M256 32C114.52 32 0 146.496 0 288v48a32 32 0 0 0 17.689 28.622l14.383 7.191C34.083 431.903 83.421 480 144 480h24c13.255 0 24-10.745 24-24V280c0-13.255-10.745-24-24-24h-24c-31.342 0-59.671 12.879-80 33.627V288c0-105.869 86.131-192 192-192s192 86.131 192 192v1.627C427.671 268.879 399.342 256 368 256h-24c-13.255 0-24 10.745-24 24v176c0 13.255 10.745 24 24 24h24c60.579 0 109.917-48.098 111.928-108.187l14.382-7.191A32 32 0 0 0 512 336v-48c0-141.479-114.496-256-256-256z'/%3E%3C/svg%3E">
@@ -1545,37 +1543,9 @@
                 });
             });
             
-            // Gestion du mode sombre
-            const darkModeButton = document.getElementById('toggle-dark-mode');
-            if (darkModeButton) {
-                darkModeButton.addEventListener('click', () => {
-                    document.body.classList.toggle('dark-mode');
-                    const isDarkMode = document.body.classList.contains('dark-mode');
-                    localStorage.setItem('darkMode', isDarkMode);
-                    
-                    // Changer l'icône
-                    const icon = darkModeButton.querySelector('i');
-                    if (icon) {
-                        icon.className = isDarkMode ? 'fas fa-sun' : 'fas fa-moon';
-                    }
-                });
-            }
-            
-            // Gestion des animations
-            const animationsButton = document.getElementById('toggle-animations');
-            if (animationsButton) {
-                animationsButton.addEventListener('click', () => {
-                    document.body.classList.toggle('reduced-motion');
-                    const isReduced = document.body.classList.contains('reduced-motion');
-                    localStorage.setItem('animationsDisabled', isReduced);
-                    
-                    // Changer l'icône
-                    const icon = animationsButton.querySelector('i');
-                    if (icon) {
-                        icon.className = isReduced ? 'fas fa-film-slash' : 'fas fa-film';
-                    }
-                });
-            }
+            // Thème et animations : gestionnaire commun (components/theme-toggle.html), inclus
+            // après ce script. La bascule ne touchait que <body> alors que le mode mémorisé
+            // est posé sur <html> par l'en-tête : le premier clic ne changeait rien.
             
             // Gestion du bouton "Retour en haut de page"
             const backToTopButton = document.querySelector('.back-to-top');
@@ -1606,6 +1576,7 @@
             
         });
     </script>
+    {% include 'components/theme-toggle.html' %}
     
 </body>
 </html>

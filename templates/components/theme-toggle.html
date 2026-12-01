@@ -1,0 +1,49 @@
+<script>
+    // Thème et animations : un seul gestionnaire pour toutes les pages, la classe étant posée
+    // sur <html> comme le fait le script d'en-tête de chaque page. Ce bloc est inclus par le
+    // pied de page commun (components/footer.html) et par la page de présentation, qui a son
+    // propre pied de page. Les raccourcis clavier (static/js/accessibility-shortcuts.js)
+    // appellent les deux fonctions ci-dessous : deux bascules séparées (<html> et <body>)
+    // écrivaient des valeurs opposées dans localStorage et laissaient l'icône en désaccord
+    // avec la page.
+    (function() {
+        const html = document.documentElement;
+        const boutonTheme = document.getElementById('toggle-dark-mode');
+        const boutonAnimations = document.getElementById('toggle-animations');
+
+        // Reprendre l'état mémorisé (le thème l'est déjà par l'en-tête des pages)
+        if (localStorage.getItem('darkMode') === 'true') html.classList.add('dark-mode');
+        if (localStorage.getItem('animationsDisabled') === 'true') html.classList.add('reduced-motion');
+
+        // Bascule du mode sombre : la seule fonction qui écrit « darkMode »
+        window.basculerTheme = function() {
+            html.classList.toggle('dark-mode');
+            const estSombre = html.classList.contains('dark-mode');
+            localStorage.setItem('darkMode', estSombre);
+            poserIcone(boutonTheme, estSombre ? 'fas fa-sun' : 'fas fa-moon');
+        };
+
+        // Bascule des animations : la seule fonction qui écrit « animationsDisabled ».
+        // « fa-film-slash » n'existe pas dans Font Awesome gratuit (icône vide) :
+        // « fa-video-slash » en est l'équivalent disponible.
+        window.basculerAnimations = function() {
+            html.classList.toggle('reduced-motion');
+            const estReduit = html.classList.contains('reduced-motion');
+            localStorage.setItem('animationsDisabled', estReduit);
+            poserIcone(boutonAnimations, estReduit ? 'fas fa-video-slash' : 'fas fa-film');
+        };
+
+        // Icônes conformes à l'état appliqué, puis un écouteur par bouton
+        poserIcone(boutonTheme, html.classList.contains('dark-mode') ? 'fas fa-sun' : 'fas fa-moon');
+        poserIcone(boutonAnimations, html.classList.contains('reduced-motion') ? 'fas fa-video-slash' : 'fas fa-film');
+        if (boutonTheme) boutonTheme.addEventListener('click', window.basculerTheme);
+        if (boutonAnimations) boutonAnimations.addEventListener('click', window.basculerAnimations);
+
+        // L'icône d'un bouton n'est réécrite que si elle change (ses autres attributs,
+        // comme aria-hidden, sont conservés)
+        function poserIcone(bouton, classe) {
+            const icone = bouton && bouton.querySelector('i');
+            if (icone && icone.className !== classe) icone.className = classe;
+        }
+    })();
+</script>

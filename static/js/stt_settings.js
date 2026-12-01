@@ -377,7 +377,9 @@ function resetAllSTTSettings() {
         .then(data => {
             if (data.success) {
                 showToast('Tous les paramètres STT ont été réinitialisés', 'success');
-                displaySTTSettings(data.settings);
+                // La colonne « Par défaut » reprend les valeurs par défaut reçues au
+                // chargement : sans elles, elle affichait « N/A » jusqu'au changement d'onglet.
+                displaySTTSettings(data.settings, data.default_settings || defaultSTTSettings);
             } else {
                 showToast('Erreur lors de la réinitialisation des paramètres', 'error');
             }
@@ -389,28 +391,9 @@ function resetAllSTTSettings() {
     }
 }
 
-// Fonction pour réinitialiser les métriques STT
-function resetSTTMetrics() {
-    if (confirm('Êtes-vous sûr de vouloir réinitialiser les métriques de reconnaissance vocale ?')) {
-        fetch('/reset_stt_metrics', {
-            method: 'POST'
-        })
-        .then(response => response.json())
-        .then(data => {
-            if (data.success) {
-                showToast('Les métriques STT ont été réinitialisées', 'success');
-                // Recharger la page pour afficher les métriques mises à jour
-                location.reload();
-            } else {
-                showToast('Erreur lors de la réinitialisation des métriques', 'error');
-            }
-        })
-        .catch(error => {
-            console.error('Erreur:', error);
-            showToast('Erreur de communication avec le serveur', 'error');
-        });
-    }
-}
+// La réinitialisation des métriques STT est gérée par la page de configuration
+// (templates/config.html, bouton « reset-stt-metrics-btn ») : un second gestionnaire ici
+// faisait afficher deux confirmations et poster deux requêtes.
 
 // Fonction utilitaire pour afficher un toast
 function showToast(message, type = 'info') {
@@ -456,12 +439,6 @@ document.addEventListener('DOMContentLoaded', function() {
                 }
             });
         });
-    }
-    
-    // Attacher l'événement au bouton de réinitialisation des métriques
-    const resetMetricsBtn = document.getElementById('reset-stt-metrics-btn');
-    if (resetMetricsBtn) {
-        resetMetricsBtn.addEventListener('click', resetSTTMetrics);
     }
     
     // Supprimer le bouton "détail" des métriques STT s'il existe

@@ -4,8 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Whisp - Gestion des données pour Fine-tuning</title>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@4.6.0/dist/css/bootstrap.min.css">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap/4.6.0/css/bootstrap.min.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='vendor/font-awesome/6.4.0/css/all.min.css') }}">
     <style>
         :root {
             --primary-color: #4a6baf;
@@ -1066,8 +1066,10 @@
         </div>
     </div>
 
-    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@4.6.0/dist/js/bootstrap.bundle.min.js"></script>
+    <!-- Bibliothèques servies localement : hors connexion, jQuery manquait et la suppression,
+         le changement de split et la fermeture des alertes levaient une erreur -->
+    <script src="{{ url_for('static', filename='vendor/jquery/3.6.0/jquery-3.6.0.min.js') }}"></script>
+    <script src="{{ url_for('static', filename='vendor/bootstrap/4.6.0/js/bootstrap.bundle.min.js') }}"></script>
     <script src="{{ url_for('static', filename='js/finetune-batch.js') }}"></script>
     
     <script>
@@ -1166,7 +1168,7 @@
                       .trim()
                       .replace(/[.,!?;:]/g, '') // Retirer la ponctuation
                       .replace(/\s+/g, ' ') // Normaliser les espaces
-                      .replace(/'/g, "'"); // Normaliser les apostrophes
+                      .replace(/\u2019/g, "'"); // Apostrophe typographique (« l’écran ») en apostrophe droite
         }
         
         // Fonction pour regrouper les échantillons par transcription
@@ -1319,7 +1321,7 @@
                         </div>
                         <div class="card-body">
                             <div class="audio-container">
-                                <audio controls src="/${sample.audio_path.startsWith('/') ? sample.audio_path.substring(1) : sample.audio_path}" preload="auto" class="audio-player">
+                                <audio controls src="/${escapeHtml(sample.audio_path.startsWith('/') ? sample.audio_path.substring(1) : sample.audio_path)}" preload="auto" class="audio-player">
                                     Votre navigateur ne supporte pas l'élément audio.
                                 </audio>
                             </div>
@@ -1360,7 +1362,7 @@
                         </div>
                         <div class="card-body">
                             <div class="audio-container">
-                                <audio controls src="/${sample.audio_path.startsWith('/') ? sample.audio_path.substring(1) : sample.audio_path}" preload="auto" class="audio-player">
+                                <audio controls src="/${escapeHtml(sample.audio_path.startsWith('/') ? sample.audio_path.substring(1) : sample.audio_path)}" preload="auto" class="audio-player">
                                     Votre navigateur ne supporte pas l'élément audio.
                                 </audio>
                             </div>
@@ -1592,6 +1594,9 @@
                     
                     if (sample) {
                         currentSampleToChangeSplit = sample;
+                        // Un seul échantillon, pas un groupe : un groupe à unifier oublié
+                        // (modale refermée sans choix) ne doit pas être déplacé à sa place
+                        groupeAUnifier = null;
                         
                         // Définir le split actuel dans le select
                         const splitSelect = document.getElementById('split-select');
@@ -1814,34 +1819,6 @@
             });
         }
         
-        // Fonction pour appliquer les filtres
-        function applyFilters() {
-            const engineFilter = document.getElementById('engine-filter').value;
-            const splitFilter = document.getElementById('split-filter').value;
-            const searchFilter = document.getElementById('search-filter').value.toLowerCase();
-            
-            filteredSamples = allSamples.filter(sample => {
-                // Filtre par moteur
-                if (engineFilter && sample.engine !== engineFilter) {
-                    return false;
-                }
-                
-                // Filtre par split
-                if (splitFilter && sample.split !== splitFilter) {
-                    return false;
-                }
-                
-                // Filtre par recherche dans la transcription
-                if (searchFilter && !sample.transcription.toLowerCase().includes(searchFilter)) {
-                    return false;
-                }
-                
-                return true;
-            });
-            
-            displaySamples();
-        }
-        
         // Fonction pour afficher un message d'erreur
         function showError(message) {
             const alert = document.createElement('div');
@@ -1922,10 +1899,15 @@
                 return;
             }
             
-            duplicateGroups.forEach(([normalizedText, group], groupIndex) => {
+            duplicateGroups.forEach(([normalizedText, group]) => {
                 const groupDiv = document.createElement('div');
                 groupDiv.className = 'group-container';
-                groupDiv.innerHTML = createGroupHTML(group, groupIndex);
+                // Chaque groupe porte sa clé, le texte normalisé : les boutons du groupe
+                // relisent groupedSamples par cette clé. Un index dans la liste filtrée
+                // désignait un autre groupe dès qu'un filtre était actif, et « Éditer tout »
+                // ou « Unifier » s'appliquait à lui.
+                groupDiv.dataset.groupKey = normalizedText;
+                groupDiv.innerHTML = createGroupHTML(group);
                 container.appendChild(groupDiv);
             });
             
@@ -1933,13 +1915,18 @@
             attachGroupedEventListeners();
         }
         
+        // Le groupe affiché dans un conteneur .group-container
+        function groupeDuConteneur(conteneur) {
+            return conteneur ? groupedSamples.get(conteneur.dataset.groupKey) : undefined;
+        }
+        
         // Fonction pour créer le HTML d'un groupe
-        function createGroupHTML(group, groupIndex) {
+        function createGroupHTML(group) {
             const duration = formatDuration(group.totalDuration);
             const hasMultipleSplits = new Set(group.samples.map(s => s.split)).size > 1;
             
             return `
-                <div class="group-header" data-group-index="${groupIndex}">
+                <div class="group-header">
                     <div class="group-info">
                         <div class="group-transcription" title="${escapeHtml(group.originalText)}">
                             ${escapeHtml(group.originalText)}
@@ -1949,26 +1936,26 @@
                         ${hasMultipleSplits ? '<i class="fas fa-exclamation-triangle text-warning" title="Splits multiples"></i>' : ''}
                     </div>
                     <div class="group-actions">
-                        <button class="btn btn-sm btn-primary edit-group-btn" data-group-index="${groupIndex}" title="Éditer toutes les transcriptions">
+                        <button class="btn btn-sm btn-primary edit-group-btn" title="Éditer toutes les transcriptions">
                             <i class="fas fa-edit"></i> Éditer tout
                         </button>
-                        <button class="btn btn-sm btn-success unify-split-btn" data-group-index="${groupIndex}" title="Unifier le split">
+                        <button class="btn btn-sm btn-success unify-split-btn" title="Unifier le split">
                             <i class="fas fa-clone"></i> Unifier
                         </button>
                         <i class="fas fa-chevron-down group-expand-icon"></i>
                     </div>
                 </div>
-                <div class="group-samples" data-group-index="${groupIndex}">
+                <div class="group-samples">
                     ${group.samples.map((sample, index) => createGroupSampleHTML(sample, index)).join('')}
                 </div>
-                <div class="unified-transcription" id="unified-edit-${groupIndex}" style="display: none;">
+                <div class="unified-transcription" style="display: none;">
                     <label><strong>Éditer la transcription pour tous les ${group.samples.length} échantillons :</strong></label>
-                    <textarea class="unified-textarea" data-group-index="${groupIndex}">${escapeHtml(group.originalText)}</textarea>
+                    <textarea class="unified-textarea">${escapeHtml(group.originalText)}</textarea>
                     <div class="unified-actions">
-                        <button class="btn btn-sm btn-success apply-unified-btn" data-group-index="${groupIndex}">
+                        <button class="btn btn-sm btn-success apply-unified-btn">
                             <i class="fas fa-check"></i> Appliquer à tous
                         </button>
-                        <button class="btn btn-sm btn-secondary cancel-unified-btn" data-group-index="${groupIndex}">
+                        <button class="btn btn-sm btn-secondary cancel-unified-btn">
                             <i class="fas fa-times"></i> Annuler
                         </button>
                     </div>
@@ -2003,6 +1990,24 @@
             `;
         }
         
+        // Ouvre ou referme la zone d'édition unifiée d'un groupe
+        function basculerEditionGroupe(conteneur, bouton) {
+            const zone = conteneur.querySelector('.unified-transcription');
+            const ouverte = zone.style.display !== 'none';
+            zone.style.display = ouverte ? 'none' : 'block';
+            bouton.innerHTML = ouverte ? '<i class="fas fa-edit"></i> Éditer tout' : '<i class="fas fa-times"></i> Annuler';
+            bouton.classList.toggle('btn-secondary', !ouverte);
+            bouton.classList.toggle('btn-primary', ouverte);
+        }
+        
+        // Referme la zone d'édition unifiée (bouton « Annuler » du groupe)
+        function fermerEditionGroupe(conteneur) {
+            const bouton = conteneur.querySelector('.edit-group-btn');
+            if (bouton && bouton.classList.contains('btn-secondary')) {
+                basculerEditionGroupe(conteneur, bouton);
+            }
+        }
+        
         // Fonction pour attacher les événements de la vue groupée
         function attachGroupedEventListeners() {
             // Expansion/contraction des groupes
@@ -2011,17 +2016,8 @@
                     // Ne pas déclencher si on clique sur un bouton
                     if (e.target.closest('button')) return;
                     
-                    const groupIndex = this.getAttribute('data-group-index');
-                    const samplesDiv = document.querySelector(`.group-samples[data-group-index="${groupIndex}"]`);
-                    const isExpanded = this.classList.contains('expanded');
-                    
-                    if (isExpanded) {
-                        this.classList.remove('expanded');
-                        samplesDiv.classList.remove('expanded');
-                    } else {
-                        this.classList.add('expanded');
-                        samplesDiv.classList.add('expanded');
-                    }
+                    this.classList.toggle('expanded');
+                    this.parentElement.querySelector('.group-samples').classList.toggle('expanded');
                 });
             });
             
@@ -2029,20 +2025,7 @@
             document.querySelectorAll('.edit-group-btn').forEach(btn => {
                 btn.addEventListener('click', function(e) {
                     e.stopPropagation();
-                    const groupIndex = this.getAttribute('data-group-index');
-                    const unifiedDiv = document.getElementById(`unified-edit-${groupIndex}`);
-                    
-                    if (unifiedDiv.style.display === 'none') {
-                        unifiedDiv.style.display = 'block';
-                        this.innerHTML = '<i class="fas fa-times"></i> Annuler';
-                        this.classList.remove('btn-primary');
-                        this.classList.add('btn-secondary');
-                    } else {
-                        unifiedDiv.style.display = 'none';
-                        this.innerHTML = '<i class="fas fa-edit"></i> Éditer tout';
-                        this.classList.remove('btn-secondary');
-                        this.classList.add('btn-primary');
-                    }
+                    basculerEditionGroupe(this.closest('.group-container'), this);
                 });
             });
             
@@ -2050,30 +2033,21 @@
             document.querySelectorAll('.unify-split-btn').forEach(btn => {
                 btn.addEventListener('click', function(e) {
                     e.stopPropagation();
-                    const groupIndex = parseInt(this.getAttribute('data-group-index'));
-                    showSplitUnificationModal(groupIndex);
+                    montrerModaleUnification(this.closest('.group-container'));
                 });
             });
             
             // Boutons d'application de l'édition unifiée
             document.querySelectorAll('.apply-unified-btn').forEach(btn => {
                 btn.addEventListener('click', function() {
-                    const groupIndex = parseInt(this.getAttribute('data-group-index'));
-                    applyUnifiedTranscription(groupIndex);
+                    appliquerTranscriptionUnifiee(this.closest('.group-container'));
                 });
             });
             
             // Boutons d'annulation de l'édition unifiée
             document.querySelectorAll('.cancel-unified-btn').forEach(btn => {
                 btn.addEventListener('click', function() {
-                    const groupIndex = this.getAttribute('data-group-index');
-                    const unifiedDiv = document.getElementById(`unified-edit-${groupIndex}`);
-                    const editBtn = document.querySelector(`.edit-group-btn[data-group-index="${groupIndex}"]`);
-                    
-                    unifiedDiv.style.display = 'none';
-                    editBtn.innerHTML = '<i class="fas fa-edit"></i> Éditer tout';
-                    editBtn.classList.remove('btn-secondary');
-                    editBtn.classList.add('btn-primary');
+                    fermerEditionGroupe(this.closest('.group-container'));
                 });
             });
             
@@ -2100,10 +2074,12 @@
         // Unifier le split d'un groupe : tous les enregistrements d'une même transcription
         // vont dans le même split, pour qu'aucune phrase ne se retrouve à la fois dans
         // l'entraînement et dans l'évaluation.
+        // Clé (texte normalisé) du groupe que la modale de split propose d'unifier ; null quand
+        // la modale change le split d'un seul échantillon.
         let groupeAUnifier = null;
 
-        function showSplitUnificationModal(groupIndex) {
-            groupeAUnifier = groupIndex;
+        function montrerModaleUnification(conteneur) {
+            groupeAUnifier = conteneur.dataset.groupKey;
             currentSampleToChangeSplit = null;
             document.getElementById('splitModalLabel').textContent = 'Unifier le split du groupe';
             document.getElementById('split-modal-text').textContent =
@@ -2111,8 +2087,8 @@
             $('#splitModal').modal('show');
         }
 
-        async function unifierSplitDuGroupe(groupIndex, split) {
-            const groupe = Array.from(groupedSamples.values())[groupIndex];
+        async function unifierSplitDuGroupe(cleGroupe, split) {
+            const groupe = groupedSamples.get(cleGroupe);
             if (!groupe) return;
             await window.batchModule.changerSplitParLot(split, groupe.samples);
             groupSamplesByTranscription();
@@ -2120,18 +2096,17 @@
         }
 
         // Fonction pour appliquer une transcription unifiée à un groupe
-        async function applyUnifiedTranscription(groupIndex) {
-            const textarea = document.querySelector(`.unified-textarea[data-group-index="${groupIndex}"]`);
+        async function appliquerTranscriptionUnifiee(conteneur) {
+            const group = groupeDuConteneur(conteneur);
+            if (!group) return;
+            
+            const textarea = conteneur.querySelector('.unified-textarea');
             const newTranscription = textarea.value.trim();
             
             if (!newTranscription) {
                 showError('La transcription ne peut pas être vide');
                 return;
             }
-            
-            // Obtenir les échantillons du groupe
-            const groupEntries = Array.from(groupedSamples.entries());
-            const [normalizedText, group] = groupEntries[groupIndex];
             
             const updates = group.samples.map(sample => ({
                 text_path: sample.text_path,
@@ -2553,39 +2528,18 @@
             });
         }
         
-        // Fonction pour vérifier l'état des lecteurs audio
+        // Relance le chargement des lecteurs restés vides (chemin relatif corrigé en absolu).
+        // Appelée une fois, deux secondes après l'affichage.
         function checkAudioPlayers() {
-            const players = document.querySelectorAll('audio');
-            let totalPlayers = players.length;
-            let readyPlayers = 0;
-            let failedPlayers = 0;
-            
-            players.forEach(player => {
-                if (player.readyState >= 2) { // HAVE_CURRENT_DATA or better
-                    readyPlayers++;
-                } else if (player.error) {
-                    failedPlayers++;
+            document.querySelectorAll('audio').forEach(player => {
+                if (player.readyState === 0 && !player.error) {
+                    const src = player.getAttribute('src');
+                    if (src && !src.startsWith('/')) {
+                        player.setAttribute('src', '/' + src);
+                        player.load();
+                    }
                 }
             });
-            
-            if (totalPlayers > 0) {
-                console.log(`État des lecteurs audio: ${readyPlayers}/${totalPlayers} chargés, ${failedPlayers} échecs`);
-                
-                // Réparer les lecteurs qui ont échoué
-                players.forEach(player => {
-                    if (player.readyState === 0 && !player.error) {
-                        // Essayer de recharger
-                        const src = player.getAttribute('src');
-                        if (src) {
-                            if (!src.startsWith('/')) {
-                                // Corriger le chemin si nécessaire
-                                player.setAttribute('src', '/' + src);
-                                player.load();
-                            }
-                        }
-                    }
-                });
-            }
         }
         
         // Initialisation
@@ -2599,9 +2553,9 @@
             // Configurer les raccourcis clavier
             setupKeyboardShortcuts();
             
-            // Vérifier l'état des lecteurs audio périodiquement
+            // Vérifier une fois l'état des lecteurs audio, après leur chargement. Un
+            // contrôle toutes les 10 secondes, jamais arrêté, tournait pour rien.
             setTimeout(checkAudioPlayers, 2000);
-            setInterval(checkAudioPlayers, 10000);
             
             // Événements pour les filtres
             document.getElementById('engine-filter').addEventListener('change', applyFilters);
@@ -2626,7 +2580,9 @@
                 this.querySelector('i.fa-chevron-down').classList.toggle('fa-chevron-up');
             });
             
-            // Événement pour les boutons de vue
+            // Événement pour les boutons de vue. Un seul écouteur : la vue, le nombre
+            // d'éléments par page et le bouton actif changent ensemble, puis on réaffiche.
+            const elementsParVue = { grid: 24, list: 12, table: 50, compact: 36 };
             document.querySelectorAll('.view-toggle-btn').forEach(button => {
                 button.addEventListener('click', function() {
                     // Retirer la classe active de tous les boutons
@@ -2639,6 +2595,8 @@
                     
                     // Changer la vue
                     currentView = this.getAttribute('data-view');
+                    itemsPerPage = elementsParVue[currentView] || itemsPerPage;
+                    currentPage = 1;
                     displaySamples();
                 });
             });
@@ -2663,10 +2621,10 @@
             document.getElementById('confirm-split-change').addEventListener('click', async function() {
                 const newSplit = document.getElementById('split-select').value;
                 if (groupeAUnifier !== null) {
-                    const groupIndex = groupeAUnifier;
+                    const cleGroupe = groupeAUnifier;
                     groupeAUnifier = null;
                     try {
-                        await unifierSplitDuGroupe(groupIndex, newSplit);
+                        await unifierSplitDuGroupe(cleGroupe, newSplit);
                         $('#splitModal').modal('hide');
                     } catch (erreur) {
                         showError('Erreur: ' + erreur.message);
@@ -2676,6 +2634,14 @@
                 if (currentSampleToChangeSplit) {
                     changeSplit(currentSampleToChangeSplit, newSplit);
                 }
+            });
+
+            // Toute fermeture de la modale de split (Annuler, croix, fond, Échap) oublie le
+            // groupe à unifier et l'échantillon : le groupe restait mémorisé, et « Appliquer »
+            // déplaçait tout un groupe à la prochaine ouverture pour un seul échantillon.
+            $('#splitModal').on('hidden.bs.modal', function() {
+                groupeAUnifier = null;
+                currentSampleToChangeSplit = null;
             });
             
             // Événement pour le bouton de régénération de dataset
@@ -2717,19 +2683,6 @@
             // Par défaut, afficher les filtres
             const filtersContent = document.getElementById('filters-content');
             filtersContent.style.display = 'block';
-            
-            // Adapter la taille des éléments par page selon la vue
-            document.querySelectorAll('.view-toggle-btn').forEach(button => {
-                button.addEventListener('click', function() {
-                    const view = this.getAttribute('data-view');
-                    if (view === 'grid') itemsPerPage = 24;
-                    if (view === 'list') itemsPerPage = 12;
-                    if (view === 'table') itemsPerPage = 50; // Plus d'éléments en mode tableau
-                    if (view === 'compact') itemsPerPage = 36;
-                    currentPage = 1;
-                    displaySamples();
-                });
-            });
             
             // Ajouter des styles CSS pour l'animation des toasts
             addToastAnimationStyles();

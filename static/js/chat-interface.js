@@ -32,11 +32,9 @@ class ChatInterface {
     // Setup event listeners
     this.setupEventListeners();
 
-    // Charger l'historique depuis le journal du serveur
+    // Charger l'historique depuis le journal du serveur. Les nouveaux messages arrivent
+    // ensuite par le flux SSE (templates/index.html), qui appelle ajouterDepuisJournal().
     this.chargerHistorique();
-
-    // Écouter les nouveaux messages via SSE
-    this.listenForNewMessages();
   }
 
   /**
@@ -113,7 +111,8 @@ class ChatInterface {
     const clearBtn = document.getElementById('clear-chat');
     if (clearBtn) {
       clearBtn.addEventListener('click', () => {
-        if (confirm('Êtes-vous sûr de vouloir effacer toute la conversation ?')) {
+        // /clear_logs efface aussi l'historique conservé en base : la confirmation le dit
+        if (confirm("Effacer toute la conversation ? L'historique conservé en base est aussi effacé.")) {
           this.clearChat();
         }
       });
@@ -144,24 +143,45 @@ class ChatInterface {
         return response.json();
       })
       .then(data => {
-        const clesConnues = new Set(this.messages.map(msg => msg.cle));
         let ajoutes = 0;
         (Array.isArray(data.logs) ? data.logs : []).forEach(entree => {
-          const { type, texte, cle } = ChatInterface.aPartirDuJournal(entree);
-          if (!type || clesConnues.has(cle)) return;
-          clesConnues.add(cle);
-          this.messages.push({
-            id: Date.now() + Math.random(), content: texte, type, timestamp: entree.timestamp, cle
-          });
-          ajoutes += 1;
+          if (this.ajouterDepuisJournal(entree, false)) ajoutes += 1;
         });
-        this.limiterTaille();
         if (ajoutes) {
           this.filterMessages();
           this.scrollToBottom();
         }
       })
       .catch(error => console.error('Erreur lors du chargement de la conversation :', error));
+  }
+
+  /** Une ligne du journal serveur devient un message de conversation, avec son
+   *  horodatage serveur pour clé de dédoublonnage. C'est le seul chemin d'entrée des
+   *  messages, que la ligne vienne de l'historique ou du flux temps réel : un horodatage
+   *  pris côté client donnait une clé différente, et la commande réapparaissait en double
+   *  après une reconnexion. Retourne false si la ligne n'a pas sa place ici ou est déjà
+   *  affichée. Avec « rafraichir » à false, l'affichage est laissé à l'appelant. */
+  ajouterDepuisJournal(entree, rafraichir = true) {
+    const { type, texte, cle } = ChatInterface.aPartirDuJournal(entree);
+    if (!type || this.messages.some(msg => msg.cle === cle)) return false;
+
+    const message = {
+      id: Date.now() + Math.random(),
+      content: texte,
+      type,
+      timestamp: entree.timestamp,
+      cle
+    };
+    this.messages.push(message);
+    this.limiterTaille();
+
+    if (rafraichir) {
+      this.filterMessages();
+      this.scrollToBottom();
+      // Annoncer pour les lecteurs d'écran
+      this.announceForScreenReader(message);
+    }
+    return true;
   }
 
   /** Garde les 300 messages les plus récents */
@@ -175,33 +195,6 @@ class ChatInterface {
   effacerMessages() {
     this.messages = [];
     this.filterMessages();
-  }
-
-  addMessage(content, type = 'info', timestamp = null, animate = true) {
-    // Même message, même seconde : déjà affiché (l'historique et le flux temps réel
-    // peuvent livrer la même commande deux fois).
-    const horodatage = timestamp || new Date().toLocaleTimeString('fr-FR');
-    const cle = `${horodatage}|${content}`;
-    if (this.messages.some(msg => msg.cle === cle)) return;
-
-    const message = {
-      id: Date.now() + Math.random(),
-      content,
-      type,
-      timestamp: horodatage,
-      cle
-    };
-
-    this.messages.push(message);
-    this.limiterTaille();
-    this.filterMessages();
-
-    if (animate) {
-      this.scrollToBottom();
-    }
-
-    // Annoncer pour les lecteurs d'écran
-    this.announceForScreenReader(message);
   }
 
   filterMessages() {
@@ -408,16 +401,6 @@ class ChatInterface {
         this.textCommandInput.placeholder = envoi;
         this.textCommandInput.focus();
       });
-  }
-
-  listenForNewMessages() {
-    // Les messages arrivent par le flux SSE géré dans templates/index.html,
-    // qui appelle directement addMessage().
-    // On ajoute un hook pour les capturer
-    window.addEventListener('whisp:new-log', (event) => {
-      const { message, type, timestamp } = event.detail;
-      this.addMessage(message, type, timestamp);
-    });
   }
 
   announceForScreenReader(message) {
