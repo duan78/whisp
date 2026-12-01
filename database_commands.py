@@ -4,12 +4,10 @@ Module de commandes pour les bases de données
 
 import subprocess
 import os
-import pyautogui
 import re
 import time
 import sqlite3
 import contextlib
-from text_processing import ecrire_texte_avec_accents
 from input_validation import InputValidator, ValidationError
 
 validator = InputValidator()

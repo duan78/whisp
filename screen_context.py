@@ -12,8 +12,6 @@ import unicodedata
 import pyautogui
 import re
 import requests
-from PIL import Image
-import time
 from tts_module import ajouter_texte_a_lire
 import pytesseract
 
@@ -203,7 +201,6 @@ def detecter_elements_interactifs(image):
         try:
             import cv2
             import numpy as np
-            cv2_available = True
         except ImportError:
             print("Module OpenCV (cv2) non installé. Utilisez 'pip install opencv-python' pour l'installer.")
             return []
@@ -616,7 +613,6 @@ def localiser_element_par_attributs(attributs):
         
         try:
             import cv2
-            import numpy as np
         except ImportError:
             print("Module OpenCV (cv2) non installé. Utilisez 'pip install opencv-python' pour l'installer.")
             return None

@@ -4,7 +4,7 @@ passent pas par le tableau général."""
 import pytest
 
 import web_interface
-from config import get_all_preferences, save_preference
+from config import save_preference
 from database_manager import delete_user_preference, load_user_preferences
 
 client = web_interface.app.test_client()

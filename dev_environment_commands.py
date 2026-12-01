@@ -7,8 +7,6 @@ import os
 import shutil
 import pyautogui
 import re
-import time
-from text_processing import ecrire_texte_avec_accents
 from input_validation import InputValidator, ValidationError
 
 validator = InputValidator()

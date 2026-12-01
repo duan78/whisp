@@ -4,7 +4,6 @@ Système unifié avec détection automatique et fallbacks intelligents
 """
 
 import sys
-import os
 import platform
 import logging
 from typing import Dict, List, Optional, Callable, Any, Tuple
@@ -100,11 +99,11 @@ class UniversalAudioBackend:
                 # Module absent, ou PortAudio qui ne peut pas s'initialiser (pas de serveur audio)
                 missing = []
                 try:
-                    import sounddevice
+                    import sounddevice  # noqa: F401  (sonde : quel module manque)
                 except Exception:
                     missing.append("sounddevice")
                 try:
-                    import vosk
+                    import vosk  # noqa: F401  (sonde : quel module manque)
                 except Exception:
                     missing.append("vosk")
                 return False, f"Manquant: {', '.join(missing)}" if missing else f"Audio indisponible: {e}"
@@ -135,7 +134,7 @@ class UniversalAudioBackend:
         # 2. sounddevice + Google Speech (online)
         def check_sounddevice():
             try:
-                import sounddevice
+                import sounddevice  # noqa: F401  (sonde de disponibilité)
                 return True, None
             except Exception as e:
                 return False, f"Manquant ou indisponible: sounddevice ({e})"
@@ -153,8 +152,6 @@ class UniversalAudioBackend:
 
                 def listen_once(self, duration=5.0):
                     """Écoute une seule phrase avec Google Speech"""
-                    import numpy as np
-
                     recording = sd.rec(
                         int(duration * self.sample_rate),
                         samplerate=self.sample_rate,
@@ -194,7 +191,7 @@ class UniversalAudioBackend:
         # 3. PyAudio + Google Speech (optionnel)
         def check_pyaudio():
             try:
-                import pyaudio
+                import pyaudio  # noqa: F401  (sonde de disponibilité)
                 return True, None
             except ImportError:
                 return False, "Manquant: pyaudio"

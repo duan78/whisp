@@ -6,7 +6,6 @@ de l'utilisateur : rien n'est créé, ouvert ni supprimé ailleurs.
 
 import contextlib
 import os
-from pathlib import Path
 from unittest.mock import patch
 
 import pytest

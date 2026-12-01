@@ -16,9 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import sys
-import time
 import platform
-from typing import Optional
 
 # Afficher les informations systeme
 print("\n" + "="*70)
@@ -55,14 +53,10 @@ except ImportError as e:
     sys.exit(1)
 
 try:
-    from stt_engine_factory import (
-        get_stt_factory,
-        create_unified_stt_engine,
-        STTEngineType
-    )
-    print("[OK] stt_engine_factory importe")
+    from universal_audio_backend import create_unified_stt
+    print("[OK] create_unified_stt importe")
 except ImportError as e:
-    print(f"[ERREUR] Erreur import stt_engine_factory: {e}")
+    print(f"[ERREUR] Erreur import create_unified_stt: {e}")
     sys.exit(1)
 
 # Test 2: Detection des dependances audio
@@ -146,24 +140,22 @@ if best_backend:
 else:
     print("[X] Aucun backend disponible")
 
-# Test 8: Factory STT
+# Test 8: Moteur STT unifié (le backend sélectionné par le test 7 fournit le moteur)
 print("\n" + "-"*70)
-print("TEST 8: Factory STT")
+print("TEST 8: Moteur STT unifié")
 print("-"*70)
 
 try:
-    factory = get_stt_factory()
-    print("[OK] Factory STT cree")
-
-    stt_engine = create_unified_stt_engine()
+    stt_engine = create_unified_stt()
     if stt_engine:
-        print(f"[OK] Moteur STT cree: {stt_engine.engine_type.value}")
-        print(f"   Offline: {stt_engine.is_offline()}")
+        moteur = backend.current_backend
+        print(f"[OK] Moteur STT cree: {moteur.name if moteur else type(stt_engine).__name__}")
+        print(f"   Offline: {moteur.offline if moteur else 'N/A'}")
     else:
         print("[!] Moteur STT: web_only (pas de reconnaissance vocale)")
 
 except Exception as e:
-    print(f"[X] Erreur Factory STT: {e}")
+    print(f"[X] Erreur moteur STT: {e}")
     import traceback
     traceback.print_exc()
 

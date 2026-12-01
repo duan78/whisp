@@ -4,7 +4,7 @@ Module de lecture d'écran intelligente pour l'assistant Whisp
 
 import pyautogui
 import pytesseract
-from PIL import Image, ImageEnhance
+from PIL import ImageEnhance
 import re
 import time
 from tts_module import ajouter_texte_a_lire

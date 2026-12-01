@@ -1420,11 +1420,6 @@ def interrompre_lecture():
     return en_cours or attente
 
 
-def arreter_tts():
-    """Arrête la lecture en cours et le thread de lecture (alias historique)."""
-    arreter_tts_immediatement()
-
-
 def arreter_tts_immediatement():
     """Arrête immédiatement le TTS (lecture, file d'attente et thread)."""
     global tts_thread_running
@@ -1435,14 +1430,15 @@ def arreter_tts_immediatement():
 def est_commande_arret_tts(texte):
     """Vérifie si le texte est une commande d'arrêt de la lecture vocale (phrase exacte ;
     la ponctuation finale ajoutée par certains moteurs est ignorée)."""
-    texte_lower = " ".join((texte or "").lower().strip().strip(".,!?…").split())
+    texte_lower = " ".join((texte or "").lower().replace("’", "'").strip().strip(".,!?…").split())
     commandes_arret_exactes = [
         "stop", "arrête", "pause", "ok", "j'ai compris",
-        "ça suffit", "c'est bon", "merci", "tais-toi",
+        "ça suffit", "c'est bon", "merci", "tais-toi", "tais toi",
         "silence", "chut", "assez", "stop tts", "arrête tts",
-        # Alias de la page Commandes, annoncés par elle
-        "arrêter de parler", "stop parole", "stop voix", "arrête la lecture", "arrêter la lecture",
-        "stop lecture", "arrêter tts"
+        # Alias de la page Commandes, annoncés par elle, et leurs formes conjuguées
+        "arrête de parler", "arrêtes de parler", "arrêter de parler", "stoppe de parler",
+        "stop parole", "stop voix", "arrête la lecture", "arrêter la lecture",
+        "stop lecture", "stopper la lecture", "arrêter tts"
     ]
     return texte_lower in commandes_arret_exactes
 

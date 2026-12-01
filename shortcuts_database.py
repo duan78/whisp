@@ -353,10 +353,6 @@ def initialize_shortcuts_database(conn):
     )
     ''')
     
-    # Vérifier si la table est vide
-    cursor.execute("SELECT COUNT(*) FROM shortcuts")
-    count = cursor.fetchone()[0]
-    
     # Ajouter les raccourcis par défaut manquants (base vide, ou base antérieure à
     # un correctif de la table : ils ne remplacent jamais une ligne existante)
     ajoutes = 0
@@ -410,42 +406,6 @@ def get_all_shortcuts(conn):
         shortcuts[os_type][app][cmd] = json.loads(shortcut_json)
     
     return shortcuts
-
-# Fonction pour ajouter ou mettre à jour un raccourci
-@ensure_connection
-def add_or_update_shortcut(conn, os_type, application, command, shortcut):
-    """Ajoute ou met à jour un raccourci dans la base de données"""
-    cursor = conn.cursor()
-    
-    # Créer la table si elle n'existe pas
-    initialize_shortcuts_database()
-    
-    # Convertir le raccourci en JSON pour le stockage
-    shortcut_json = json.dumps(shortcut)
-    
-    # Insérer ou mettre à jour le raccourci
-    cursor.execute(
-        "INSERT OR REPLACE INTO shortcuts (os_type, application, command, shortcut) VALUES (?, ?, ?, ?)",
-        (os_type, application, command, shortcut_json)
-    )
-    
-    conn.commit()
-    return True
-
-# Fonction pour supprimer un raccourci
-@ensure_connection
-def delete_shortcut(conn, os_type, application, command):
-    """Supprime un raccourci de la base de données"""
-    cursor = conn.cursor()
-    
-    # Supprimer le raccourci
-    cursor.execute(
-        "DELETE FROM shortcuts WHERE os_type = ? AND application = ? AND command = ?",
-        (os_type, application, command)
-    )
-    
-    conn.commit()
-    return cursor.rowcount > 0
 
 # Variable pour stocker les raccourcis en cache
 _shortcuts_cache = None

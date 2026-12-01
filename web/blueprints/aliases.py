@@ -8,7 +8,7 @@ import traceback
 
 from flask import Blueprint, request, jsonify
 from error_handler import ErrorCategory, ErrorSeverity
-from web.state import add_log, get_error_handler, get_error_types
+from web.state import add_log, get_error_handler
 
 bp = Blueprint('aliases', __name__)
 

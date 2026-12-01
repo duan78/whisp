@@ -4,13 +4,10 @@ Conçu pour les personnes ayant des difficultés à utiliser le clavier ou la so
 """
 
 import re
-import time
 import platform
 import pyautogui
 import keyboard
-import subprocess
 from text_processing import ecrire_texte_avec_accents
-from window_manager import basculer_vers_application
 from input_validation import InputValidator, ValidationError
 
 validator = InputValidator()
@@ -72,9 +69,6 @@ def naviguer_grille(numero):
     
     if current_grid_level == 1:
         # Premier niveau: sélection d'une zone
-        x_start = col * (screen_width // 3)
-        y_start = row * (screen_height // 3)
-        
         # Stocker la position actuelle
         last_grid_position = (row, col)
         

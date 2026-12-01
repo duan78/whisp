@@ -69,7 +69,6 @@ def setup_logging(
     # Configurer le format
     # Format détaillé: timestamp | niveau | logger | message
     detailed_format = '%(asctime)s | %(levelname)-8s | %(name)-20s | %(message)s'
-    simple_format = '%(levelname)-8s | %(message)s'
 
     date_format = '%Y-%m-%d %H:%M:%S'
 
@@ -222,18 +221,6 @@ def set_log_level(level: int):
     """
     logging.getLogger().setLevel(level)
     whisp_logger.info(f"Niveau de log changé à: {logging.getLevelName(level)}")
-
-
-def enable_debug_mode():
-    """Active le mode debug (logs détaillés)"""
-    set_log_level(logging.DEBUG)
-    whisp_logger.debug("Mode debug activé")
-
-
-def enable_production_mode():
-    """Active le mode production (logs WARNING et supérieur)"""
-    set_log_level(logging.WARNING)
-    whisp_logger.warning("Mode production activé")
 
 
 if __name__ == "__main__":

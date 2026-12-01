@@ -3,10 +3,9 @@ Module de gestion des commandes souris pour l'assistant Whisp
 """
 
 import pyautogui
-import time
 import re
 from screen_context import localiser_element_ecran, localiser_element_par_attributs
-from os_detection import get_os_type, is_windows, is_mac, is_linux
+from os_detection import get_os_type
 from input_validation import InputValidator, ValidationError
 from error_handler import get_error_handler, ErrorCategory, ErrorSeverity
 
@@ -105,7 +104,6 @@ def executer_commande_souris(texte):
         return f"Erreur de validation: {str(e)}"
 
     texte = texte.lower()
-    os_type = get_os_type()
     
     # ===== COMMANDES DE LOCALISATION ET CLIC SUR ÉLÉMENTS =====
     # Patterns pour détecter les commandes de clic sur des éléments

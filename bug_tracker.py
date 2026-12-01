@@ -1,7 +1,6 @@
 """
 Module de gestion des tickets de bugs pour l'assistant Whisp
 """
-import time
 import json
 import uuid
 from datetime import datetime

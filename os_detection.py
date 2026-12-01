@@ -3,7 +3,6 @@ Module de détection du système d'exploitation pour l'assistant Whisp
 """
 
 import platform
-import sys
 
 def get_os_type():
     """
@@ -79,7 +78,6 @@ def adapt_shortcut(shortcut):
     if shortcut is None:
         return None
         
-    os_type = get_os_type()
     modifiers = get_modifier_keys()
     
     # Si c'est une simple touche (chaîne), la retourner telle quelle
@@ -108,27 +106,3 @@ def is_mac():
 def is_linux():
     """Vérifie si le système est Linux"""
     return get_os_type() == 'linux'
-
-def get_platform_command(windows_cmd, mac_cmd, linux_cmd):
-    """
-    Retourne la commande appropriée selon la plateforme
-    
-    Args:
-        windows_cmd: Commande pour Windows
-        mac_cmd: Commande pour macOS
-        linux_cmd: Commande pour Linux
-        
-    Returns:
-        La commande correspondant à la plateforme actuelle
-    """
-    os_type = get_os_type()
-    
-    if os_type == 'windows':
-        return windows_cmd
-    elif os_type == 'mac':
-        return mac_cmd
-    elif os_type == 'linux':
-        return linux_cmd
-    else:
-        # Par défaut, utiliser la commande Windows
-        return windows_cmd

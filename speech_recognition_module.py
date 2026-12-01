@@ -35,26 +35,17 @@ def set_stt_engine(moteur):
 from error_handler import get_error_handler, ErrorCategory, ErrorSeverity, catch_errors
 
 # Imports depuis les modules extraits (refactor)
-from stt.finetune import save_audio_for_fine_tuning, normalize_text, generate_huggingface_dataset, split_dataset
+from stt.finetune import save_audio_for_fine_tuning
 
 # Imports audio pour fallback (sounddevice pour ARM64)
 try:
     import sounddevice as sd
-    import numpy as np
     SOUNDDEVICE_AVAILABLE = True
 except Exception as _erreur_sd:
     # Module absent, ou PortAudio qui ne peut pas s'initialiser (pas de serveur audio)
     sd = None
     print(f"sounddevice indisponible ({_erreur_sd}), fallback sur PyAudio")
     SOUNDDEVICE_AVAILABLE = False
-
-# Import des optimisations Numba
-try:
-    from audio_optimization import optimize_audio_processing, is_speech_active, audio_optimizer
-    NUMBA_AVAILABLE = True
-except ImportError as e:
-    print(f"Numba non disponible, utilisation des fonctions standards: {e}")
-    NUMBA_AVAILABLE = False
 
 # Configurer les chemins CUDA pour les packages installés via pip
 def set_cuda_paths():
@@ -162,7 +153,6 @@ except ImportError:
 
 # Fonction pour importer speech_recognition à la demande
 def import_speech_recognition():
-    global sr
     # Le module est déjà importé directement au début du fichier
     # pour éviter les problèmes de récursion
     if sr is not None:
@@ -394,8 +384,6 @@ def get_platform_audio_config():
 
 def create_cross_platform_microphone(sample_rate=16000):
     """Crée un microphone avec le meilleur backend disponible pour la plateforme"""
-    global SOUNDDEVICE_AVAILABLE
-
     # Obtenir la configuration plateforme
     platform_config = get_platform_audio_config()
 
@@ -640,8 +628,6 @@ stt_settings = DEFAULT_STT_SETTINGS.copy()
 
 def load_stt_settings():
     """Charge les paramètres de reconnaissance vocale depuis la base de données"""
-    global stt_settings
-    
     try:
         # Importer le module de base de données
         from database_manager import load_stt_settings
@@ -711,8 +697,6 @@ def update_stt_setting(key, value):
     Returns:
         bool: True si la mise à jour a réussi
     """
-    global stt_settings
-    
     try:
         # Convertir la valeur au type approprié
         if key in DEFAULT_STT_SETTINGS:
@@ -1082,7 +1066,7 @@ def setup_whisper_french_model():
             # Vérifier et corriger les chemins CUDA si nécessaire
             try:
                 # Importer l'utilitaire cuda_path_fixer
-                from cuda_path_fixer import fix_cuda_paths, get_cuda_installation_info
+                from cuda_path_fixer import fix_cuda_paths
                 
                 # Essayer de corriger les chemins CUDA avant de vérifier la disponibilité
                 success, message = fix_cuda_paths()
@@ -1435,7 +1419,6 @@ def setup_vosk_model():
                 
                 # Téléchargement automatique
                 import urllib.request
-                import zipfile
                 
                 model_url = "https://alphacephei.com/vosk/models/vosk-model-fr-0.22.zip"
                 zip_path = os.path.join(os.path.dirname(VOSK_MODEL_PATH), "vosk-model-fr-0.22.zip")
@@ -1499,8 +1482,6 @@ def setup_vosk_model():
 
 def setup_whisper_french_recognition():
     """Configure et initialise le système de reconnaissance vocale avec Whisper French"""
-    global whisper_french_model
-    
     print("Configuration du système de reconnaissance Whisper French...")
     
     # Initialisation du recognizer (pour compatibilité)
@@ -1567,8 +1548,6 @@ def setup_whisper_french_recognition():
 
 def setup_whisper_ct2_recognition():
     """Configure et initialise le système de reconnaissance vocale avec Whisper CT2"""
-    global whisper_ct2_model
-    
     print("Configuration du système de reconnaissance Whisper CT2...")
     
     # Initialisation du recognizer (pour compatibilité)
@@ -1646,8 +1625,6 @@ def setup_whisper_ct2_recognition():
 
 def setup_vosk_recognition():
     """Configure et initialise le système de reconnaissance vocale avec Vosk"""
-    global vosk_model
-    
     print("Configuration du système de reconnaissance Vosk...")
     
     # Initialisation du recognizer (pour compatibilité)
@@ -1872,8 +1849,6 @@ def get_stt_metrics(from_db=False):
     Returns:
         dict: Métriques de performance
     """
-    global stt_metrics
-    
     if from_db:
         try:
             # Importer le module de base de données
@@ -1917,7 +1892,6 @@ def get_stt_metrics(from_db=False):
 
 def reset_stt_metrics():
     """Réinitialise les métriques de performance STT"""
-    global stt_metrics
     for engine in stt_metrics:
         stt_metrics[engine] = {
             "requests": 0,
@@ -2413,8 +2387,8 @@ def setup_speechrecognition():
     AUDIO_BACKEND_AVAILABLE = False
     SOUNDDEVICE_MICROPHONE = None
     try:
-        import sounddevice as sd
-        import numpy as np
+        import sounddevice as sd  # noqa: F401  (sonde : sounddevice est-il importable ?)
+        import numpy as np  # noqa: F401  (sonde)
 
         # Créer une classe Microphone compatible avec SpeechRecognition
         class SoundDeviceMicrophone:
@@ -2459,9 +2433,6 @@ def setup_speechrecognition():
     # Essayer sounddevice d'abord (meilleure compatibilité ARM64)
     if AUDIO_BACKEND_AVAILABLE:
         try:
-            import sounddevice as sd
-            import numpy as np
-
             # Créer une instance du microphone sounddevice
             microphone = SOUNDDEVICE_MICROPHONE()
             print("[OK] Utilisation de sounddevice (recommande pour ARM64)")
@@ -2550,7 +2521,7 @@ def process_audio(recognizer, audio, command_processor):
                     print(f"Fragment détecté: {texte} (en attente de suite...)")
                     
                     # Exception pour les réponses de confirmation (oui/non)
-                    from exit_commands import traiter_reponse_confirmation, confirmation_en_cours
+                    from exit_commands import confirmation_en_cours
                     if confirmation_en_cours and texte.lower().strip() in ["oui", "non", "yes", "no"]:
                         print(f"Fragment de confirmation détecté: '{texte}' - Traitement prioritaire")
                         return command_processor.process_command(texte)
@@ -2656,39 +2627,22 @@ def process_audio(recognizer, audio, command_processor):
         return "Erreur lors de la reconnaissance vocale"
 
 def callback(recognizer, audio, command_processor):
-    """Fonction appelée lorsque de l'audio est détecté - Optimisée avec Numba"""
+    """Fonction appelée lorsque de l'audio est détecté"""
     # Vérifier l'énergie audio pour filtrer les faux positifs
     try:
         # Convertir les données audio en tableau numpy pour analyse
         audio_data = np.frombuffer(audio.frame_data, dtype=np.int16).astype(np.float32)
 
-        # Utiliser Numba pour l'optimisation si disponible
-        if NUMBA_AVAILABLE:
-            # Optimisation audio avec Numba
-            audio_data_optimized = optimize_audio_processing(audio_data)
+        # Calcul de l'énergie du signal
+        energy = np.sqrt(np.mean(audio_data**2)) / 32768.0
 
-            # Détection de parole optimisée
-            threshold = float(stt_settings["speechrecognition_silence_threshold"])
-            speech_detected = is_speech_active(audio_data_optimized, threshold)
+        # Vérifier si l'énergie est suffisante
+        threshold = float(stt_settings["speechrecognition_silence_threshold"])
+        if energy < threshold:
+            print(f"Audio ignoré - Énergie trop faible: {energy:.6f} < {threshold}")
+            return
 
-            if not speech_detected:
-                print(f"Audio ignoré - Pas de parole détectée (seuil: {threshold})")
-                return
-
-            # Calcul de l'énergie avec données optimisées
-            energy = np.sqrt(np.mean(audio_data_optimized**2)) / 32768.0
-            print(f"Audio détecté (optimisé Numba) - Énergie: {energy:.6f}")
-        else:
-            # Calcul standard de l'énergie du signal
-            energy = np.sqrt(np.mean(audio_data**2)) / 32768.0
-
-            # Vérifier si l'énergie est suffisante
-            threshold = float(stt_settings["speechrecognition_silence_threshold"])
-            if energy < threshold:
-                print(f"Audio ignoré - Énergie trop faible: {energy:.6f} < {threshold}")
-                return
-
-            print(f"Audio détecté (standard) - Énergie: {energy:.6f}")
+        print(f"Audio détecté - Énergie: {energy:.6f}")
 
     except Exception as e:
         # En cas d'erreur dans l'analyse d'énergie, traiter l'audio quand même
@@ -2762,7 +2716,7 @@ def setup_whisper_recognition():
 
 def start_whisper_french_listening(recognizer, microphone, command_processor):
     """Démarre l'écoute continue avec Whisper French"""
-    global active_threads, whisper_french_model, whisper_french_running, whisper_french_thread
+    global whisper_french_running, whisper_french_thread
     
     print("Démarrage de l'écoute Whisper French...")
     
@@ -3050,7 +3004,7 @@ def start_whisper_french_listening(recognizer, microphone, command_processor):
 
 def start_whisper_ct2_listening(recognizer, microphone, command_processor):
     """Démarre l'écoute continue avec Whisper CT2"""
-    global active_threads, whisper_ct2_model, whisper_ct2_running, whisper_ct2_thread
+    global whisper_ct2_running, whisper_ct2_thread
     
     print("Démarrage de l'écoute Whisper CT2...")
     
@@ -3479,7 +3433,6 @@ def start_speechrecognition_listening(recognizer, microphone, command_processor)
     processing_thread.start()
     
     # Ajouter le thread à la liste des threads actifs
-    global active_threads
     active_threads.append(processing_thread)
     
     # Configurer les paramètres du recognizer avant d'appeler listen_in_background
@@ -3522,7 +3475,7 @@ _stop_listening_func = None
 
 def arreter_threads_reconnaissance():
     """Arrête tous les threads de reconnaissance vocale"""
-    global active_threads, audio_queue, vosk_running, vosk_thread, whisper_ct2_running, whisper_ct2_thread, whisper_french_running, whisper_french_thread, _stop_listening_func, _recognizer, _microphone
+    global vosk_running, vosk_thread, whisper_ct2_running, whisper_french_running, _stop_listening_func
 
     # Arrêter la fonction d'écoute si elle existe
     if _stop_listening_func:
@@ -3589,8 +3542,6 @@ def arreter_threads_reconnaissance():
         vosk_thread = None
 def start_whisper_listening(recognizer, microphone, command_processor):
     """Démarre l'écoute continue avec OpenAI Whisper API"""
-    global active_threads
-    
     # Variable pour contrôler l'exécution du thread
     # Utiliser une liste pour pouvoir la modifier depuis l'extérieur
     whisper_running = [True]
@@ -3626,10 +3577,6 @@ def start_whisper_listening(recognizer, microphone, command_processor):
                 silence_counter = 0
                 is_speaking = False
                 
-                # Stocker la référence à whisper_running dans une variable locale
-                # pour que les autres threads puissent la modifier
-                nonlocal whisper_running
-                
                 while whisper_running[0] and get_running():
                     # Vérifier si le moteur STT actuel est toujours Whisper
                     if get_stt_engine() != "whisper":
@@ -3638,13 +3585,6 @@ def start_whisper_listening(recognizer, microphone, command_processor):
                     try:
                         # Lire un chunk audio
                         audio_chunk = audio_stream.read(WHISPER_CHUNK_SIZE)
-                        
-                        # Convertir en tableau d'octets pour analyse
-                        audio_data = sr.AudioData(
-                            audio_chunk,
-                            WHISPER_SAMPLE_RATE,
-                            2  # Nombre d'octets par échantillon
-                        )
                         
                         # Calculer l'énergie du signal (méthode améliorée)
                         # Convertir les bytes en valeurs numériques
@@ -4065,7 +4005,7 @@ def process_whisper_audio(audio_file_path, command_processor):
 
 def start_vosk_listening(recognizer, microphone, command_processor):
     """Démarre l'écoute continue avec Vosk"""
-    global active_threads, vosk_model, vosk_running, vosk_thread
+    global vosk_running, vosk_thread
     
     print("Démarrage de l'écoute Vosk...")
     
@@ -4313,9 +4253,6 @@ def start_vosk_listening(recognizer, microphone, command_processor):
                                 vosk_rec = KaldiRecognizer(vosk_model, VOSK_SAMPLE_RATE)
                                 continue
                             
-                            # Marquer le temps de début du traitement
-                            process_start_time = time.time()
-                            
                             # Récupérer le résultat final
                             result_json = vosk_rec.FinalResult()
                             result = json.loads(result_json)
@@ -4331,10 +4268,6 @@ def start_vosk_listening(recognizer, microphone, command_processor):
                                     # Si impossible d'importer, supprimer manuellement le point final
                                     if texte.endswith(".") or texte.endswith("!") or texte.endswith("?"):
                                         texte = texte[:-1].strip()
-                                
-                                # Calculer le temps de traitement réel
-                                process_end_time = time.time()
-                                process_latency = (process_end_time - process_start_time) * 1000  # en millisecondes
                                 
                                 # Concaténer tous les chunks audio
                                 full_audio = b''.join(audio_buffer)
@@ -4461,7 +4394,7 @@ def process_vosk_result(texte, audio_duration, command_processor):
 @catch_errors(category=ErrorCategory.SPEECH_RECOGNITION, severity=ErrorSeverity.HIGH, notify_user=True)
 def redemarrer_reconnaissance_vocale(command_processor=None):
     """Redémarre la reconnaissance vocale avec le moteur actuellement configuré"""
-    global _recognizer, _microphone, _command_processor, vosk_model, whisper_ct2_model, whisper_french_model, _stop_listening_func
+    global _recognizer, _microphone, _command_processor, _stop_listening_func
     
     # Si un processeur de commandes est fourni, le sauvegarder
     if command_processor is not None:

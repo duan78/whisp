@@ -7,11 +7,7 @@ import shutil
 import sys
 import unicodedata
 import re
-import glob
-import datetime
 import zipfile
-import pyautogui
-import pyperclip
 import subprocess
 from input_validation import InputValidator, ValidationError
 from core.archives import ArchiveRefusee, extraire_archive
@@ -41,7 +37,7 @@ def _sans_accents(texte):
 def ouvrir_chemin(chemin):
     """Ouvre un fichier ou un dossier avec l'application par défaut du système."""
     if hasattr(os, "startfile"):
-        os.startfile(chemin)  # nosec B606 (pas d'interpréteur de commande sous Windows)
+        os.startfile(chemin)  # nosec B606  # pas d'interpréteur de commande sous Windows
     else:
         subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", chemin], shell=False)
 

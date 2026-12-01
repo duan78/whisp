@@ -187,7 +187,7 @@ class TestAnnonce:
         with patch.object(rappels, "load_reminders", return_value=base), \
                 patch.object(rappels, "marquer_rappels_termines") as marquer, \
                 patch("tts_module.ajouter_texte_a_lire", side_effect=RuntimeError("aucune voix")), \
-                patch("tts_module.jouer_bip", side_effect=RuntimeError("pas de son")), \
+                patch("tts_module.jouer_bip", return_value=False), \
                 patch("web_interface.log_to_web", side_effect=RuntimeError("pas de web")), \
                 patch("plyer.notification.notify", side_effect=RuntimeError("pas de bureau")):
             assert rappels.verifier_rappels() == []

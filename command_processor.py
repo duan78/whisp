@@ -4,10 +4,7 @@ Module de traitement central des commandes pour l'assistant Whisp
 
 import logging
 import os
-import re
 import threading
-import time
-import sys
 import traceback
 
 # Importer les fonctions de l'interface web
@@ -17,29 +14,17 @@ try:
 except ImportError:
     web_interface_available = False
     print("Interface web non disponible")
-from config import get_dictation_mode, get_dictated_text, get_translation_mode
+from config import get_dictation_mode, get_translation_mode
 from text_processing import ecrire_texte_avec_accents, nettoyer_commande, normaliser_commande
 import pyautogui
 
-# Import des optimisations Numba
-try:
-    from math_optimization import calculate_text_similarity, fuzzy_search, math_optimizer
-    NUMBA_MATH_AVAILABLE = True
-except ImportError as e:
-    print(f"Numba math non disponible, utilisation des fonctions standards: {e}")
-    NUMBA_MATH_AVAILABLE = False
-from command_aliases import is_command_alias, phrase_de_reference
+from command_aliases import phrase_de_reference
 
 # Helper functions pour l'interface web
 def _log_command_to_web(command_text):
     """Enregistre une commande dans l'interface web si disponible"""
     if web_interface_available:
         command_to_web(command_text)
-
-def _log_response_to_web(response_text):
-    """Enregistre une réponse dans l'interface web si disponible"""
-    if web_interface_available:
-        response_to_web(response_text)
 
 # Imports des modules de commandes
 from exit_commands import est_commande_sortie, demander_confirmation_sortie, traiter_reponse_confirmation
@@ -49,7 +34,6 @@ from mouse_commands import executer_commande_souris
 from system_commands import executer_commande_systeme
 from browser_commands import executer_commande_navigateur
 from productivity_commands import executer_commande_productivite
-from window_manager import executer_commande_fenetre
 from git_commands import executer_commande_git
 from dev_environment_commands import executer_commande_dev
 from project_management_commands import (
@@ -71,10 +55,9 @@ from accessibility_commands import executer_commande_accessibilite
 from analysis_commands import executer_commande_analyse, executer_commande_traduction
 from tts_module import (
     est_commande_arret_tts, interrompre_lecture, ajouter_texte_a_lire,
-    compteur_file_attente, lecture_en_cours, attendre_fin_lecture, jouer_bip,
+    compteur_file_attente, lecture_en_cours, jouer_bip,
 )
 import mot_declencheur
-from screen_reader import lire_ecran_intelligemment
 from screen_reader_commands import est_commande_lecture_ecran, executer_commande_lecture_ecran
 from shortcuts_database import executer_raccourci_personnalise
 from error_handler import get_error_handler, ErrorCategory, ErrorSeverity, catch_errors

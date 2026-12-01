@@ -42,10 +42,10 @@ def test_speechrecognition():
     """Test SpeechRecognition availability"""
     try:
         import speech_recognition as sr
-        recognizer = sr.Recognizer()
+        sr.Recognizer()
 
         try:
-            microphone = sr.Microphone()
+            sr.Microphone()
             print("[OK] SpeechRecognition disponible - Microphone detecte")
             return True
         except Exception as e:

@@ -5,14 +5,11 @@ import os
 import sqlite3
 from unittest.mock import patch
 
-import pytest
-
 import command_processor as cp_module
 import main
 import web.state
 import web_interface
 from core import chemins
-from exit_commands import confirmation_en_cours
 
 
 class TestArretPropre:

@@ -8,12 +8,9 @@ import sys
 import atexit
 import contextlib
 import signal
-import pyautogui
 import re
 import webbrowser
-import json
 import datetime
-from text_processing import ecrire_texte_avec_accents
 from input_validation import InputValidator, ValidationError
 from error_handler import get_error_handler, ErrorCategory, ErrorSeverity
 
@@ -27,7 +24,7 @@ _serveurs = []
 
 # Formules qui demandent explicitement d'exposer un serveur sur le réseau : par défaut
 # il n'est accessible que de ce poste (127.0.0.1)
-_FORMULES_EXPOSITION = ("sur le réseau", "0.0.0.0", "toutes les interfaces")
+_FORMULES_EXPOSITION = ("sur le réseau", "0.0.0.0", "toutes les interfaces")  # nosec B104  # formules vocales, pas une liaison
 
 def _expose_sur_reseau(texte):
     return any(formule in texte for formule in _FORMULES_EXPOSITION)
@@ -114,7 +111,7 @@ def executer_commande_web_dev(texte):
         # L'exposition sur le réseau reste possible sur demande explicite.
         expose = _expose_sur_reseau(texte)
         _, erreur = _lancer_serveur([sys.executable, "-m", "http.server", port,
-                                     "--bind", "0.0.0.0" if expose else "127.0.0.1"])
+                                     "--bind", "0.0.0.0" if expose else "127.0.0.1"])  # nosec B104  # 127.0.0.1 par défaut, exposition sur demande explicite
         if erreur:
             return f"Erreur lors du démarrage du serveur HTTP : {erreur}"
         acces = ("accessible sur le réseau" if expose
@@ -143,7 +140,7 @@ def executer_commande_web_dev(texte):
             return f"Port invalide : {port} (entre 1 et 65535)"
         
         # Lié à 127.0.0.1, sauf demande explicite de l'exposer sur le réseau
-        adresse = "0.0.0.0" if _expose_sur_reseau(texte) else "127.0.0.1"
+        adresse = "0.0.0.0" if _expose_sur_reseau(texte) else "127.0.0.1"  # nosec B104  # sur demande explicite seulement
         _, erreur = _lancer_serveur([sys.executable, "manage.py", "runserver", f"{adresse}:{port}"])
         if erreur:
             return f"Erreur lors du démarrage du serveur Django : {erreur}"

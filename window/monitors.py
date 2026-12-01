@@ -76,7 +76,7 @@ def deplacer_fenetre_vers_ecran(ecran_cible):
             # Méthode Windows
             # Obtenir la fenêtre active
             if is_windows():
-                hwnd = ctypes.windll.user32.GetForegroundWindow()
+                ctypes.windll.user32.GetForegroundWindow()
             
             # Méthode plus fiable pour déplacer les fenêtres entre écrans
             if ecran_cible == 1:  # Écran principal

@@ -2,7 +2,6 @@
 Tests unitaires pour le module de configuration
 """
 
-import pytest
 import threading
 import time
 from config import WhispConfig, get_config

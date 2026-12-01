@@ -2,7 +2,6 @@
 Module pour les commandes d'analyse et de traduction utilisant l'API Mistral
 """
 
-import os
 import requests
 import json
 import re

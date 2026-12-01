@@ -163,29 +163,11 @@ def initialize_database():
         )
         ''')
 
-        # Table pour les logs d'erreurs
-        cursor.execute('''
-        CREATE TABLE IF NOT EXISTS error_logs (
-            id TEXT PRIMARY KEY,
-            timestamp TEXT NOT NULL,
-            category TEXT NOT NULL,
-            severity TEXT NOT NULL,
-            message TEXT NOT NULL,
-            traceback TEXT,
-            context TEXT
-        )
-        ''')
-
-        # Table pour le cache TTS
-        cursor.execute('''
-        CREATE TABLE IF NOT EXISTS tts_cache (
-            hash_key TEXT PRIMARY KEY,
-            engine TEXT NOT NULL,
-            text_content TEXT NOT NULL,
-            file_path TEXT NOT NULL,
-            created_at TEXT NOT NULL
-        )
-        ''')
+        # Tables error_logs et tts_cache : plus aucune écriture ni lecture depuis le code,
+        # elles n'ont jamais été alimentées. Leur création est retirée et les tables laissées
+        # par une ancienne initialisation sont supprimées des bases existantes.
+        cursor.execute('DROP TABLE IF EXISTS error_logs')
+        cursor.execute('DROP TABLE IF EXISTS tts_cache')
 
         conn.commit()
         conn.close()
@@ -601,33 +583,6 @@ def save_stt_metrics(conn, engine, valeurs, historique=None):
 
 
 @ensure_connection
-def save_stt_metric(conn, engine, metric_key, metric_value):
-    """
-    Sauvegarde une métrique STT dans la base de données
-
-    Args:
-        conn: Connexion à la base de données
-        engine: Moteur STT (speechrecognition, whisper, vosk, whisper_ct2)
-        metric_key: Clé de la métrique
-        metric_value: Valeur de la métrique
-    """
-    cursor = conn.cursor()
-
-    # Convertir la valeur en chaîne JSON si nécessaire
-    if isinstance(metric_value, (list, dict)):
-        metric_value = json.dumps(metric_value)
-    else:
-        metric_value = str(metric_value)
-
-    # Insérer ou mettre à jour la métrique
-    cursor.execute(
-        "INSERT OR REPLACE INTO stt_metrics (engine, metric_key, metric_value, updated_at) VALUES (?, ?, ?, ?)",
-        (engine, metric_key, metric_value, datetime.datetime.now().isoformat())
-    )
-
-    conn.commit()
-
-@ensure_connection
 def get_stt_metrics(conn, engine=None):
     """
     Récupère les métriques STT depuis la base de données
@@ -693,37 +648,6 @@ def get_stt_metrics(conn, engine=None):
             metrics[engine_name][key] = value
 
     return metrics
-
-@ensure_connection
-def save_stt_metrics_history(conn, engine, requests, success, errors, avg_latency, avg_audio_duration, word_count, char_count):
-    """
-    Sauvegarde un point d'historique des métriques STT
-
-    Args:
-        conn: Connexion à la base de données
-        engine: Moteur STT
-        requests: Nombre total de requêtes
-        success: Nombre de succès
-        errors: Nombre d'erreurs
-        avg_latency: Latence moyenne
-        avg_audio_duration: Durée audio moyenne
-        word_count: Nombre total de mots
-        char_count: Nombre total de caractères
-    """
-    cursor = conn.cursor()
-
-    # Insérer un nouveau point d'historique
-    cursor.execute(
-        """INSERT INTO stt_metrics_history
-           (engine, timestamp, requests, success, errors, avg_latency, avg_audio_duration, word_count, char_count)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-        (engine, datetime.datetime.now().isoformat(), requests, success, errors,
-         avg_latency, avg_audio_duration, word_count, char_count)
-    )
-
-    _limiter_historique(cursor, engine)
-
-    conn.commit()
 
 @ensure_connection
 def get_stt_metrics_history(conn, engine=None, limit=50):
@@ -798,182 +722,6 @@ def reset_stt_metrics_db(conn):
     cursor.execute("DELETE FROM stt_metrics_history")
     conn.commit()
     return True
-
-@ensure_connection
-def save_error_log(conn, error_id, timestamp, category, severity, message, traceback=None, context=None):
-    """
-    Sauvegarde un log d'erreur dans la base de données
-
-    Args:
-        conn: Connexion à la base de données
-        error_id: Identifiant unique de l'erreur
-        timestamp: Horodatage de l'erreur
-        category: Catégorie de l'erreur
-        severity: Niveau de gravité
-        message: Message d'erreur
-        traceback: Traceback de l'erreur
-        context: Contexte de l'erreur
-    """
-    cursor = conn.cursor()
-
-    # Convertir le contexte en JSON si nécessaire
-    if context and isinstance(context, dict):
-        context = json.dumps(context)
-
-    # Insérer l'erreur
-    cursor.execute(
-        "INSERT OR REPLACE INTO error_logs (id, timestamp, category, severity, message, traceback, context) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        (error_id, timestamp, category, severity, message, traceback, context)
-    )
-
-    conn.commit()
-
-@ensure_connection
-def get_error_logs(conn, limit=50, category=None, min_severity=None):
-    """
-    Récupère les logs d'erreurs depuis la base de données
-
-    Args:
-        conn: Connexion à la base de données
-        limit: Nombre maximum d'erreurs à récupérer
-        category: Catégorie d'erreur à filtrer
-        min_severity: Niveau de gravité minimum
-
-    Returns:
-        list: Liste des erreurs
-    """
-    cursor = conn.cursor()
-
-    # Vérifier si la table existe
-    cursor.execute('''
-    SELECT name FROM sqlite_master
-    WHERE type='table' AND name='error_logs'
-    ''')
-
-    if not cursor.fetchone():
-        return []
-
-    # Construire la requête en fonction des paramètres
-    query = "SELECT id, timestamp, category, severity, message, traceback, context FROM error_logs"
-    params = []
-    conditions = []
-
-    if category:
-        conditions.append("category = ?")
-        params.append(category)
-
-    if min_severity:
-        # min_severity = niveau MINIMUM : filtrer par ordre de gravité et
-        # non par égalité stricte. Accepte un nom simple ("medium") ou un
-        # enum ("ErrorSeverity.MEDIUM").
-        severity_order = ["DEBUG", "LOW", "MEDIUM", "HIGH", "CRITICAL"]
-        wanted = str(min_severity).rsplit(".", 1)[-1].upper()
-        if wanted in severity_order:
-            allowed = severity_order[severity_order.index(wanted):]
-            conditions.append(f"UPPER(severity) IN ({','.join('?' * len(allowed))})")
-            params.extend(allowed)
-
-    if conditions:
-        query += " WHERE " + " AND ".join(conditions)
-
-    query += " ORDER BY timestamp DESC LIMIT ?"
-    params.append(limit)
-
-    # Exécuter la requête
-    cursor.execute(query, params)
-    rows = cursor.fetchall()
-
-    # Convertir les résultats en liste de dictionnaires
-    errors = []
-    for row in rows:
-        # Convertir le contexte JSON en dictionnaire
-        context = None
-        if row[6]:
-            try:
-                context = json.loads(row[6])
-            except Exception as e:
-                try:
-                    from .error_handler import error_handler, ErrorCategory, ErrorSeverity
-                    error_handler.log_error(ErrorCategory.DATABASE, f"Database error: {e}", ErrorSeverity.MEDIUM)
-                except ImportError:
-                    print(f"Database error: {e}")
-                context = row[6]
-
-        errors.append({
-            "id": row[0],
-            "timestamp": row[1],
-            "category": row[2],
-            "severity": row[3],
-            "message": row[4],
-            "traceback": row[5],
-            "context": context
-        })
-
-    return errors
-
-@ensure_connection
-def save_tts_cache(conn, hash_key, engine, text_content, file_path):
-    """
-    Sauvegarde une entrée dans le cache TTS
-
-    Args:
-        conn: Connexion à la base de données
-        hash_key: Clé de hachage du texte
-        engine: Moteur TTS utilisé
-        text_content: Contenu du texte
-        file_path: Chemin vers le fichier audio
-    """
-    cursor = conn.cursor()
-
-    # Insérer ou mettre à jour l'entrée de cache
-    cursor.execute(
-        "INSERT OR REPLACE INTO tts_cache (hash_key, engine, text_content, file_path, created_at) VALUES (?, ?, ?, ?, ?)",
-        (hash_key, engine, text_content, file_path, datetime.datetime.now().isoformat())
-    )
-
-    # Limiter la taille du cache (garder les 100 entrées les plus récentes par moteur)
-    cursor.execute(
-        "DELETE FROM tts_cache WHERE engine = ? AND hash_key NOT IN (SELECT hash_key FROM tts_cache WHERE engine = ? ORDER BY created_at DESC LIMIT 100)",
-        (engine, engine)
-    )
-
-    conn.commit()
-
-@ensure_connection
-def get_tts_cache(conn, hash_key, engine):
-    """
-    Récupère une entrée du cache TTS
-
-    Args:
-        conn: Connexion à la base de données
-        hash_key: Clé de hachage du texte
-        engine: Moteur TTS utilisé
-
-    Returns:
-        str: Chemin vers le fichier audio ou None
-    """
-    cursor = conn.cursor()
-
-    # Vérifier si la table existe
-    cursor.execute('''
-    SELECT name FROM sqlite_master
-    WHERE type='table' AND name='tts_cache'
-    ''')
-
-    if not cursor.fetchone():
-        return None
-
-    # Récupérer l'entrée de cache
-    cursor.execute(
-        "SELECT file_path FROM tts_cache WHERE hash_key = ? AND engine = ?",
-        (hash_key, engine)
-    )
-
-    row = cursor.fetchone()
-    if row and os.path.exists(row[0]):
-        return row[0]
-
-    return None
 
 @ensure_connection
 def save_custom_shortcut(conn, name, voice_command, action_type, action_data):

@@ -6,9 +6,7 @@ Ce module aide à localiser et charger les DLLs manquantes pour CUDA et cuDNN
 import os
 import sys
 import glob
-import platform
 import ctypes
-from ctypes import c_void_p, c_int, c_size_t, c_char_p, POINTER, byref
 import logging
 from pathlib import Path
 
@@ -224,45 +222,6 @@ def add_dll_paths_to_env():
     
     return False
 
-def force_whisper_ct2_device(device_type="auto"):
-    """
-    Force l'utilisation d'un type de périphérique spécifique pour Whisper CT2
-    
-    Args:
-        device_type: Le type de périphérique à utiliser ('auto', 'cuda', 'cpu')
-        
-    Returns:
-        bool: True si le changement a réussi, False sinon
-    """
-    global WHISPER_CT2_DEFAULT_DEVICE, WHISPER_CT2_FORCE_CPU, whisper_ct2_model
-    
-    # Valider le type de périphérique
-    if device_type not in ["auto", "cuda", "cpu"]:
-        print(f"Type de périphérique invalide: {device_type}. Utilisation de 'auto'")
-        device_type = "auto"
-    
-    # Mettre à jour les paramètres globaux
-    WHISPER_CT2_DEFAULT_DEVICE = device_type
-    WHISPER_CT2_FORCE_CPU = (device_type == "cpu")
-    
-    print(f"Périphérique Whisper CT2 configuré sur: {device_type}")
-    
-    # Si le modèle est déjà chargé, on doit le recharger pour appliquer le changement
-    if whisper_ct2_model is not None:
-        print("Modèle Whisper CT2 déjà chargé, redémarrage requis pour appliquer le changement")
-        # Désallouer le modèle actuel pour libérer les ressources
-        whisper_ct2_model = None
-        
-        # Journaliser le changement
-        if 'web_interface' in sys.modules:
-            from web_interface import log_to_web
-            log_to_web(f"Périphérique Whisper CT2 configuré sur: {device_type}. Redémarrage requis.", "info")
-        
-        return True
-    else:
-        print("Paramètre mis à jour. Le prochain chargement du modèle utilisera: " + device_type)
-        return True
-
 def verify_cudnn_availability():
     """
     Vérifie si cuDNN est correctement accessible
@@ -280,7 +239,7 @@ def verify_cudnn_availability():
         # Essayer différentes versions de la DLL cuDNN
         for v in CUDNN_VERSIONS:
             try:
-                cudnn = ctypes.CDLL(f"cudnn64_{v}.dll")
+                ctypes.CDLL(f"cudnn64_{v}.dll")
                 logger.info(f"cudnn64_{v}.dll chargée avec succès")
                 cudnn_found = True
                 break
@@ -291,7 +250,7 @@ def verify_cudnn_availability():
         if not cudnn_found:
             for v in CUDNN_VERSIONS:
                 try:
-                    cudnn_ops = ctypes.CDLL(f"cudnn_ops64_{v}.dll")
+                    ctypes.CDLL(f"cudnn_ops64_{v}.dll")
                     logger.info(f"cudnn_ops64_{v}.dll chargée avec succès")
                     cudnn_found = True
                     break
@@ -302,7 +261,7 @@ def verify_cudnn_availability():
         cudart_found = False
         for v in CUDA_VERSIONS:
             try:
-                cudart = ctypes.CDLL(f"cudart64_{v.replace('.', '')}.dll")
+                ctypes.CDLL(f"cudart64_{v.replace('.', '')}.dll")
                 logger.info(f"cudart64_{v.replace('.', '')}.dll chargée avec succès")
                 cudart_found = True
                 break

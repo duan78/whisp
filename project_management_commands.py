@@ -4,11 +4,9 @@ Module de gestion de projets et de tâches pour l'assistant Whisp
 
 import os
 import datetime
-import json
 import re
 import stat
 import subprocess
-from text_processing import ecrire_texte_avec_accents
 from input_validation import InputValidator, ValidationError
 from error_handler import get_error_handler, ErrorCategory, ErrorSeverity
 

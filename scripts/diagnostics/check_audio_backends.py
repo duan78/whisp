@@ -11,8 +11,7 @@ Teste la compatibilité avec Windows ARM64 et autres plateformes
 """
 
 import sys
-import traceback
-from typing import Dict, List
+from typing import Dict
 
 def test_audio_backends() -> Dict[str, bool]:
     """
@@ -77,11 +76,11 @@ def test_audio_backends() -> Dict[str, bool]:
     print("\n4. Test de SpeechRecognition...")
     try:
         import speech_recognition as sr
-        recognizer = sr.Recognizer()
+        sr.Recognizer()
 
         # Test de création de microphone (sans l'utiliser réellement)
         try:
-            microphone = sr.Microphone()
+            sr.Microphone()
             results['speechrecognition'] = True
             print("   ✅ SpeechRecognition disponible - Microphone détecté")
         except Exception as e:
@@ -96,7 +95,6 @@ def test_audio_backends() -> Dict[str, bool]:
 def test_platform_info():
     """Affiche les informations sur la plateforme actuelle"""
     import platform
-    import os
 
     print("🖥️  Informations sur la plateforme:")
     print(f"   Système: {platform.system()}")
@@ -106,7 +104,6 @@ def test_platform_info():
 
     if platform.system() == "Windows":
         try:
-            import ctypes
             is_arm64 = platform.machine() == "ARM64"
             if is_arm64:
                 print(f"   ✅ Plateforme Windows ARM64 détectée")

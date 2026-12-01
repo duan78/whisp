@@ -103,7 +103,7 @@ def demander_confirmation_sortie():
 
 def _gerer_timeout_confirmation():
     """Gère le timeout pour la confirmation de sortie"""
-    global confirmation_en_cours, confirmation_reponse
+    global confirmation_en_cours
     
     # Attendre 15 secondes pour une réponse
     timeout = 15

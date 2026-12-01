@@ -194,11 +194,6 @@ def start_reminder_checker():
     _thread.start()
 
 
-def stop_reminder_checker():
-    """Arrête la boucle de vérification (tests, arrêt de l'assistant)."""
-    _arret.set()
-
-
 # ---------------------------------------------------------------- commandes
 
 def _description(avant, apres):

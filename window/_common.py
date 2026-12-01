@@ -7,14 +7,15 @@ Les modules thématiques du package font ``from window._common import *``
 pour en hériter sans modification de logique.
 """
 
+# Imports inutilisés ici mais réexportés aux modules du paquet par ``from window._common import *``
 import pyautogui
-import subprocess
-import time
-import re
-import os
-import platform
-from os_detection import get_os_type, is_windows, is_mac, is_linux
-from error_handler import get_error_handler, ErrorCategory, ErrorSeverity
+import subprocess  # noqa: F401
+import time  # noqa: F401
+import re  # noqa: F401
+import os  # noqa: F401
+import platform  # noqa: F401
+from os_detection import get_os_type, is_windows, is_mac, is_linux  # noqa: F401
+from error_handler import get_error_handler, ErrorCategory, ErrorSeverity  # noqa: F401
 
 error_handler = get_error_handler()
 
@@ -27,26 +28,26 @@ pyautogui.FAILSAFE = True
 
 # Importations conditionnelles selon l'OS
 if is_windows():
-    import keyboard
-    import ctypes
-    from ctypes import wintypes
+    import keyboard  # noqa: F401
+    import ctypes  # noqa: F401
+    from ctypes import wintypes  # noqa: F401
     try:
-        import win32gui
-        import win32con
-        import win32api
-        import win32process
+        import win32gui  # noqa: F401
+        import win32con  # noqa: F401
+        import win32api  # noqa: F401
+        import win32process  # noqa: F401
     except ImportError:
         print("Modules win32 non disponibles. Certaines fonctionnalités seront limitées.")
 elif is_mac():
     try:
-        import Quartz
-        import AppKit
+        import Quartz  # noqa: F401
+        import AppKit  # noqa: F401
     except ImportError:
         print("Modules Quartz et AppKit non disponibles. Certaines fonctionnalités seront limitées.")
 elif is_linux():
     try:
         import Xlib.display
-        import Xlib.X
+        import Xlib.X  # noqa: F401
     except ImportError:
         print("Module python-xlib non disponible. Certaines fonctionnalités seront limitées.")
 

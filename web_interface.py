@@ -24,22 +24,19 @@ import os
 import sys
 import socket
 import traceback
-import functools
 import hmac
 import webbrowser
 from urllib.parse import urlsplit
-from concurrent.futures import ThreadPoolExecutor
 
 # Core imports (always needed)
 from config import (
-    get_running, set_running,
     get_paused, set_paused,
     get_stt_engine, set_stt_engine,
     get_openai_api_key, set_openai_api_key,
     get_mistral_api_key, set_mistral_api_key
 )
-from tts_module import obtenir_moteur_tts, definir_moteur_tts
-from core.chemins import chemin_donnees, dossier_enregistrements
+from tts_module import obtenir_moteur_tts
+from core.chemins import chemin_donnees
 # Les métriques de la reconnaissance viennent de speech_recognition_module, lourd à importer
 # (PortAudio, Vosk, scan CUDA) : il est chargé à la demande, dans les routes qui en ont besoin.
 
@@ -71,7 +68,6 @@ def _init_security():
 # Shared state and helpers (extracted to web.state to avoid duplication with Blueprints)
 from web.state import (
     assistant_state,
-    web_message_queue,
     executor,
     run_async,
     add_log,
@@ -169,6 +165,14 @@ def _en_tetes_de_securite(reponse):
     reponse.headers.setdefault("X-Frame-Options", "DENY")
     reponse.headers.setdefault("X-Content-Type-Options", "nosniff")
     reponse.headers.setdefault("Referrer-Policy", "no-referrer")
+    # Les pages ne chargent plus rien hors de ce serveur (bibliothèques dans static/vendor) :
+    # un script injecté dans une page ne peut donc plus rien récupérer ailleurs. Les scripts
+    # et styles restent inline dans les gabarits, d'où 'unsafe-inline'.
+    reponse.headers.setdefault(
+        "Content-Security-Policy",
+        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data:; font-src 'self'; connect-src 'self'; media-src 'self' blob:; "
+        "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'")
     jeton = os.environ.get("WEB_TOKEN")
     if jeton and request.args.get("token") == jeton:
         # L'interface a été ouverte avec le jeton dans l'adresse : il est retenu pour la session
@@ -210,7 +214,6 @@ def start_web_server(host=None, port=None):
     """
     global _hote_liaison
     # Enregistrer l'interface web auprès du gestionnaire d'erreurs
-    error_handler = get_error_handler()
     get_error_handler().register_web_interface(sys.modules[__name__])
 
     # Configuration depuis l'environnement (voir config.example.env).
@@ -335,7 +338,6 @@ def bugs():
     from datetime import datetime
 
     # Récupérer les erreurs récentes depuis le gestionnaire d'erreurs
-    error_handler = get_error_handler()
     recent_errors = get_error_handler().get_error_history(limit=20)
 
     # Formater les timestamps pour un affichage plus lisible
@@ -351,7 +353,6 @@ def bugs():
                 pass
 
     # Récupérer les tickets de bugs
-    bug_tracker = get_bug_tracker()
     bug_tickets = get_bug_tracker().get_all_tickets()
 
     return render_template('bugs.html', errors=recent_errors, bug_tickets=bug_tickets)
@@ -511,7 +512,6 @@ def status():
             coqui_model_info = get_current_coqui_model()
         except (ValueError, KeyError, AttributeError, OSError) as e:
             from error_handler import ErrorCategory, ErrorSeverity
-            error_handler = get_error_handler()
             get_error_handler().log_error(ErrorCategory.WEB_INTERFACE, f"Error: {e}", ErrorSeverity.MEDIUM)
             pass
 
@@ -1397,7 +1397,7 @@ def get_all_config():
     try:
         ErrorCategory, ErrorSeverity = get_error_types()
         # Importer les modules nécessaires
-        from config import get_all_preferences, get_stt_engine, get_running
+        from config import get_all_preferences
         from tts_module import obtenir_moteur_tts, get_coqui_models, get_current_coqui_model
         from speech_recognition_module import get_stt_metrics
 
@@ -1466,7 +1466,6 @@ def get_all_config():
         # Récupérer les tickets de bugs
         bug_tickets = []
         try:
-            from bug_tracker import bug_tracker
             bug_tickets = get_bug_tracker().get_all_tickets()
         except (ValueError, KeyError, AttributeError, OSError) as e:
             get_error_handler().log_error(ErrorCategory.WEB_INTERFACE, f"Error: {e}", ErrorSeverity.MEDIUM)
@@ -1650,7 +1649,6 @@ def backup_database_route():
     """Crée une sauvegarde de la base de données (les 10 plus récentes sont conservées)"""
     try:
         import os
-        import shutil
         import datetime
         
         # Importer le module de base de données
@@ -1669,7 +1667,6 @@ def backup_database_route():
         # Copie par l'API de sauvegarde de SQLite : un fichier copié en pleine écriture donne
         # une sauvegarde incohérente (et ignorerait le journal WAL)
         import sqlite3
-        from pathlib import Path
         source = sqlite3.connect(DB_PATH)
         try:
             with sqlite3.connect(backup_path) as destination:
@@ -1693,39 +1690,6 @@ def backup_database_route():
             severity=ErrorSeverity.MEDIUM,
             context={"route": "/backup_database"}
         )
-        return jsonify({"success": False, "error": str(e)})
-
-# Routes for cache management
-@app.get('/get_cache_stats')
-def get_cache_stats_route():
-    """Récupère les statistiques du cache"""
-    try:
-        from cache_manager import get_cache_stats
-
-        stats = get_cache_stats()
-
-        return jsonify({
-            "success": True,
-            "stats": stats
-        })
-    except Exception as e:
-        return jsonify({"success": False, "error": str(e)})
-
-@app.post('/clear_cache')
-def clear_cache_route():
-    """Efface tous les caches"""
-    try:
-        from cache_manager import clear_all_caches
-
-        clear_all_caches()
-
-        add_log("Tous les caches ont été effacés", "info")
-
-        return jsonify({
-            "success": True,
-            "message": "Caches effacés avec succès"
-        })
-    except Exception as e:
         return jsonify({"success": False, "error": str(e)})
 
 @app.route('/events')

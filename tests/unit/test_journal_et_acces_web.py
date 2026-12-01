@@ -85,6 +85,17 @@ class TestAutreSite:
         assert client.get("/status", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 200
 
 
+class TestPolitiqueDeContenu:
+    @pytest.mark.parametrize("page", ["/", "/config", "/aliases", "/status"])
+    def test_les_pages_ne_chargent_rien_hors_de_ce_serveur(self, page):
+        """Les scripts injectés dans une page ne peuvent plus rien récupérer ailleurs."""
+        politique = client.get(page).headers.get("Content-Security-Policy", "")
+        assert "default-src 'self'" in politique
+        assert "object-src 'none'" in politique
+        assert "frame-ancestors 'none'" in politique
+        assert "connect-src 'self'" in politique
+
+
 class TestJeton:
     @pytest.fixture
     def avec_jeton(self, monkeypatch):

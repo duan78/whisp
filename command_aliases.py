@@ -61,11 +61,6 @@ class CommandAliases:
                 "terminer le programme", "ferme le programme", "fermer le programme", 
                 "quitte", "exit", "stop assistant"
             ],
-            "select_all": [
-                "tout sélectionner", "sélectionner tout", "sélectionne tout", 
-                "tout sélectionne", "select all", "sélectionnez tout", 
-                "sélectionne le tout", "sélectionner le tout"
-            ],
             "screen_context": [
                 "contexte", "contexte écran", "décris l'écran", "décris ce que tu vois", 
                 "analyse l'écran", "que vois-tu", "décris le contexte", 

@@ -154,7 +154,6 @@ def add_log(message, type="info"):
     if type in ["error", "warning"]:
         from error_handler import ErrorCategory, ErrorSeverity
         severity = ErrorSeverity.MEDIUM if type == "error" else ErrorSeverity.LOW
-        error_handler = get_error_handler()
         get_error_handler().handle_error(
             message,
             category=ErrorCategory.WEB_INTERFACE,

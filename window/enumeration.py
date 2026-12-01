@@ -5,8 +5,7 @@ from window._common import *  # noqa: F401,F403  (imports partagés + error_hand
 def obtenir_fenetres_ouvertes():
     """Obtient la liste des fenêtres actuellement ouvertes avec leurs informations"""
     os_type = get_os_type()
-    fenetres = []
-    
+
     try:
         if os_type == 'windows':
             # Méthode Windows avec win32gui

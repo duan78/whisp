@@ -2,7 +2,6 @@
 Configuration globale pour l'assistant vocal Whisp
 """
 import os
-import json
 import threading
 from dataclasses import dataclass, field
 from typing import Optional

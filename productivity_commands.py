@@ -4,16 +4,11 @@ Module de commandes de productivité pour l'assistant Whisp
 
 import pyautogui
 import subprocess
-import shlex
 import os
 import time
-import pyperclip
-import json
 import re
-import webbrowser
 from datetime import datetime
 import ctypes
-from ctypes import wintypes
 from input_validation import InputValidator, ValidationError
 from error_handler import get_error_handler, ErrorCategory, ErrorSeverity
 from core.chemins import dossier_notes
@@ -23,19 +18,6 @@ error_handler = get_error_handler()
 validator = InputValidator()
 
 # Fonctions pour la gestion multiécran
-def get_window_title():
-    """Obtient le titre de la fenêtre active"""
-    try:
-        user32 = ctypes.WinDLL('user32')
-        hwnd = user32.GetForegroundWindow()
-        length = user32.GetWindowTextLengthW(hwnd)
-        buff = ctypes.create_unicode_buffer(length + 1)
-        user32.GetWindowTextW(hwnd, buff, length + 1)
-        return buff.value
-    except (OSError, RuntimeError, AttributeError) as e:
-        error_handler.log_error(ErrorCategory.PRODUCTIVITY, f"Error: {e}", ErrorSeverity.MEDIUM)
-        return "Fenêtre inconnue"
-
 def organiser_fenetres_multiscreen():
     """Organise les fenêtres sur plusieurs écrans de manière optimale"""
     try:
@@ -48,8 +30,8 @@ def organiser_fenetres_multiscreen():
             return "Un seul écran détecté, impossible d'organiser en multiécran"
         
         # Obtenir la liste des fenêtres ouvertes
-        result = subprocess.run(["tasklist", "/FI", "SESSIONNAME eq Console", "/FO", "CSV"], 
-                               capture_output=True, text=True, encoding='cp850')
+        subprocess.run(["tasklist", "/FI", "SESSIONNAME eq Console", "/FO", "CSV"], 
+                       capture_output=True, text=True, encoding='cp850')
         
         # Simuler l'organisation des fenêtres
         # Écran 1: Maximiser la fenêtre active

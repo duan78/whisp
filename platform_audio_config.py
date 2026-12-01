@@ -5,9 +5,8 @@ Fournit les recommandations et configurations pour chaque système d'exploitatio
 
 import os
 import platform
-import sys
 import logging
-from typing import Dict, Optional, List
+from typing import Dict, Optional
 from pathlib import Path
 from core.chemins import RACINE_APPLICATION
 
@@ -125,38 +124,6 @@ def check_microphone_available() -> bool:
     except Exception as e:
         logger.error(f"Erreur lors de la détection du microphone: {e}")
         return False
-
-
-def get_best_input_device() -> Optional[int]:
-    """
-    Retourne l'ID du meilleur périphérique d'entrée
-
-    Returns:
-        ID du device ou None
-    """
-    try:
-        import sounddevice as sd
-
-        devices = sd.query_devices()
-        input_devices = [(i, d) for i, d in enumerate(devices) if d['max_input_channels'] > 0]
-
-        if not input_devices:
-            return None
-
-        # Priorité: devices avec 'default' dans le nom
-        for dev_id, dev in input_devices:
-            if 'default' in dev['name'].lower():
-                logger.info(f"Device par défaut sélectionné: {dev['name']}")
-                return dev_id
-
-        # Sinon, prendre le premier
-        dev_id, dev = input_devices[0]
-        logger.info(f"Premier device sélectionné: {dev['name']}")
-        return dev_id
-
-    except Exception as e:
-        logger.error(f"Erreur lors de la sélection du device: {e}")
-        return None
 
 
 def get_installation_instructions() -> str:
@@ -283,7 +250,7 @@ def check_audio_dependencies() -> Dict[str, bool]:
 
     # Vérifier sounddevice
     try:
-        import sounddevice
+        import sounddevice  # noqa: F401  (sonde de disponibilité : seul l'import compte)
         dependencies['sounddevice'] = True
     except Exception:
         # Module absent, ou PortAudio qui ne peut pas s'initialiser (pas de serveur audio)
@@ -291,14 +258,14 @@ def check_audio_dependencies() -> Dict[str, bool]:
 
     # Vérifier vosk
     try:
-        import vosk
+        import vosk  # noqa: F401  (sonde de disponibilité)
         dependencies['vosk'] = True
     except ImportError:
         pass
 
     # Vérifier pyaudio
     try:
-        import pyaudio
+        import pyaudio  # noqa: F401  (sonde de disponibilité)
         dependencies['pyaudio'] = True
     except ImportError:
         pass

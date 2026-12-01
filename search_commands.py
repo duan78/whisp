@@ -7,7 +7,6 @@ import re
 import platform
 import subprocess
 import urllib.parse
-import pyperclip
 from input_validation import InputValidator, ValidationError
 
 validator = InputValidator()

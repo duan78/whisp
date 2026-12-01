@@ -3,7 +3,6 @@ Tests d'intégration pour le traitement des commandes
 """
 
 import os
-import sys
 import platform
 import pytest
 

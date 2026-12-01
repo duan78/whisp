@@ -60,8 +60,8 @@ logger = logging.getLogger("whisp.main")
 
 # Imports essentiels pour le démarrage
 from os_detection import get_os_type
-from config import set_running, get_running, get_paused, get_stt_engine
-from web_interface import start_web_server, log_to_web, command_to_web, response_to_web
+from config import set_running, get_running, get_paused
+from web_interface import start_web_server, log_to_web
 from web_interface import set_command_processor, set_redemarrage_ecoute
 from error_handler import get_error_handler, ErrorCategory, ErrorSeverity
 

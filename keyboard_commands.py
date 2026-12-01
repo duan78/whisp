@@ -5,9 +5,8 @@ Module de gestion des commandes clavier pour l'assistant Whisp
 import pyautogui
 import re
 import time
-import platform
 from shortcuts_database import obtenir_raccourci
-from os_detection import get_os_type, adapt_shortcut
+from os_detection import get_os_type
 from window_manager import detect_application_context
 from text_processing import nettoyer_commande
 from input_validation import InputValidator, ValidationError

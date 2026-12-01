@@ -9,9 +9,7 @@ from unittest.mock import patch
 
 import pytest
 
-from flask import Flask
-
-from web_interface import app, set_command_processor, clear_logs
+from web_interface import app, set_command_processor
 import system_commands
 from system_commands import est_question_locale, executer_commande_systeme
 from analysis_commands import est_commande_analyse

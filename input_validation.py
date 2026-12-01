@@ -4,7 +4,7 @@ Module de validation des entrées utilisateur
 
 import os
 import re
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict
 from functools import wraps
 from flask import request, jsonify
 
@@ -310,39 +310,3 @@ class InputValidator:
             
             return wrapper
         return decorator
-
-# Validateurs pour les routes Flask
-def validate_api_key_request():
-    """Valide une requête de mise à jour de clé API"""
-    return InputValidator.validate_json_input({
-        'type': {
-            'required': True,
-            'validator': lambda x: InputValidator.sanitize_string(x, 20)
-        },
-        'key': {
-            'required': True,
-            'validator': InputValidator.validate_api_key
-        }
-    })
-
-def validate_command_request():
-    """Valide une requête de commande"""
-    return InputValidator.validate_json_input({
-        'command': {
-            'required': True,
-            'validator': InputValidator.validate_command
-        }
-    })
-
-def validate_config_request():
-    """Valide une requête de configuration"""
-    return InputValidator.validate_json_input({
-        'stt_engine': {
-            'required': False,
-            'validator': InputValidator.validate_stt_engine
-        },
-        'tts_engine': {
-            'required': False,
-            'validator': InputValidator.validate_tts_engine
-        }
-    })

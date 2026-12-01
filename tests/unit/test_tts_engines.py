@@ -5,8 +5,6 @@ Les moteurs sont simulés : aucun son n'est joué et aucune préférence n'est �
 """
 
 import builtins
-import queue
-import sys
 import wave
 from unittest.mock import MagicMock, patch
 
@@ -15,7 +13,7 @@ import pytest
 
 import tts_module
 from tts_module import (
-    MOTEURS_TTS, ORDRE_PAR_DEFAUT, PIPER_VOIX_PAR_DEFAUT, EDGE_VOIX_PAR_DEFAUT,
+    MOTEURS_TTS, PIPER_VOIX_PAR_DEFAUT, EDGE_VOIX_PAR_DEFAUT,
 )
 
 

@@ -59,7 +59,7 @@ class TestNavigation:
     def test_ouvre_une_application_fermee(self, bureau):
         """« ouvre X » autorise le lancement."""
         fenetres.executer_commande_fenetre("ouvre le bloc-notes")
-        appel = bureau["basculer"].assert_called_once()
+        bureau["basculer"].assert_called_once()
         assert bureau["basculer"].call_args.args == ("bloc-notes",)
         assert bureau["basculer"].call_args.kwargs["lancer"] is True
 

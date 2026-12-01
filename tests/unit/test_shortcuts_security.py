@@ -7,7 +7,7 @@ import os
 import subprocess
 import tempfile
 from pathlib import Path
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
 # Importer le module à tester
 import sys
@@ -15,7 +15,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(__file__))))
 
 from shortcuts_database import (
     executer_raccourci_personnalise,
-    execute_custom_shortcut,  # Alias pour compatibilité
     SCRIPTS_DIR,
     initialize_scripts_directory
 )

@@ -34,7 +34,7 @@ def test_vosk_stt():
         return False
 
     try:
-        import vosk
+        import vosk  # noqa: F401  (sonde de disponibilité)
         print("[OK] vosk est installe")
     except Exception:
         print("[ERROR] vosk n'est pas installe")

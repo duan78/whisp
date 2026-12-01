@@ -7,7 +7,7 @@ import pyautogui
 import re
 import platform
 from urllib.parse import quote
-from window_manager import detect_application_context, is_browser_active, get_active_browser, get_active_browser_tab_info
+from window_manager import detect_application_context
 from window.commands import commande_dans
 from input_validation import InputValidator, ValidationError
 
@@ -272,7 +272,6 @@ def executer_commande_navigateur(texte):
     try:
         # Validate the command before processing
         texte = validator.validate_command(texte)
-        texte_original = texte
         texte = texte.lower().strip()
     except ValidationError as e:
         return f"Commande non autorisée: {str(e)}"
@@ -281,7 +280,6 @@ def executer_commande_navigateur(texte):
     context = detect_application_context()
     browser_active = context["is_browser"]
     browser_name = context["browser_name"]
-    tab_url = context["tab_url"]
     tab_title = context["tab_title"]
     
     print(f"Contexte navigateur: Actif={browser_active}, Navigateur={browser_name}, Titre onglet={tab_title}")
