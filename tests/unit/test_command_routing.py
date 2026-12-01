@@ -212,8 +212,9 @@ class TestGit:
             git.executer_commande_git("git checkout --force")
             lancer.assert_not_called()
 
-    def test_git_est_lance_dans_le_projet(self, tmp_path):
+    def test_git_est_lance_dans_le_projet(self, tmp_path, effets_exterieurs):
         import git_commands as git
+        effets_exterieurs.add("subprocess")     # « git status », en lecture seule sur un dossier vide
         with patch("git_commands.dossier_projet", return_value=str(tmp_path)):
             ok, _ = git._git("status")
         assert ok is False   # pas un dépôt : git répond par une erreur, proprement attrapée

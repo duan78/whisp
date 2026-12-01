@@ -75,8 +75,12 @@ class TestDansLaChaine:
 
     def executer(self, phrase):
         # Sans journal dans l'interface : les commandes d'essai ne doivent pas apparaître
-        # dans l'activité récente de l'utilisateur
-        with patch.object(cp, "web_interface_available", False):
+        # dans l'activité récente de l'utilisateur. Les commandes système (mise en veille,
+        # bloc-notes…) sont simulées : aucune ne doit agir sur le poste.
+        import system_commands
+        with patch.object(cp, "web_interface_available", False), \
+                patch.object(system_commands.subprocess, "run"), \
+                patch.object(system_commands.subprocess, "Popen"):
             return CommandProcessor.__new__(CommandProcessor)._executer(phrase, "web")
 
     def test_un_alias_est_traite_comme_sa_reference(self):

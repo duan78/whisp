@@ -4,6 +4,7 @@ Tests de sécurité pour le module shortcuts_database
 
 import pytest
 import os
+import subprocess
 import tempfile
 from pathlib import Path
 from unittest.mock import patch, MagicMock
@@ -119,44 +120,28 @@ class TestShortcutsSecurity:
                 # Doit échouer car ce n'est pas un nom de fichier valide
                 assert result is False, f"Injection de code non bloquée: {code}"
 
-    def test_script_execution_timeout(self):
-        """Test que les scripts ont un timeout"""
-        # Créer un script qui boucle infiniment
-        script_content = """#!/usr/bin/env python3
-import time
-while True:
-    time.sleep(1)
-"""
+    def test_script_execution_timeout(self, tmp_path):
+        """Un script qui dépasse le délai est abandonné et signalé comme un échec"""
+        script_path = tmp_path / 'infinite_loop.py'
+        script_path.write_text("import time\nwhile True:\n    time.sleep(1)\n", encoding="utf-8")
 
-        # Créer un script temporaire dans SCRIPTS_DIR
-        with patch('shortcuts_database.SCRIPTS_DIR') as mock_dir:
-            mock_dir.mkdir(parents=True, exist_ok=True)
-            mock_dir.__truediv__ = lambda self, name: Path(self) / name
+        # Le script n'est jamais réellement lancé : seul le traitement du délai est vérifié
+        delai = subprocess.TimeoutExpired(cmd=['python', str(script_path)], timeout=30)
+        with patch('shortcuts_database.SCRIPTS_DIR', tmp_path), \
+             patch('database_manager.get_custom_shortcut_by_command') as mock_get, \
+             patch('shortcuts_database.subprocess.run', side_effect=delai) as mock_run:
+            mock_get.return_value = {
+                'id': 1,
+                'name': 'test',
+                'voice_command': 'test',
+                'action_type': 'script',
+                'action_data': 'infinite_loop.py'
+            }
 
-            temp_dir = Path(tempfile.mkdtemp())
-            script_path = temp_dir / 'infinite_loop.py'
-
-            with open(script_path, 'w') as f:
-                f.write(script_content)
-
-            try:
-                with patch('database_manager.get_custom_shortcut_by_command') as mock_get:
-                    mock_get.return_value = {
-                        'id': 1,
-                        'name': 'test',
-                        'voice_command': 'test',
-                        'action_type': 'script',
-                        'action_data': 'infinite_loop.py'
-                    }
-
-                    with patch('shortcuts_database.SCRIPTS_DIR', temp_dir):
-                        # Le script doit timeout après 30 secondes
-                        # Pour le test, on vérifie juste qu'il ne bloque pas indéfiniment
-                        # Dans un vrai test, on utiliserait un mock de subprocess.run
-                        pass
-            finally:
-                script_path.unlink()
-                temp_dir.rmdir()
+            assert executer_raccourci_personnalise('test') is False
+            mock_run.assert_called_once()
+            assert mock_run.call_args.kwargs['timeout'] == 30
+            assert mock_run.call_args.args[0][1] == str(script_path)
 
 
 class TestScriptsDirectory:

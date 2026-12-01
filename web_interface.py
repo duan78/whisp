@@ -1472,7 +1472,8 @@ def get_all_config():
             print(f"Erreur lors de la récupération des informations de la base de données: {e}")
             # Informations minimales sur la base de données
             import os
-            db_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "whisp_data.db")
+            from database_manager import DB_PATH
+            db_path = DB_PATH
             db_info = {
                 "path": db_path,
                 "exists": os.path.exists(db_path),
@@ -1569,7 +1570,8 @@ def backup_database_route():
         from database_manager import DB_PATH
         
         # Créer un répertoire de sauvegarde s'il n'existe pas
-        backup_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "backups")
+        from core.chemins import chemin_donnees
+        backup_dir = chemin_donnees("backups")
         os.makedirs(backup_dir, exist_ok=True)
         
         # Générer un nom de fichier avec la date et l'heure

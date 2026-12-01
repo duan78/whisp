@@ -8,9 +8,10 @@ import re
 import datetime
 from functools import wraps
 
+from core.chemins import chemin_donnees
+
 # Chemin vers le fichier de base de données
-DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "whisp_data.db")
-DB_PATH = os.path.abspath(DB_PATH)
+DB_PATH = chemin_donnees("whisp_data.db")
 
 # Types d'actions autorisés pour les raccourcis personnalisés (defense-in-depth).
 # Doit rester cohérent avec shortcuts_database.ALLOWED_ACTION_TYPES.

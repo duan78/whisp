@@ -375,7 +375,11 @@ class TestLectureAudio:
                 tts_module.jouer_audio(donnees=np.zeros(10, dtype=np.int16), frequence=16000)
 
     def test_arreter_son_sans_flux(self):
-        tts_module.arrester_lecture_audio()
+        """Sans flux ni lecteur externe, arrêter la lecture ne touche à rien et ne lève rien"""
+        with patch.object(tts_module, "_flux_actif", None), patch.object(tts_module, "_processus_actif", None), \
+             patch.object(tts_module, "_sounddevice") as sd:
+            tts_module.arrester_lecture_audio()
+        sd.stop.assert_not_called()
 
     def test_vider_cache(self, tmp_path):
         with patch.object(tts_module.tempfile, "gettempdir", return_value=str(tmp_path)):
