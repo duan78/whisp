@@ -1,6 +1,6 @@
 # Inclure les fichiers de configuration exemples
-include config.example.env
 include api_keys.json.example
+# config.example.env est inclus plus bas : « global-exclude .env » le retirait.
 
 # Inclure les fichiers de documentation
 include README.md
@@ -30,14 +30,34 @@ recursive-include .github *.yml *.yaml *.md
 
 # Exclure les fichiers temporaires et de cache
 global-exclude *.pyc *.pyo *.pyd
-global-exclude __pycache__ .pytest_cache
 global-exclude .DS_Store Thumbs.db
 global-exclude *.log *.tmp
 global-exclude .env config.env api_keys.json
 global-exclude *.db *.sqlite *.sqlite3
-global-exclude venv .venv env
-global-exclude .git .tox .coverage
-global-exclude build dist *.egg-info
+global-exclude .coverage
 
-# Exclure les fichiers de données utilisateur
-global-exclude logs/ records/ backups/ cache/
+# Après les exclusions : le motif « .env » de global-exclude, non ancré, retire
+# aussi config.example.env.
+include config.example.env
+
+# Exclure les dossiers. global-exclude ne filtre que des noms de fichiers :
+# écrits avec une barre finale (« logs/ »), ces motifs ne retiraient rien. Un
+# dossier se retire par prune, récursivement. Les __pycache__ imbriqués n'ont
+# plus aucun fichier une fois les *.pyc exclus.
+prune __pycache__
+prune .pytest_cache
+prune .git
+prune .tox
+prune venv
+prune .venv
+prune env
+prune build
+prune dist
+
+# Exclure les dossiers de données utilisateur
+prune logs
+prune records
+prune backups
+prune cache
+prune notes
+prune captures

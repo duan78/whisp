@@ -1,362 +1,298 @@
 # Sécurité - Whisp Assistant
 
-> ⚠️ **Document partiellement obsolète — lisez ceci d'abord.**
+> Ce document décrit les contrôles **réellement en place** dans le code de la
+> version 2.4.0, et ceux qui restent à faire. Il remplace une version antérieure
+> qui décrivait des mécanismes inexistants (liste blanche de commandes appliquée,
+> chiffrement PBKDF2 des clés, ACL Windows).
 >
-> Ce document décrit des contrôles qui ne sont **pas tous en place** dans le code actuel.
-> État réel (version 2.3.1) :
->
-> - l'interface est locale (127.0.0.1), sans authentification ; l'en-tête `Host` est vérifié
->   (anti DNS rebinding) et la page ne peut pas être encadrée (`X-Frame-Options: DENY`) ;
-> - les clés API sont chiffrées avec Fernet, mais **la clé de chiffrement est stockée à côté**
->   (`~/.whisp/secure/.key`) : cela protège d'une fuite du seul fichier des clés, pas d'un
->   accès à votre session. Sous Windows, `chmod 600` ne restreint pas réellement les droits ;
-> - la « whitelist de commandes » (`ALLOWED_COMMANDS`) et `is_command_safe()` existent dans
->   `input_validation.py` mais **ne sont pas appelés** par la chaîne de commandes ;
-> - `validate_sql_query` (SELECT uniquement) est bien appliqué aux requêtes SQLite prononcées ;
-> - les scripts de raccourcis sont limités à `~/.whisp/scripts` (`.py`, 30 s), sans bac à sable ;
-> - les commandes de développement ne s'exécutent que dans le projet courant ;
-> - le mot déclencheur « Whisp » limite ce qui est exécuté à ce qui lui est adressé ;
-> - les chemins de fichiers refusent toujours guillemets, apostrophe et caractères de
->   shell (les accents y sont acceptés depuis la 2.3.0) ;
-> - les raccourcis personnels créés à la voix rejouent une phrase Whisp (mêmes garde-fous
->   que si elle était dite) : ils ne peuvent plus contenir une commande système ;
-> - une application est lancée par son entrée du menu Démarrer, plus par saisie du nom
->   dans la recherche Windows.
->
-> La liste des points restant à traiter figure dans le [CHANGELOG](../CHANGELOG.md) (2.2.0).
+> Whisp pilote le clavier et la souris et exécute des commandes système à partir
+> de ce qu'il entend. Sa sécurité repose sur des garde-fous, pas sur un bac à
+> sable : lisez « Ce qui reste à faire » avant de lui confier un poste.
 
 ## Vue d'ensemble
 
-Ce document décrit les mesures de sécurité mises en place dans Whisp Assistant v2.1 pour protéger les utilisateurs contre les vulnérabilités courantes.
+| Domaine | Contrôles en place |
+| --- | --- |
+| Réseau | Rien ne sort de la machine par défaut : reconnaissance et synthèse hors ligne, interface liée à `127.0.0.1`, serveurs de développement liés à `127.0.0.1`, aucun téléchargement non demandé |
+| Interface web | En-tête `Host` vérifié, refus des requêtes de modification venues d'un autre site, jeton facultatif (`WEB_TOKEN`), liaison hors machine signalée |
+| Clés API | Chiffrées (Fernet) ; clé scellée par DPAPI sous Windows ; non recopiées dans l'environnement des sous-processus |
+| Commandes | Validation des entrées, confirmations explicites, refus des dossiers sensibles comme projet courant, sous-processus sans shell et bornés dans le temps |
+| Clavier, souris, écran | Touches du navigateur envoyées seulement à un navigateur au premier plan, aucun clic sans lecture de l'écran, arrêt d'urgence |
+| Données | Chemins de fichiers restreints, archives extraites sans sortie du dossier cible, SQL en lecture seule par défaut, journal sans le texte dicté |
 
-## Validation des Entrées
+## Validation des entrées
 
-### Architecture de Validation
+Chaque module de commandes valide la phrase reçue avant de l'exécuter
+(`InputValidator.validate_command`) :
 
-Toutes les entrées utilisateur sont validées avant traitement :
+- **enchaînement de commandes** : `;` suivi d'un mot, `&&`, `||`, `$(…)`, et un
+  connecteur suivi d'une commande destructive (`& rm`, `| del`…) sont refusés. Un
+  `&` ou un `|` seul entre deux mots est du texte (« R & Émilie ») et passe ;
+- **caractères de contrôle** supprimés, longueur bornée (1 000 caractères pour
+  une commande, 500 pour un chemin).
 
-```python
-from input_validation import InputValidator, ValidationError
+Ces motifs sont une défense de plus : les commandes ne passent jamais par un
+shell, les processus reçoivent une liste d'arguments.
 
-validator = InputValidator()
+### Liste blanche de commandes : existante, non appliquée
 
-try:
-    command = validator.validate_command(user_input)
-    # Traiter la commande
-except ValidationError as e:
-    return f"Commande non autorisée: {str(e)}"
-```
+`ALLOWED_COMMANDS` et `is_command_safe()` sont définis dans `input_validation.py`
+mais **ne sont pas appelés par la chaîne de commandes**. Whisp n'a donc pas de
+liste blanche : une application est lancée par son entrée du menu Démarrer
+(Windows), un programme ou un script demandent une confirmation à l'ouverture.
 
-### Patterns Dangereux Détectés
-
-Le module de validation détecte et bloque :
-
-- **Injection de commandes** : `;`, `&&`, `|`, `$()`, backticks
-- **Commandes destructrices** : `rm -rf`, `del /s`
-- **Traversée de répertoires** : `../`, accès à `/etc`, `/sys`, `/proc`
-- **Caractères de contrôle** : Caractères non-imprimables
-
-### Whitelist de Commandes
-
-Seules les commandes autorisées peuvent être exécutées :
-
-```python
-ALLOWED_COMMANDS = {
-    # Windows
-    'notepad', 'calc', 'explorer', 'cmd', 'powershell',
-    # Développement
-    'code', 'pycharm', 'vim', 'nano',
-    # Bureautique
-    'winword', 'excel', 'powerpnt', 'outlook',
-    # Navigation
-    'chrome', 'firefox', 'msedge',
-    # ...
-}
-```
-
-## Stockage des Clés API
-
-### Chiffrement PBKDF2
-
-Les clés API sont chiffrées avec PBKDF2-HMAC-SHA256 (100,000 itérations) :
+## Clés API
 
 ```python
 from api_security import get_secure_api_key, set_secure_api_key
 
-# Stocker une clé de manière sécurisée
-set_secure_api_key("openai", "sk-...")
-
-# Récupérer une clé
-api_key = get_secure_api_key("openai")
+set_secure_api_key("mistral", "…")      # stockée chiffrée
+cle = get_secure_api_key("mistral")
 ```
 
-### Emplacement de Stockage
+- **Chiffrement** : Fernet (AES), clés stockées dans `~/.whisp/secure/api_keys.enc`.
+- **Clé de chiffrement** : aléatoire, conservée dans `~/.whisp/secure/.key`.
+  - sous **Windows**, elle est scellée par **DPAPI** pour le compte de
+    l'utilisateur : copiée sur un autre poste ou un autre compte, elle est
+    inutilisable. Elle est rescellée automatiquement au premier démarrage ;
+  - sous macOS et Linux, le fichier est en `0600` : cela protège d'une fuite du
+    seul fichier des clés, pas d'un accès à votre session.
+- **Saisie** : de préférence dans la page **Configuration → Clés API** de
+  l'interface. Les clés qui y sont saisies ne sont **pas recopiées dans
+  l'environnement du processus** : les scripts de raccourcis, pip et npm ne les
+  héritent pas. Les variables d'environnement `OPENAI_API_KEY` et
+  `MISTRAL_API_KEY` restent lues si vous les posez vous-même.
+- **Migration** : un ancien `api_keys.json` en clair est migré au démarrage vers
+  le stockage chiffré. C'est pourquoi le fichier d'exemple du dépôt est vide
+  (`{}`) : des clés fictives y étaient recopiées par les scripts d'installation.
 
-Les clés chiffrées sont stockées dans :
-
-- **Windows** : `C:\Users\{User}\.whisp\secure\api_keys.enc`
-- **macOS/Linux** : `~/.whisp/secure/api_keys.enc`
-
-### Permissions de Fichiers
-
-Les fichiers de clés ont des permissions restrictives :
-
-- **Unix** : `0600` (lecture/écriture propriétaire uniquement)
-- **Windows** : ACL appropriées
-
-### Migration Automatique
-
-Les clés en clair sont automatiquement migrées vers le stockage sécurisé au démarrage :
-
-```python
-from api_security import migrate_api_keys
-migrate_api_keys()  # Migre api_keys.json vers le stockage chiffré
-```
-
-## Opérations sur Fichiers
-
-### Validation des Chemins
-
-Tous les chemins de fichiers sont validés :
+## Opérations sur les fichiers
 
 ```python
 from input_validation import InputValidator
 
 validator = InputValidator()
-safe_path = validator.validate_file_path(user_path)
+safe_path = validator.validate_file_path("~/Documents/mon_fichier.txt")
 ```
 
-### Répertoires Autorisés
+- **Répertoires autorisés** : `~/Documents`, `~/Desktop`, `~/Downloads`,
+  `~/Pictures`, `~/Music`, `~/Videos`, `~/OneDrive` et les dossiers temporaires.
+  Le dossier personnel entier n'y est pas : il contient `~/.ssh`, `~/.aws`, les
+  profils des navigateurs. Un nom sans dossier se comprend dans `~/Documents`.
+- **Refusés** : `..`, les chemins système (`/etc`, `/sys`, `/proc`…), les
+  guillemets, parenthèses et caractères de shell. Les liens symboliques sont
+  résolus avant la vérification.
+- **Confirmations demandées** :
+  - `supprime le fichier X` → `confirme la suppression du fichier X` ;
+  - `supprime le dossier X` non vide → `confirme la suppression du dossier X`.
+    Un dossier principal (Documents, Bureau…) n'est jamais supprimé par la voix ;
+  - `ouvre le fichier X` pour un programme ou un script (`.exe`, `.bat`, `.cmd`,
+    `.lnk`, `.ps1`, `.py`…) → `confirme l'ouverture de X`.
+- `crée un fichier X` ne tronque pas un fichier existant.
+- **Archives** (`core/archives.py`) : chaque entrée est vérifiée avant la
+  première écriture (chemin absolu, remontée, lien symbolique) ; une archive
+  qui se dilate au-delà de 4 Gio est refusée.
 
-Par défaut, seuls ces répertoires sont accessibles :
+## Sécurité de l'interface web
 
-- `~/Documents`
-- `~/Desktop`
-- `~/Downloads`
-- `~/Pictures`
-- `~/Music`
-- `~/Videos`
-- `~/OneDrive`
-- Dossiers temporaires (`/tmp`, `%TEMP%`)
+L'API exécute des commandes système : elle ne doit être joignable que depuis
+cette machine, par l'interface elle-même.
 
-### Protection Contre la Traversée
+- **Liaison locale** : `127.0.0.1` par défaut.
+  ```bash
+  WEB_HOST=127.0.0.1 python main.py   # défaut
+  WEB_HOST=0.0.0.0   python main.py   # déconseillé : signalé dans le journal au démarrage
+  ```
+- **En-tête `Host` vérifié** : bloque le « DNS rebinding » (une page malveillante
+  fait pointer son domaine vers `127.0.0.1` et appelle l'API comme si elle était
+  de même origine). Un appel direct (curl, script local) passe.
+- **Requêtes venues d'un autre site** : tout ce qui modifie (`POST`) et porte
+  l'origine d'un autre site (en-têtes `Origin`, `Sec-Fetch-Site`) est refusé
+  (403). Une page web quelconque ne peut pas piloter l'assistant.
+- **Encadrement** : `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`,
+  `Referrer-Policy: no-referrer`.
+- **Jeton d'accès** (`WEB_TOKEN`) : chaque requête doit présenter le jeton, sinon
+  401. Ouvrir `http://127.0.0.1:5000/?token=<jeton>` une fois : il est retenu
+  pour la session du navigateur (cookie `HttpOnly`, `SameSite=Strict`). Un appel
+  direct le passe dans l'en-tête `X-Whisp-Token`.
+- **Ressources locales** : les styles, scripts, polices et icônes de l'interface
+  sont servis depuis le dépôt, sans CDN.
+- **Route `/records`** : le chemin demandé est résolu et confiné dans le dossier
+  `records/` des échantillons.
+- **Journal** : « Effacer le journal » supprime aussi la copie conservée en base.
 
-Les chemins avec `..` sont rejetés :
+## Exécution de commandes
 
-```python
-# ❌ BLOQUÉ
-validator.validate_file_path("../../../etc/passwd")
+- **Pas de shell** : plus aucun `os.system()`, aucun `shell=True` dans le code.
+  Les processus reçoivent une liste d'arguments.
+- **Délais** : tous les sous-processus sont bornés dans le temps ; un échec n'est
+  pas annoncé comme un succès.
+- **Projet courant obligatoire** pour git, pip, npm, docker et la génération de
+  fichiers. Sans projet, ces commandes expliquent comment en choisir un.
+- **Refusés comme projet courant** : un dossier système, un disque ou un dossier
+  de premier niveau, la racine du dossier personnel et ses dossiers cachés, le
+  dépôt de l'assistant et son contenu.
+- **Serveurs de développement** : liaison sur `127.0.0.1` par défaut (un serveur
+  distribue le dossier du projet, `.env` compris), arrêtés par « arrête les
+  serveurs » et à la sortie de Whisp.
+- **Confirmations** : `git reset hard` (`confirme git reset hard`), mode
+  concentration, sortie de l'assistant sous toutes ses formes.
 
-# ✅ AUTORISÉ
-validator.validate_file_path("~/Documents/mon_fichier.txt")
-```
+## Scripts de raccourcis (sans bac à sable)
 
-## Sécurité de l'Interface Web
+Les raccourcis de type `script` ne permettent d'exécuter que des fichiers Python
+placés dans `~/.whisp/scripts` :
 
-### Liaison locale par défaut
-
-L'application Flask est liée à `127.0.0.1` par défaut, elle n'est donc pas
-exposée sur le réseau. Pour écouter sur une autre interface (par exemple pour
-un accès local réseau), définissez la variable d'environnement `WEB_HOST` :
+- **Fichiers autorisés** : uniquement les `.py` présents dans ce répertoire (les
+  chemins remontant `..` sont rejetés) ;
+- **Sous-processus** : lancé avec l'interpréteur de Whisp, sans interprétation
+  shell, **sans les clés API dans son environnement** ;
+- **Délai** : 30 secondes ; un script qui boucle est interrompu.
 
 ```bash
-# Par défaut : localhost uniquement (recommandé)
-WEB_HOST=127.0.0.1 python main.py
-
-# Exposition contrôlée (à n'utiliser qu'en cas de besoin)
-WEB_HOST=0.0.0.0 python main.py
+~/.whisp/scripts/    # emplacement des scripts que Whisp peut exécuter
 ```
 
-### Protection de l'endpoint /records
+**Il n'y a pas de bac à sable** : un script de ce dossier s'exécute avec vos
+droits. N'y placez que des scripts que vous avez lus et compris.
 
-Le endpoint `/records` valide et normalise les chemins demandés afin de
-bloquer toute tentative de traversée de répertoires : aucun chemin en dehors
-des répertoires autorisés ne peut être lu via l'interface web.
+## Raccourcis personnalisés
 
-## Exécution de Scripts de Raccourcis (sandbox)
+Créés à la voix (« crée un raccourci mail pour ouvre gmail ») ou depuis
+l'interface :
 
-Les raccourcis de type `script` ne permettent d'exécuter que des fichiers
-Python situés dans le répertoire dédié `~/.whisp/scripts`. Leur exécution
-est isolée :
+- **`commande`** : la partie « pour … » est une phrase Whisp, rejouée avec les
+  mêmes garde-fous que si elle était dite. Elle ne peut pas contenir une commande
+  système, et un raccourci ne peut pas se relancer lui-même ;
+- **`url`** : une adresse `http://` ou `https://` seulement ;
+- **`app`** : un exécutable ou un raccourci local (`.exe`, `.lnk`), jamais un
+  chemin réseau ni un autre type de fichier ; validé à la création comme à
+  l'exécution ;
+- **`script`** : un `.py` de `~/.whisp/scripts` (ci-dessus).
 
-- **Fichiers autorisés** : uniquement les `.py` présents dans
-  `~/.whisp/scripts` (les chemins remontant `..` sont rejetés).
-- **Sous-processus isolé** : le script est lancé dans un `subprocess`
-  distinct, sans interprétation shell (`shell=False`).
-- **Délai d'attente** : un timeout de 30 secondes interrompt tout script qui
-  boucle ou se bloque.
+## Clavier, souris et écran
 
-```bash
-# Emplacement des scripts utilisateur exécutables via raccourcis
-~/.whisp/scripts/
-```
+- **Touches du navigateur** (F5, Ctrl+T, Ctrl+W…) : envoyées seulement si un
+  navigateur est au premier plan ; sinon Whisp répond qu'il n'y en a pas. Une
+  phrase comme « mets à jour les dépendances » n'appuie plus F5.
+- **Raccourcis d'une application nommée** (« raccourci word gras ») : envoyés
+  seulement si cette application est au premier plan. La nommer ne l'y amène pas.
+- **Jamais Win+1…9** (la séquence ouvrait jusqu'à neuf applications épinglées).
+- **Clic sur un élément** (« clique sur enregistrer ») : le texte est cherché à
+  l'écran par OCR et doit être trouvé entier ; sinon aucun clic n'est fait et Whisp
+  le dit. Un clic n'est jamais fait « au plus proche » ni sur une forme
+  quelconque quand la lecture de l'écran échoue.
+- **Arrêt d'urgence** : la souris dans un coin de l'écran interrompt la commande
+  en cours.
+- **Mise en veille** : uniquement sur la phrase exacte ; une négation (« ne mets
+  pas en veille ») ne fait rien.
 
-## Exécution de Commandes
+## Reconnaissance, synthèse et réseau
 
-### subprocess.run() au lieu de os.system()
-
-Tous les `os.system()` ont été remplacés par `subprocess.run()` :
-
-```python
-# ❌ ANCIEN (vulnérable)
-os.system("notepad")
-
-# ✅ NOUVEAU (sécurisé)
-subprocess.run(["notepad"], shell=False, check=False, capture_output=True)
-```
-
-### Avantages de subprocess.run()
-
-1. **Pas d'interprétation shell** : `shell=False` par défaut
-2. **Arguments séparés** : Pas d'injection possible
-3. **Capture de sortie** : Contrôle complet des I/O
-4. **Codes de retour** : Gestion d'erreur robuste
+- **Reconnaissance** : Vosk, hors ligne, est le moteur par défaut. La
+  reconnaissance Google — l'audio part **en clair** — ne s'active que si vous la
+  choisissez dans la configuration ; aucun échec d'un moteur ne bascule vers elle.
+- **Synthèse** : Piper et la voix du système sont hors ligne. Edge-TTS (texte
+  envoyé à Microsoft) et Google TTS ne servent que s'ils sont choisis, ou si la
+  préférence `moteurs_tts_en_ligne` vaut `true`.
+- **Téléchargements** : la voix Piper (~60 Mo) au premier usage ; les modèles
+  d'un moteur que vous sélectionnez. Le modèle Vosk complet (1,2 Go) ne se
+  télécharge que si `WHISP_TELECHARGER_MODELES=1`.
+- `install_ffmpeg.py` ne modifie pas le `PATH` et n'exécute plus de script
+  téléchargé.
 
 ## Requêtes SQL
 
-### Requêtes Paramétrées
+`database_commands.py` (à la racine du dépôt) n'exécute par défaut que des
+requêtes en lecture. `validate_sql_query()` applique les règles suivantes :
 
-Les opérations de base de données utilisent des requêtes paramétrées :
-
-```python
-# ❌ VULNÉRABLE
-cursor.execute(f"CREATE TABLE {table_name} ...")
-
-# ✅ SÉCURISÉ
-cursor.execute("CREATE TABLE IF NOT EXISTS (?)", (table_name,))
-```
-
-### Protection Contre l'Injection SQL
-
-- Échappement automatique des paramètres
-- Validation des noms de tables/colonnes
-- Whitelist des opérations SQL autorisées
-
-### Allowlist SELECT uniquement
-
-Les commandes de base de données (`core/commands/database_commands.py`)
-n'acceptent que des requêtes en lecture. La fonction `validate_sql_query()`
-applique les règles suivantes :
-
-- **Opérations autorisées** : uniquement `SELECT` et `WITH` (CTE) en tête de
-  requête ; tout `INSERT`, `UPDATE`, `DELETE`, `DROP`, `ALTER`, etc. est
-  rejeté.
-- **Multi-requêtes bloquées** : la présence d'un point-virgule `;` est
-  interdite, empêchant l'enchaînement de plusieurs instructions.
-- **Commentaires supprimés** : les commentaires SQL (`--`, `/* */`) sont
-  retirés avant l'analyse afin d'éviter les contournements.
+- **Opérations autorisées** : `SELECT` et `WITH` (CTE) en tête de requête ; tout
+  `INSERT`, `UPDATE`, `DELETE`, `DROP`, `ALTER`… est rejeté, y compris dans une
+  sous-requête ;
+- **Multi-requêtes bloquées** : présence d'un point-virgule interdite ;
+- **Commentaires retirés** avant l'analyse (`--`, `/* */`), sans pouvoir
+  dissimuler une écriture dans du texte.
 
 ```python
-from core.commands.database_commands import validate_sql_query
+from database_commands import validate_sql_query
 
-# ✅ AUTORISÉ
-validate_sql_query("SELECT * FROM records WHERE id = 1")
-
-# ❌ REJETÉ (écriture)
-validate_sql_query("DELETE FROM records")
-
-# ❌ REJETÉ (multi-requêtes via ';')
-validate_sql_query("SELECT 1; DROP TABLE records")
+validate_sql_query("SELECT * FROM records WHERE id = 1")   # autorisé
+validate_sql_query("DELETE FROM records")                  # rejeté
+validate_sql_query("SELECT 1; DROP TABLE records")         # rejeté
 ```
 
-## Logging et Audit
+Un script SQL (`exécute script sql X dans base Y`) s'exécute de même en lecture
+seule, dans une connexion que SQLite refuse d'écrire. Un script qui écrit n'est
+exécuté qu'après « confirme l'exécution du script ». Les noms de tables et de
+bases sont validés avant d'être insérés dans une requête ; les valeurs passent par
+requêtes paramétrées. Les sauvegardes de la base passent par l'API de sauvegarde
+de SQLite.
 
-### Logging Sécurisé
+## Journal et confidentialité
 
-Les informations sensibles ne sont jamais loguées :
+- Le texte dicté et le texte à traduire n'entrent pas dans le journal de
+  l'interface, ni leur compte rendu.
+- Aucun fragment de clé API n'est écrit dans les journaux.
+- Journaux de l'application : `~/.whisp/logs/` (`whisp_<niveau>.log`,
+  `whisp_errors.log`). Les données (base, sauvegardes, échantillons, notes,
+  captures) sont dans le dossier des données — la racine de l'application, ou
+  `WHISP_DATA_DIR`.
 
-```python
-# ❌ À éviter
-logger.info(f"API Key: {api_key}")
+## Menaces atténuées
 
-# ✅ Correct
-logger.info(f"API Key configurée: {api_key[:4]}...{api_key[-4:]}")
-```
+| Menace | Statut | Mesure |
+| --- | --- | --- |
+| Injection de commandes | ✅ PROTÉGÉ | Validation, `subprocess` sans shell, délais |
+| Commande pilotée depuis un site web | ✅ PROTÉGÉ | En-tête `Host`, `Origin` et `Sec-Fetch-Site`, jeton facultatif |
+| Audio ou texte envoyé à un tiers | ✅ PROTÉGÉ par défaut | Moteurs en ligne sur choix explicite, jamais en repli |
+| Clés API en clair | ✅ PROTÉGÉ | Fernet, clé scellée par DPAPI sous Windows |
+| Injection SQL | ✅ PROTÉGÉ | Lecture seule par défaut, validation, requêtes paramétrées |
+| Traversée de répertoires | ✅ PROTÉGÉ | Validation des chemins, extraction d'archives confinée |
+| Commandes destructrices | ⚠️ PARTIEL | Validation des entrées, confirmations ; liste blanche non appliquée |
+| Actions sur le poste par une phrase entendue | ⚠️ PARTIEL | Mot déclencheur, touches et clics encadrés ; pas de bac à sable |
+| Exécution d'un script tiers | ⚠️ PARTIEL | Dossier de confiance, 30 s, sans les clés API ; pas de bac à sable |
+| Except nus | ✅ PROTÉGÉ | Plus aucun `except` nu dans le code ; non vérifié par la CI à ce jour |
+| Fuite de données personnelles | ✅ PROTÉGÉ | Journal sans le texte dicté, enregistrement des échantillons désactivé |
 
-### Logs Structurés
+## Ce qui reste à faire
 
-Tous les événements de sécurité sont logués :
+- Brancher (ou retirer) la liste blanche `ALLOWED_COMMANDS` / `is_command_safe()` :
+  elle existe mais n'est pas utilisée par la chaîne de commandes.
+- Un bac à sable pour les scripts de raccourcis et pour les commandes de
+  développement.
+- Élargir le lint de la CI (imports et variables inutilisés, `except` trop
+  larges) : le code n'a pas encore été nettoyé de ce point de vue.
+- macOS n'est pas vérifié ; Linux passe la suite de tests en CI, sans usage réel.
+- La reconnaissance vocale n'a pas été validée avec un vrai microphone
+  ([recette-vocale.md](recette-vocale.md)).
 
-```python
-logger.warning("Tentative de commande bloquée", extra={
-    "command": user_input,
-    "reason": "pattern_dangereux",
-    "user": "username"
-})
-```
+## Recommandations pour les utilisateurs
 
-## Recommendations pour Utilisateurs
+1. **Gardez l'interface sur `127.0.0.1`.** Pour un accès depuis un autre appareil,
+   définissez `WEB_TOKEN` et sachez que tout appareil du réseau peut piloter
+   l'assistant.
+2. **Ne cochez pas « Enregistrer les phrases entendues »** sauf besoin : Whisp
+   écrit alors dans `records/` l'audio et la transcription de chaque phrase.
+3. **Choisissez un projet courant** qui ne contient rien d'irremplaçable pour
+   essayer les commandes de développement.
+4. **Ne placez dans `~/.whisp/scripts`** que des scripts que vous avez lus.
+5. **Vérifiez les droits du dossier `~/.whisp`** sous macOS et Linux :
+   ```bash
+   chmod 700 ~/.whisp
+   chmod 600 ~/.whisp/secure/*
+   ```
+6. **Mettez à jour** depuis les sources :
+   ```bash
+   cd whisp
+   git pull
+   pip install -r requirements.txt
+   ```
+   `pip-audit` s'exécute en CI (informatif) ; vous pouvez le lancer vous-même
+   (`pip install pip-audit && pip-audit`).
+7. **Jetez un œil aux journaux** (`~/.whisp/logs/`) après une session où Whisp a
+   agi de façon inattendue, et ouvrez un ticket.
 
-### 1. Variables d'Environnement
-
-Privilégiez les variables d'environnement pour les clés API :
-
-```bash
-# Linux/macOS
-export OPENAI_API_KEY="sk-..."
-export MISTRAL_API_KEY="..."
-
-# Windows (PowerShell)
-$env:OPENAI_API_KEY="sk-..."
-$env:MISTRAL_API_KEY="..."
-```
-
-### 2. Permissions de Fichiers
-
-Vérifiez les permissions du dossier `.whisp` :
-
-```bash
-# Linux/macOS
-chmod 700 ~/.whisp
-chmod 600 ~/.whisp/secure/*
-```
-
-### 3. Mises à Jour
-
-Le projet n'est pas publié sur PyPI. Pour le garder à jour, installez-le
-depuis les sources :
-
-```bash
-git clone https://github.com/duan78/whisp.git
-cd whisp
-pip install -r requirements.txt
-```
-
-Pour mettre à jour une installation existante, récupérez les derniers
-changements puis réinstallez les dépendances :
-
-```bash
-cd whisp
-git pull
-pip install -r requirements.txt
-```
-
-### 4. Audit Régulier
-
-- Révisez les logs dans `~/.whisp/logs/`
-- Vérifiez les commandes exécutées
-- Surveillez les tentatives d'injection bloquées
-
-## Menaces Atténuées
-
-| Menace | Statut | Mitigation |
-|--------|--------|------------|
-| Injection de commandes | ✅ PROTÉGÉ | Validation + subprocess.run() |
-| Injection SQL | ✅ PROTÉGÉ | Requêtes paramétrées |
-| Traversée de répertoires | ✅ PROTÉGÉ | Validation des chemins |
-| Clés API en clair | ✅ PROTÉGÉ | Chiffrement PBKDF2 |
-| Commandes destructrices | ✅ PROTÉGÉ | Whitelist + patterns |
-| Except clauses nues | ✅ PROTÉGÉ | Remplacées par except typés |
-
-## Améliorations Futures
-
-- [ ] Intégration de SELinux/AppArmor
-- [ ] Signature de code
-- [ ] Sandbox des commandes
-- [ ] HSM pour les clés API
-- [ ] Audit externe de sécurité
-
-## Signalement de Vulnérabilités
+## Signalement de vulnérabilités
 
 Pour signaler une vulnérabilité de sécurité :
 
@@ -375,3 +311,7 @@ Les vulnérabilités seront traitées dans les 48h.
 - [OWASP Python Security Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Python_Security_Cheat_Sheet.html)
 - [Cryptography Documentation](https://cryptography.io/)
 - [Bandit Security Linter](https://github.com/PyCQA/bandit)
+
+---
+
+*Pour les réglages : [configuration.md](configuration.md). Pour les commandes : [commands.md](commands.md).*

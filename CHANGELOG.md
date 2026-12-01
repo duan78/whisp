@@ -5,6 +5,194 @@ All notable changes to Whisp Assistant will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.0] - Non distribué
+
+Correctifs après audit : confidentialité, sûreté du poste, robustesse, emplacement
+des données. Plusieurs comportements par défaut changent — voir « Modifié ».
+
+**Limite de cette version : la reconnaissance vocale n'a pas été validée avec un
+vrai microphone.** Les correctifs vocaux ci-dessous sont couverts par des tests qui
+simulent les moteurs ; la liste des phrases à essayer soi-même, avec le résultat
+attendu, se trouve dans [`docs/recette-vocale.md`](docs/recette-vocale.md).
+
+### Sécurité
+
+- **Reconnaissance vocale** : une quarantaine de points du module basculaient vers
+  la reconnaissance Google après un échec quelconque — l'audio partait en clair et
+  le moteur enregistré était réécrit. Ce moteur ne démarre plus sans un choix
+  explicite de l'utilisateur dans la configuration ; plus aucun échec ne bascule
+  silencieusement vers un service en ligne.
+- **Interface web** : une requête de modification venue d'un autre site (en-têtes
+  `Origin`, `Sec-Fetch-Site`) est refusée (403). La variable d'environnement
+  `WEB_TOKEN` fait exiger un jeton : ouvrir `http://<hôte>:<port>/?token=<jeton>` une
+  fois, il est retenu pour la session du navigateur. Une liaison autre que
+  `127.0.0.1` est signalée au démarrage.
+- **Clés API** : saisies dans l'interface, elles ne sont plus recopiées dans
+  l'environnement du processus, que tous les sous-processus (scripts de raccourcis,
+  pip, npm) héritaient. Sous Windows, la clé qui chiffre les clés API est scellée
+  par DPAPI pour le compte de l'utilisateur (resscellée au premier démarrage).
+- **Archives** : une archive ZIP n'est plus extraite hors de son dossier cible
+  (chemin absolu, remontée, lien symbolique vérifiés avant la première écriture) ;
+  une archive qui se dilate au-delà de 4 Gio est refusée.
+- **Confirmations demandées** : suppression d'un fichier, ouverture d'un programme
+  (`.exe`, `.bat`, `.cmd`, `.lnk`…), exécution d'un script SQL qui écrit
+  (`confirme l'exécution du script`), sortie de l'assistant sous toutes ses formes.
+- **Refus** : un projet courant dans un dossier système, à la racine du dossier
+  personnel ou dans un dossier caché de celui-ci, dans le dépôt de l'assistant ou
+  son contenu ; une structure de projet créée sur un dossier existant ; un raccourci
+  « url » autre que `http(s)://` ; un raccourci « app » autre qu'un `.exe` ou `.lnk`
+  local (jamais un chemin réseau), validé à la création comme à l'exécution.
+- **Sous-processus** : tous ont un délai ; leur échec n'est plus annoncé comme un
+  succès ; les 28 `except` nus du module de développement sont typés.
+- `install_ffmpeg.py` ne modifie plus le `PATH` (voir « Modifié ») et n'exécute plus
+  de script téléchargé.
+
+### Confidentialité
+
+- Le texte dicté et le texte à traduire n'entrent plus dans le journal de
+  l'interface, ni leur compte rendu.
+- Le modèle Vosk complet (1,2 Go) ne se télécharge plus tout seul : il s'installe
+  par `python install_vosk_model.py`, ou se télécharge avec
+  `WHISP_TELECHARGER_MODELES=1`. `huggingface_hub` ne s'installe plus à l'exécution.
+- **Synthèse vocale** : Edge-TTS et gTTS envoient le texte à Microsoft et à Google.
+  Ils ne sont plus des replis automatiques : ils ne servent que s'ils sont choisis,
+  ou si la préférence `moteurs_tts_en_ligne` vaut `true`.
+- `api_keys.json.example` ne contient plus de clés fictives (que les scripts
+  d'installation recopiaient, l'application croyant alors en avoir) : les clés se
+  saisissent dans la page Configuration de l'interface.
+
+### Corrigé — Voix et écoute
+
+- **Mot déclencheur** : les petits mots (« moi », « dis », « bon »…) ne sont retirés
+  que comme mots entiers ; « monte le volume », « moins fort », « disque dur »,
+  « bonne nuit » étaient tronqués.
+- **Nombres** : 80 à 99, les centaines et les mille sont reconnus
+  (« quatre-vingt-dix minutes » valait 30 minutes, « quatre-vingts minutes »
+  20 secondes).
+- **Arrêt de la voix** : « stop », « ok », « merci », « c'est bon »… n'interrompent
+  qu'une lecture réellement en cours ; sinon ils confirment une sortie, terminent
+  une traduction, sont dictés, ou restent sans réponse — ils n'arrêtent plus
+  l'assistant. La ponctuation finale ajoutée par les moteurs est ignorée.
+- **Écho** : pendant une lecture et 0,6 s après, le micro ignore la voix de
+  l'assistant (le salut de démarrage était retranscrit).
+- **Double écoute** : après un changement de moteur, la boucle de surveillance ne
+  lance plus un second moteur Vosk en parallèle.
+- **Dictée** : les segments sont toujours séparés par une espace ; le texte dit dans
+  la même phrase que « fin de dictée » (« bonjour fin de dictée ») en fait partie ;
+  « tape espace » est une touche clavier, non le début d'une dictée. Mise en forme :
+  mots de ponctuation reconnus comme mots entiers, adresses intactes.
+- **Volume** : Edge-TTS n'applique le volume qu'une fois ; Piper relance le
+  préchargement quand la voix change, et une voix chargée n'écrase pas un choix
+  plus récent.
+
+### Corrigé — Commandes qui ne faisaient pas ce qu'on leur demandait
+
+- **Fenêtres** : la séquence Win+1…9, qui ouvrait jusqu'à neuf applications
+  épinglées, est supprimée. Une fenêtre déjà au premier plan ne reçoit aucune
+  touche ; une application UWP est ramenée par le menu Démarrer ; le réglage système
+  de premier plan est toujours restauré.
+- **Touches du navigateur** (F5, Ctrl+T, Ctrl+W…) : elles ne s'envoient que si un
+  navigateur est au premier plan — « mets à jour les dépendances » n'appuie plus
+  F5 ; « ferme cette page » ferme l'onglet, pas la fenêtre. Les raccourcis d'une
+  application nommée ne partent que si elle est au premier plan.
+- **Souris et écran** : plus de clic sur une forme quelconque quand la lecture de
+  l'écran échoue ; « clique sur le bouton enregistrer » cherche « enregistrer » ;
+  « bouton droit » fait un clic droit ; rouge et bleu ne sont plus inversés ; le
+  bouton est toujours relâché.
+- **Phrases** : « réduis le volume » ne minimise plus la fenêtre, « ouvre le dossier
+  bureau » n'affiche pas le bureau, « affiche la date » et « affiche mes notes » ne
+  lancent plus d'application, « mets la vidéo en pause » ne démarre pas de minuteur.
+- **Mise en veille** : elle ne réagit qu'à sa phrase exacte et refuse une négation
+  (« ne mets pas en veille » suspendait le poste).
+- **Git** : « git add <fichier> » et « git add . » validés comme chemins et non comme
+  noms de branche ; « v1.0 » accepté ; « git branch crée X » garde X ; « git add
+  install.py » n'ajoute plus tout le dépôt ; « git merge develop » ne mange plus le
+  « de ».
+- **Fichiers et tâches** : « crée un fichier X » ne tronque plus un fichier
+  existant ; une tâche ajoutée après une suppression ne lève plus `IntegrityError` ;
+  un `&` ou un `|` seul entre deux mots est du texte (« R & Émilie » était refusé).
+- **Rappels** : un rappel annoncé est marqué terminé par la mise à jour de sa seule
+  ligne (la réécriture complète effaçait un rappel ajouté pendant l'annonce).
+- **Préférences** : une préférence supprimée disparaît (la suppression enregistrait
+  la chaîne « null ») ; les réglages de reconnaissance sont bornés côté serveur et
+  une valeur illisible laisse le réglage par défaut au lieu de faire ignorer les
+  autres ; les réglages internes (`stt_setting_*`, `stt_engine_confirme`) restent
+  hors du tableau général des préférences.
+- **Narrateur** : activation et arrêt distincts, phrases explicites seulement.
+- « arrête les serveurs » ne dépend plus d'un projet courant.
+
+### Ajouté
+
+- **`WHISP_DATA_DIR`** (variable d'environnement) : dossier des données de
+  l'application — base `whisp_data.db`, sauvegardes, échantillons `records/`, notes,
+  captures d'écran, verrou d'instance. Par défaut : la racine de l'application.
+  Les chemins ne dépendent plus du dossier courant, qu'une commande de
+  développement peut changer.
+- **Instance unique** : une seconde instance est refusée (verrou `whisp.lock` sur le
+  dossier des données) ; elle partageait le micro et la base.
+- **Arrêt propre** : le journal est écrit et les serveurs lancés à la voix sont
+  arrêtés avant la sortie, y compris à la sortie vocale et sur Ctrl+C, SIGTERM ou
+  fermeture de la console.
+- Les captures d'écran sont rangées dans `captures/`, dans le dossier des données.
+- Les serveurs de développement (HTTP, Flask, Django) peuvent être arrêtés par
+  « arrête les serveurs » et s'arrêtent avec l'assistant.
+- L'interface affiche le moteur de reconnaissance réellement écouté ; le moteur par
+  défaut relève les métriques et enregistre les échantillons de fine-tuning sur
+  option, comme les autres moteurs.
+- **Développement** : `code` et `npm` sont résolus sous Windows (`.cmd`) ; les
+  chemins de black et autopep8 sont validés.
+- **Paquet et CI** : `LICENSE` contient le texte complet de la GNU GPL version 3 (le
+  paquet distribué n'emportait que l'en-tête) ; `MANIFEST.in` retire réellement les
+  dossiers de données (`prune`, les motifs `global-exclude` de répertoires n'avaient
+  pas d'effet) ; nouveau job « paquet » (construction, installation de la roue dans
+  un environnement vierge, `pip check`, import) ; `flake8`, `bandit` et `pip-audit`
+  sont épinglés ; `pip-audit` audite l'environnement installé (les contraintes de
+  `requirements.txt` sont toutes en `>=`) et résume son résultat dans le job ;
+  `.pre-commit-config.yaml` : syntaxe et noms indéfinis, fin de fichier et espaces
+  en fin de ligne, sur les seuls fichiers préparés pour un commit.
+- `docs/recette-vocale.md` : liste de phrases à essayer au microphone.
+
+### Modifié
+
+- **Moteur de reconnaissance au démarrage** : « vosk » (hors ligne) est le moteur par
+  défaut, et celui que le démarrage lance tant que l'utilisateur n'en choisit pas un
+  autre. Un moteur enregistré est honoré ; « speechrecognition » (Google, audio en
+  clair), valeur par défaut historique jamais décidée, ne s'applique qu'après un
+  choix explicite.
+- **Reprise de l'écoute** : le modèle Vosk est conservé ; il n'est plus rechargé
+  depuis le disque à chaque sortie de pause, ni toutes les 20 s quand le micro est
+  indisponible.
+- **Sortie** : « fini », « ciao », « stoppe »… demandent une confirmation avant de
+  quitter, comme « quitter » et « au revoir ».
+- **Journal de l'interface** : un lot qui n'a pas pu être écrit est remis en attente
+  au lieu d'être perdu ; « Effacer le journal » supprime aussi la copie en base.
+- **Sauvegardes de la base** : par l'API de sauvegarde de SQLite (un fichier copié en
+  pleine écriture donnait une sauvegarde incohérente) ; les dix plus récentes sont
+  conservées. Journal WAL et attente de 5 s en cas de concurrence.
+- **Scripts SQL** : exécutés en lecture seule par défaut ; le script MySQL est
+  réellement transmis et borné dans le temps.
+- **Serveurs de développement** : liaison sur `127.0.0.1` par défaut (un serveur
+  distribue le dossier du projet, `.env` compris) ; plus de `cors` dans le
+  squelette Express.
+- **Scripts de raccourcis** : ils tournent avec l'interpréteur de Whisp, sans les
+  clés API dans leur environnement.
+- **`install_ffmpeg.py`** : il installe les exécutables dans `~/ffmpeg/bin` (Windows)
+  et affiche le dossier à ajouter au `PATH` utilisateur ; il ne le modifie jamais.
+  Sous macOS, Homebrew doit déjà être installé.
+- **Documentation générée** : elle ne tronque pas un README existant.
+- **Dépendances** : `transformers` et `torchaudio` (extra `gpu`, jamais importés)
+  sont retirés ; `pygame` (lecteur de repli) et `pyaudio` (moteurs hérités,
+  Python < 3.13) sont déclarés dans le nouvel extra `audio` ; `GPUtil` dans
+  l'extra `diagnostics` ; `pre-commit` dans l'extra `dev`.
+- **Code mort retiré** : sept modules plus importés nulle part (`audio_optimization`,
+  `base_command_module`, `cache_manager`, `command_optimization`, `lazy_loader`,
+  `math_optimization`, `stt_engine_factory`) ; `pyproject.toml` ne les liste plus.
+- La suite de tests ne touche plus aux données de l'utilisateur ni au poste :
+  `WHISP_DATA_DIR` et le dossier personnel sont redirigés vers un dossier temporaire
+  avant tout import ; sous-processus, réseau, son et notifications sont bloqués pour
+  chaque test (sauf déclaration explicite). Quatre tests à effet réel (« mets en
+  veille » lançait rundll32, un vrai `git status`, un vrai bip) sont simulés.
+
 ## [2.3.1] - 2026-11-30
 
 Correctifs de la référence des commandes : chaque phrase que l'aide et la page Commandes
@@ -58,7 +246,7 @@ annoncent fait ce qu'elle dit.
 
 ### Tests
 
-- 625 tests réussis, 1 ignoré sous Windows.
+- La suite passe sous Windows et sous Linux (CI) ; un test est ignoré sous Windows.
 
 ## [2.3.0] - 2026-11-30
 
@@ -514,7 +702,7 @@ dans un navigateur réel, et sous Linux via Docker pour Python 3.10, 3.12 et 3.1
 
 ---
 
-## [1.0.0] - 2024-XX-XX
+## [1.0.0] - 2025-10-22
 
 ### Added
 - Première version publique de Whisp Assistant
@@ -538,16 +726,19 @@ dans un navigateur réel, et sous Linux via Docker pour Python 3.10, 3.12 et 3.1
 
 ## [Future Versions]
 
-### [2.2.0] - Planifié
+Rien de ce qui suit n'est commencé. La feuille de route à jour est celle du
+[README](README.md).
+
+### Version 3.0 (idées)
+- [ ] Intelligence artificielle conversationnelle avancée
+- [ ] Support multilingue étendu
+- [ ] Interface mobile
+
+### Autres idées
 - [ ] Architecture de plugins
 - [ ] Support des intents NLP
 - [ ] Mode apprentissage automatique
 - [ ] Voix personnalisables avancées
-
-### [3.0.0] - Planifié
-- [ ] Intelligence artificielle conversationnelle avancée
-- [ ] Support multilingue étendu
-- [ ] Interface mobile
 
 ---
 

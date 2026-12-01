@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "whisp-assistant"
-version = "2.3.1"
+version = "2.4.0"
 description = "Un assistant vocal personnel intelligent et multilingue"
 readme = "README.md"
 license = "GPL-3.0-or-later"
@@ -77,11 +77,18 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Les mêmes groupes sont listés dans requirements_optional.txt.
+# Les mêmes groupes sont listés dans requirements_optional.txt. Aucun n'est
+# nécessaire pour démarrer : pip install -e ".[whisper,vision]"
 whisper = [
     "faster-whisper>=1.0.3",  # moteurs whisper_ct2 et whisper_french (hors ligne)
     "ctranslate2>=4.0",
     "huggingface_hub>=0.20",
+]
+# Ces moteurs écoutent par PyAudio (extra « audio »), et l'interface refuse de
+# les sélectionner s'il manque.
+audio = [
+    "pygame>=2.5.0",  # lecteur de repli de la synthèse vocale (sounddevice suffit sinon)
+    "pyaudio>=0.2.14; python_version < '3.13'",  # moteurs Google Speech et Whisper ; aucun paquet pour 3.13 et plus
 ]
 coqui = [
     "coqui-tts>=0.28.0",  # voix neurale hors ligne, lourde (torch)
@@ -93,9 +100,10 @@ optimization = [
     "numba>=0.59.0",  # optimisation JIT (fallback automatique si absent)
 ]
 gpu = [
-    "torch>=2.0.0",
-    "torchaudio>=2.0.0",
-    "transformers>=4.35.0",
+    "torch>=2.0.0",  # détection du GPU (Coqui et Whisper originaux l'utilisent aussi)
+]
+diagnostics = [
+    "GPUtil>=1.4.0",  # détection du GPU NVIDIA (facultative)
 ]
 dev = [
     "pytest>=8.0.0",
@@ -106,6 +114,7 @@ dev = [
     "mypy>=1.9.0",
     "bandit>=1.7.0",
     "pip-audit>=2.6.0",
+    "pre-commit>=4.0.0",  # hooks de .pre-commit-config.yaml
 ]
 
 [project.urls]
@@ -128,21 +137,17 @@ Changelog = "https://github.com/duan78/whisp/blob/master/CHANGELOG.md"
 [tool.setuptools]
 py-modules = [
     "accessibility_commands", "analysis_commands", "analyse_temps", "api_security",
-    "audio_optimization", "base_command_module", "browser_commands",
-    "bug_tracker", "cache_manager", "command_aliases", "command_optimization",
-    "command_processor", "config", "cuda_path_fixer", "database_commands",
-    "database_manager", "dev_environment_commands", "dictation_mode",
-    "error_handler", "exit_commands", "file_commands", "git_commands",
-    "input_validation", "install_ffmpeg", "install_vosk_model",
-    "keyboard_commands", "lazy_loader", "logger_config", "main",
-    "math_optimization", "mot_declencheur", "mouse_commands", "os_detection",
-    "platform_audio_config", "platform_utils", "productivity_commands",
-    "project_management_commands", "reminder_commands", "timers", "screen_context",
-    "screen_reader", "screen_reader_commands", "search_commands",
-    "set_mistral_api_key", "shortcuts_database", "speech_recognition_module",
-    "stt_engine_factory", "system_commands", "text_processing", "tts_module",
-    "universal_audio_backend", "vosk_sounddevice_stt", "web_dev_commands",
-    "web_interface", "window_manager",
+    "browser_commands", "bug_tracker", "command_aliases", "command_processor",
+    "config", "cuda_path_fixer", "database_commands", "database_manager",
+    "dev_environment_commands", "dictation_mode", "error_handler", "exit_commands",
+    "file_commands", "git_commands", "input_validation", "install_ffmpeg",
+    "install_vosk_model", "keyboard_commands", "logger_config", "main", "mot_declencheur",
+    "mouse_commands", "os_detection", "platform_audio_config", "platform_utils",
+    "productivity_commands", "project_management_commands", "reminder_commands", "timers",
+    "screen_context", "screen_reader", "screen_reader_commands", "search_commands",
+    "set_mistral_api_key", "shortcuts_database", "speech_recognition_module", "system_commands",
+    "text_processing", "tts_module", "universal_audio_backend", "vosk_sounddevice_stt",
+    "web_dev_commands", "web_interface", "window_manager",
 ]
 packages = ["core", "web", "web.blueprints", "window", "stt"]
 include-package-data = true
@@ -226,7 +231,6 @@ omit = [
     "*/test_*.py",
     "*/__pycache__/*",
     "*/.*",
-    "setup.py",
     "*/scripts/*",
 ]
 

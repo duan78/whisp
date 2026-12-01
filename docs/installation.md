@@ -1,343 +1,184 @@
-# Guide d'Installation Complet
+# Guide d'installation de Whisp Assistant
 
-> ⚠️ **Document partiellement obsolète — lisez ceci d'abord.**
->
-> Ce guide contient des instructions qui ne s'appliquent plus. La procédure à jour, vérifiée
-> sur Python 3.10 à 3.14, est la section **Installation Rapide** du [README](../README.md) :
->
-> ```bash
-> git clone https://github.com/duan78/whisp.git && cd whisp
-> python -m venv venv && venv\Scripts\activate      # source venv/bin/activate sous Linux/macOS
-> pip install -r requirements.txt                    # Vosk, sounddevice, Piper, Edge-TTS inclus
-> python install_vosk_model.py                       # modèle vocal français (~50 Mo)
-> python main.py                                     # depuis la racine du dépôt
-> ```
->
-> Points à connaître : `pip install -r requirements_optional.txt` n'est **pas** nécessaire ;
-> PyAudio n'est requis que pour les moteurs Google Speech et Whisper (et n'existe pas pour
-> Python 3.13+) ; sous Linux, `sudo apt install libportaudio2` ; Tesseract OCR n'est utile
-> qu'aux commandes de lecture d'écran.
+La procédure de référence, courte, est la section **Installation Rapide** du
+[README](../README.md). Ce guide donne le détail, par plateforme, et la vérification de
+l'installation.
 
-## 🚀 Installation en 3 étapes simples
+Whisp n'est pas publié sur PyPI : il s'installe depuis les sources du dépôt
+<https://github.com/duan78/whisp> et se lance depuis la racine du dépôt.
 
-### Prérequis Système
-- **Windows 10+** (recommandé) ou **macOS 10.15+** ou **Ubuntu 20.04+**
-- **Python 3.8+** (Python 3.12 recommandé)
-- **RAM** : 4GB minimum (8GB recommandé)
-- **Stockage** : 2GB d'espace libre
-- **Microphone** : Intégré ou USB
-- **Haut-parleurs** : Pour écouter les réponses
+## Prérequis
 
----
+- **Python 3.10 à 3.14** (3.12 ou 3.14 recommandé). Python 3.13 et plus ne peuvent pas
+  installer PyAudio, donc les moteurs Google Speech et Whisper : le moteur par défaut,
+  Vosk, fonctionne sans.
+- **Windows 10 ou plus** : plateforme de développement et de test. Sous Linux, la suite
+  de tests passe en CI (Ubuntu) ; les adaptations macOS n'ont pas été vérifiées.
+- Un **microphone** (reconnaissance vocale) et des **haut-parleurs ou un casque**
+  (synthèse vocale).
+- Environ 2 Go d'espace libre avec le modèle vocal et la voix.
+- Facultatif : **Tesseract OCR** (<https://github.com/UB-Mannheim/tesseract/wiki>) pour
+  la lecture d'écran ; **git**, **node/npm**, **docker**… pour les commandes qui les
+  appellent.
 
-## Étape 1: Cloner le Repository
+## 1. Cloner le dépôt
 
 ```bash
 git clone https://github.com/duan78/whisp.git
 cd whisp
 ```
 
----
-
-## Étape 2: Installation des Dépendances
+## 2. Créer un environnement virtuel et installer les dépendances
 
 ```bash
-# Créer un environnement virtuel (recommandé)
 python -m venv venv
 
-# Activer l'environnement
 # Windows
 venv\Scripts\activate
-# macOS/Linux
+# macOS / Linux
 source venv/bin/activate
 
-# Installer les dépendances
+pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-Pour le support GPU (optionnel) :
-```bash
-pip install -e ".[gpu]"
-```
+Tout le nécessaire est dans `requirements.txt` : Vosk, sounddevice, Piper, Edge-TTS, la
+voix du système, Flask… Rien d'autre n'est requis pour démarrer.
 
-Pour les outils de développement (optionnel) :
-```bash
-pip install -e ".[dev]"
-```
-
----
-
-## Étape 3: Configuration Initiale
-
-### Configuration
-
-La configuration des moteurs (STT/TTS, préférences) se fait dans l'interface
-web (page Configuration) et est persistée dans la base SQLite `whisp_data.db` :
-il n'y a pas de fichier `config.env` à créer.
-
-Seules quelques variables d'environnement sont lues au démarrage — voir
-`config.example.env` :
-```env
-WEB_PORT=5000
-WEB_HOST=127.0.0.1
-FLASK_DEBUG=False
-```
-
-### Configuration des clés API (optionnel)
-
-Si vous souhaitez utiliser les fonctionnalités avancées avec IA :
-
-> **Note** : Les clés API sont stockées de manière chiffrée (`~/.whisp/secure/`) via le gestionnaire APIKeyManager (chiffrement Fernet/PBKDF2). Aucune clé n'est conservée en clair dans `api_keys.json`.
-
-Pour configurer une clé, utilisez le script dédié ou l'interface web :
+Sous **Linux** uniquement : le wheel de `sounddevice` n'embarque pas PortAudio.
 
 ```bash
-# Définir la clé API Mistral (stockée chiffrée) — saisie masquée interactive
-python set_mistral_api_key.py
-
-# Ou passez par l'interface web : Configuration > Clés API
+sudo apt install libportaudio2
 ```
 
----
+### Dépendances facultatives
 
-## Étape 4: Vérification de l'Installation
+Les briques lourdes ou facultatives sont dans `requirements_optional.txt` et dans les
+extras de `pyproject.toml` :
 
-### Test des modules principaux
+| Besoin | Commande |
+| --- | --- |
+| Moteurs Whisper CT2 et Whisper French (hors ligne) | `pip install -e ".[whisper]"` |
+| PyAudio (moteurs Google Speech et Whisper, Python < 3.13) et lecteur de repli | `pip install -e ".[audio]"` |
+| « clique sur <texte> » par détection d'éléments | `pip install -e ".[vision]"` |
+| Accélération des calculs audio (repli automatique si absent) | `pip install -e ".[optimization]"` |
+| Outils de développement (pytest, black, flake8, pre-commit…) | `pip install -r requirements-dev.txt` |
+
+## 3. Installer le modèle vocal (reconnaissance hors ligne)
 
 ```bash
-# Tester la reconnaissance vocale
-python -c "import speech_recognition_module; print('✅ Module STT OK')"
-
-# Tester la synthèse vocale
-python -c "import tts_module; print('✅ Module TTS OK')"
-
-# Tester l'interface web
-python -c "import web_interface; print('✅ Interface web OK')"
+python install_vosk_model.py
 ```
 
-### Test rapide du microphone
+À lancer depuis la racine du dépôt. Le script propose le modèle français léger
+`vosk-model-small-fr-0.22` (~50 Mo, choix par défaut) et le modèle complet
+`vosk-model-fr-0.22` (~1,2 Go, plus précis), et les installe dans `models/`.
+
+Whisp ne télécharge aucun modèle de lui-même. Sans modèle, il démarre quand même et reste
+utilisable depuis l'interface web.
+
+## 4. Vérifier l'installation
+
+Importer les modules de Whisp (`speech_recognition_module`, `tts_module`,
+`web_interface`…) **ouvre la base de données et crée des dossiers dans votre dossier
+personnel** : ne le faites pas « pour voir ». Les commandes ci-dessous n'importent aucun
+module de Whisp.
 
 ```bash
-# Créer un script de test
-cat > test_micro.py << 'EOF'
-import speech_recognition as sr
+# Les paquets principaux sont-ils installés ?
+python -I -c "import importlib.util as u; manquants = [m for m in ('vosk', 'sounddevice', 'numpy', 'piper', 'flask', 'pyautogui') if u.find_spec(m) is None]; print('manquants :', manquants or 'aucun')"
 
-recognizer = sr.Recognizer()
-with sr.Microphone() as source:
-    print("Parlez dans le microphone...")
-    audio = recognizer.listen(source)
-    try:
-        text = recognizer.recognize_google(audio, language="fr-FR")
-        print(f"Reconnu: {text}")
-    except sr.UnknownValueError:
-        print("Non compris")
-    except sr.RequestError as e:
-        print(f"Erreur: {e}")
-EOF
-
-# Exécuter le test
-python test_micro.py
+# Le micro, le modèle Vosk et le backend audio sont-ils vus ?
+python scripts/diagnostics/check_audio_simple.py
+python scripts/diagnostics/check_universal_audio.py
 ```
 
----
+Le plus simple reste de lancer Whisp (étape suivante) : chaque élément manquant est
+signalé dans la console et dans le journal de l'interface.
 
-## Étape 5: Lancer Whisp Assistant
+## 5. Lancer Whisp
+
+Depuis la **racine du dépôt** :
 
 ```bash
-# Lancer l'assistant
 python main.py
 ```
 
-L'interface web sera accessible à : **http://localhost:5000**
+L'interface s'ouvre sur <http://localhost:5000> (le port suivant si celui-ci est occupé ;
+Whisp l'indique dans la console). Au premier démarrage, la voix Piper (~60 Mo) est
+téléchargée une seule fois ; sans connexion, la voix du système prend le relais.
 
----
+Une seule instance peut tourner à la fois. Pour arrêter : `Ctrl+C`, ou « Whisp, quitte
+l'assistant » après confirmation.
 
-## 📋 Instructions par Plateforme
+## Configuration initiale
 
-### Windows 10/11
+Tout se règle dans la page **Configuration** de l'interface web et s'enregistre dans la
+base `whisp_data.db` : moteurs, voix, seuils de reconnaissance, clés API, alias,
+raccourcis, projet courant. Il n'y a **pas de variable d'environnement** pour les moteurs
+`STT_ENGINE`, `TTS_ENGINE`, `WHISPER_MODEL`… : elles ne sont pas lues.
 
-#### Installation avec PowerShell (recommandé)
+Quelques variables d'environnement sont lues au démarrage — copiez
+[`config.example.env`](../config.example.env) en `.env` ou `config.env` pour les régler :
 
-```powershell
-# Installer Chocolatey si pas déjà installé
-Set-ExecutionPolicy Bypass -Scope Process -Force; [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor 3072; iex ((New-Object System.Net.WebClient).DownloadString('https://community.chocolatey.org/install.ps1'))
+| Variable | Rôle | Valeur par défaut |
+| --- | --- | --- |
+| `WEB_HOST` | Adresse de l'interface web | `127.0.0.1` |
+| `WEB_PORT` | Port de l'interface web | `5000` |
+| `WEB_TOKEN` | Jeton d'accès exigé sur chaque requête | absent (pas de jeton) |
+| `WHISP_DATA_DIR` | Dossier des données (base, sauvegardes, échantillons, notes, captures, verrou) | la racine du dépôt |
+| `WHISP_TELECHARGER_MODELES` | `1` : autorise le téléchargement du modèle Vosk complet (1,2 Go) | absent (jamais) |
+| `OPEN_BROWSER` | Ouvrir l'interface dans le navigateur au démarrage | `1` |
+| `FLASK_DEBUG` | Mode debug de Flask | `False` |
+| `OPENAI_API_KEY`, `MISTRAL_API_KEY` | Clés API — la page Configuration est préférable | vides |
 
-# Installer les dépendances
-choco install python
-choco install ffmpeg
-choco install portaudio
+### Clés API (facultatif)
 
-# Vérifier l'installation
-python --version
-pip --version
-```
+Les clés OpenAI et Mistral se saisissent dans la page **Configuration → Clés API** de
+l'interface. Elles sont chiffrées dans `~/.whisp/secure` ; sous Windows, la clé de
+chiffrement est scellée par DPAPI pour votre compte.
 
-#### Installation manuelle
+Le fichier `api_keys.json.example` du dépôt est vide (`{}`) : il n'y a rien à en faire.
 
-1. **Télécharger Python** : https://www.python.org/downloads/
-2. **Installer FFmpeg** : https://ffmpeg.org/download.html
-3. **Installer PortAudio** : https://www.portaudio.com/download/
+## ffmpeg (facultatif)
 
-### macOS
-
-#### Installation avec Homebrew
-
-```bash
-# Installer Homebrew si pas déjà fait
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-
-# Installer les dépendances
-brew install python@3.12
-brew install portaudio
-brew install ffmpeg
-```
-
-### Linux (Ubuntu/Debian)
+`soundfile` décode les sons des moteurs en ligne. S'il ne peut pas être installé, ffmpeg
+sert de repli.
 
 ```bash
-# Mettre à jour les paquets
-sudo apt update && sudo apt upgrade -y
-
-# Installer Python et outils
-sudo apt install python3.12 python3.12-pip python3.12-venv git
-sudo apt install portaudio19-dev python3-pyaudio ffmpeg
-
-# Installer dépendances X11 (pour contrôle fenêtres)
-sudo apt install python3-xlib python3-tk python3-dev
-
-# Configuration des permissions audio
-sudo usermod -a -G audio $USER
-newgrp audio
+python install_ffmpeg.py
 ```
 
----
+- **Windows** : les exécutables sont placés dans `~/ffmpeg/bin`. Le script **ne modifie pas
+  le `PATH`** : il affiche le dossier à ajouter au `PATH` utilisateur ; rouvrez ensuite un
+  terminal.
+- **macOS** : le script utilise Homebrew, qui doit déjà être installé (`brew install ffmpeg`).
+- **Linux** : le script passe par `apt`, `dnf` ou `pacman`.
 
-## 🎯 Installation Rapide
+## Dépannage
 
-Whisp n'est pas publié sur PyPI. Pour l'installer, clonez le dépôt et
-installez les dépendances depuis les sources (voir Étape 1 et Étape 2
-ci-dessus) :
+| Symptôme | À vérifier |
+| --- | --- |
+| `ModuleNotFoundError` | Réinstallez : `pip install -r requirements.txt`, dans l'environnement virtuel activé |
+| `PyAudio` ne s'installe pas | Aucun paquet n'existe pour Python 3.13 et plus : utilisez Vosk, qui n'en a pas besoin |
+| « Microphone indisponible – mode web uniquement » | `python scripts/diagnostics/check_audio_simple.py`. Sous Windows, un casque Bluetooth éteint défini comme micro par défaut provoque souvent cette erreur |
+| « Aucun modèle Vosk trouvé » | `python install_vosk_model.py`, depuis la racine du dépôt |
+| `ffmpeg` n'est pas trouvé | Voir ci-dessus, ou installez-le par votre gestionnaire de paquets |
+| Le port 5000 est occupé | Whisp essaie les ports suivants et indique lequel il a retenu |
+| « Whisp est déjà en cours d'exécution » | Fermez l'instance en cours : une seule peut utiliser le micro et la base |
+
+## Mettre à jour
 
 ```bash
-git clone https://github.com/duan78/whisp.git
 cd whisp
+git pull
 pip install -r requirements.txt
 ```
 
----
+## Suite
 
-## 🔧 Configuration Avancée
-
-### Reconnaissance Vocale (STT)
-
-#### SpeechRecognition (recommandé pour débuter)
-
-```env
-STT_ENGINE=speechrecognition
-```
-
-#### Whisper (plus précis, nécessite GPU)
-
-```env
-STT_ENGINE=whisper
-OPENAI_API_KEY=sk-your-key-here
-WHISPER_MODEL=base        # tiny, base, small, medium, large
-WHISPER_LANGUAGE=fr
-```
-
-### Synthèse Vocale (TTS)
-
-#### Edge-TTS (recommandé, online, voix naturelles)
-
-```env
-TTS_ENGINE=edge_tts
-```
-
-#### gTTS (online)
-
-```env
-TTS_ENGINE=gtts
-```
-
-#### pyttsx3 (offline, pas de connexion internet requise)
-
-```env
-TTS_ENGINE=pyttsx3
-TTS_VOICE_RATE=200
-TTS_VOICE_VOLUME=0.9
-```
-
-#### CoquiTTS (voix neuronales)
-
-```env
-TTS_ENGINE=coqui
-COQUI_MODEL_NAME=tts_models/fr/multi-dataset-female
-```
-
----
-
-## 🛠️ Dépannage
-
-### Problèmes Courants
-
-#### ModuleNotFoundError
-
-```bash
-# Réinstaller les dépendances
-pip install -r requirements.txt
-```
-
-#### Erreur Microphone
-
-1. **Vérifier les permissions système**
-2. **Tester avec un autre logiciel**
-3. **Réinstaller les drivers audio**
-4. **Redémarrer l'ordinateur**
-
-#### Problèmes de Performance
-
-1. **Activer le support GPU** si disponible
-2. **Utiliser des modèles plus légers**
-3. **Augmenter la RAM système**
-4. **Fermer les applications inutilisées**
-
----
-
-## ✅ Vérification Finale
-
-Après l'installation, vérifiez que tout fonctionne :
-
-```bash
-# Test complet
-python -c "
-import speech_recognition_module
-import tts_module
-import web_interface
-print('🎉 Whisp Assistant est prêt !')
-print('📍 Interface web : http://localhost:5000')
-print('📚 Documentation : https://github.com/duan78/whisp/blob/main/docs/installation.md')
-"
-```
-
----
-
-## 🎉 Félicitations !
-
-Vous avez maintenant **Whisp Assistant** d'installé et prêt à utiliser !
-
-### Prochaines Étapes
-
-1. **Consultez le [Guide d'Utilisation](../utilisation.md)**
-2. **Explorez les [fonctionnalités avancées](../configuration.md)**
-3. **Rejoignez la [communauté](https://github.com/duan78/whisp/discussions)**
-
-### Besoin d'Aide ?
-
-- 📖 **Documentation complète** : https://docs.whisp-assistant.com
-- 🐛 **Issues** : https://github.com/duan78/whisp/issues
-- 💬 **Discord** : https://discord.gg/whisp
-- 📧 **Email support** : support@whisp-assistant.com
-
----
-
-*Installation testée sur Windows 10, macOS 13 et Ubuntu 22.04*
+- [Guide d'utilisation](utilisation.md)
+- [Référence des commandes](commands.md)
+- [Configuration](configuration.md)
+- [Recette vocale — phrases à essayer au microphone](recette-vocale.md)
+- [Sécurité](security.md)

@@ -1,9 +1,13 @@
 # 🎙️ Référence des commandes vocales
 
 > Cette référence décrit les commandes **telles qu'elles sont reconnues par le code de la
-> version 2.3.0**. Elle remplace une version antérieure qui décrivait des commandes
+> version 2.4.0**. Elle remplace une version antérieure qui décrivait des commandes
 > inexistantes (météo, musique, e-mail, routines…). La liste énoncée par l'assistant
 > s'obtient à la voix : `aide`, `aide développeur`, `aide productivité`.
+>
+> Ces commandes sont couvertes par des tests qui simulent le clavier, la souris et les
+> moteurs ; elles **n'ont pas toutes été essayées avec un vrai microphone** : voir la
+> [recette vocale](recette-vocale.md).
 >
 > La dernière section liste [ce que Whisp ne sait pas faire](#12--ce-que-whisp-ne-sait-pas-faire).
 
@@ -11,24 +15,30 @@
 
 - **Le mot déclencheur.** Par défaut, une phrase vocale n'est traitée que si elle contient
   « Whisp » : `Whisp, ouvre le bloc-notes`. Dit seul, « Whisp » émet un bip et ouvre une
-  période de dix secondes pendant laquelle les commandes passent sans le mot. Le mot se
-  change ou se désactive dans **Configuration → Mot déclencheur**. Il n'est pas requis en
-  mode dictée ni en traduction, pour répondre à une confirmation, pour `stop`, ni dans le
-  chat de l'interface web.
+  fenêtre de dix secondes pendant laquelle **la prochaine phrase** passe sans le mot. Le
+  mot se change ou se désactive dans **Configuration → Mot déclencheur**. Il n'est pas
+  requis en mode dictée ni en traduction, pour répondre à une confirmation, pour `stop`, ni
+  dans le chat de l'interface web.
 - **Reconnaissance.** La plupart des commandes sont reconnues par leur énoncé exact ou
   contenue dans la phrase ; d'autres par des motifs. Les accents et la casse ne comptent
   pas, mais une formulation voisine peut ne pas être comprise : utilisez les formes
   données ici. Dans les exemples, `X` est à remplacer par votre valeur.
-- **Ordre de traitement.** Les phrases sont examinées dans cet ordre : arrêt de la voix,
-  sortie, dictée, traduction, **rappels et minuteurs**, réponse par IA, navigateur,
-  fenêtres, souris, recherche, lecture d'écran, clavier, système, productivité, commandes
-  de développement (dans le projet courant seulement), fichiers.
+- **Ordre de traitement.** Une phrase passe dans cet ordre : réponse à une question de
+  Whisp, arrêt de la voix (si une lecture est en cours), traduction (mode), sortie,
+  dictée (mode), démarrage de la dictée, description et lecture de l'écran, exécution d'un
+  raccourci personnel, projet courant, accessibilité, traduction, **rappels et
+  minuteurs**, création d'un raccourci personnel, réponse par IA, navigateur, fenêtres,
+  souris, recherche, clavier, système, productivité, commandes de développement (dans le
+  projet courant seulement), fichiers.
 - **Depuis le chat.** Une commande saisie dans l'onglet **Conversation** de l'interface web
   suit la même chaîne, sans le mot déclencheur, et sans réponse vocale (sauf réglage).
 - **Sûreté.** Les commandes de développement ne s'exécutent que dans un **projet courant**
-  choisi par `ouvre le projet X` — jamais dans le dossier de Whisp. Une phrase qui n'est
-  pas une commande n'est jamais saisie dans la fenêtre active. Mettre la souris dans un
-  coin de l'écran interrompt la commande en cours.
+  choisi par `ouvre le projet X` — jamais dans le dossier de Whisp, un dossier système ou
+  la racine de votre dossier personnel. Une phrase qui n'est pas une commande n'est jamais
+  saisie dans la fenêtre active. Les touches du navigateur ne partent que si un navigateur
+  est au premier plan ; un clic sur un élément exige qu'il ait été trouvé à l'écran. Les
+  actions qui suppriment ou lancent quelque chose demandent une confirmation. Mettre la
+  souris dans un coin de l'écran interrompt la commande en cours.
 
 ## 📋 Sommaire
 
@@ -52,16 +62,16 @@
 | À dire | Effet |
 | --- | --- |
 | `Whisp, <commande>` | Traite la commande |
-| `Whisp` (seul) | Un bip, puis dix secondes de commandes sans le mot |
+| `Whisp` (seul) | Un bip, puis dix secondes pendant lesquelles la prochaine commande passe sans le mot |
 | `aide` | Énonce les commandes ; `aide développeur`, `aide productivité` pour le détail |
-| `stop`, `arrête`, `pause`, `ok`, `ça suffit`, `c'est bon`, `merci`, `tais-toi`, `silence`, `chut`, `assez` | Interrompt la lecture vocale |
-| `quitte l'assistant`, `au revoir`, `bye`, `ferme l'assistant`, `éteins-toi`… | Demande une confirmation (`oui` / `non`), puis ferme Whisp |
+| `stop`, `arrête`, `pause`, `ok`, `ça suffit`, `c'est bon`, `merci`, `tais-toi`, `silence`, `chut`, `assez`, `arrête la lecture`, `stop lecture` | Interrompt une **lecture en cours**. Sans lecture : aucune réponse, aucun arrêt de l'assistant (mais `ok` répond à une question de Whisp, et `c'est bon` termine une dictée ou une traduction). « arrête de parler » est un alias de `stop`, mais ne compte pas parmi ces formes : pendant une lecture, dites `stop` |
+| `quitte l'assistant`, `au revoir`, `bye`, `bonne nuit`, `ferme l'assistant`, `éteins-toi`, `fini`, `ciao`, `stoppe`… | Demande une confirmation (`oui` / `non`), puis ferme Whisp. Sans réponse en quinze secondes, Whisp reste actif |
 | `quelle heure est-il`, `donne-moi l'heure` | Énonce l'heure |
 | `quel jour sommes-nous`, `quelle est la date`, `donne-moi la date` | Énonce la date |
 | `infos système` | Informations sur la machine |
-| `prends une capture d'écran` | Enregistre `capture_<horodatage>.png` |
+| `prends une capture d'écran` | Enregistre `captures/capture_<horodatage>.png`, dans le dossier des données |
 | `ouvre le bloc-notes`, `ouvre la calculatrice`, `ouvre l'explorateur`, `ouvre mes documents` | Ouvre l'utilitaire Windows correspondant |
-| `mets en veille` | Met l'ordinateur en veille |
+| `mets en veille` | Met l'ordinateur en veille — sur cette phrase exacte uniquement ; « ne mets pas en veille » ne fait rien |
 
 ## 2. ✍️ Dictée et traduction
 
@@ -74,8 +84,11 @@
 | `fin de dictée`, `arrête la dictée`, `stop la dictée`, `c'est fini`, `j'ai terminé` | Termine la dictée et saisit le texte |
 | `point`, `virgule`, `point d'interrogation`, `deux points`, `à la ligne`, `ouvre parenthèse`, `ouvre guillemets`, `tiret`, `euro`, `pourcentage`… | Ponctuation dictée (remplacée en fin de dictée) |
 
-En mode dictée, le mot déclencheur n'est pas requis. `c'est bon` interrompt la voix avant
-de terminer la dictée : préférez `fin de dictée`.
+En mode dictée, le mot déclencheur n'est pas requis. Les segments dictés sont toujours
+séparés par une espace : les moteurs ne rendent ni ponctuation ni fin de phrase. Un texte
+dit avec la fin de dictée (« bonjour fin de dictée ») fait partie de la dictée. Le texte
+dicté n'entre pas dans le journal de l'interface. `tape espace`, `tape entrée`, `tape
+échap` sont des touches du clavier : elles ne démarrent pas la dictée.
 
 ### Traduction (clé Mistral nécessaire)
 
@@ -99,7 +112,7 @@ journal de l'interface.
 
 | À dire | Effet |
 | --- | --- |
-| `rappelle-moi de prendre le médicament dans 30 minutes` | Rappel dans une durée : `dans 1h30`, `dans une heure et demie`, `dans trois quarts d'heure`, `dans 2 jours` |
+| `rappelle-moi de prendre le médicament dans 30 minutes` | Rappel dans une durée : `dans 1h30`, `dans une heure et demie`, `dans trois quarts d'heure`, `dans 2 jours`, `dans quatre-vingt-dix minutes`, `dans cent vingt minutes` |
 | `rappelle-moi à 15 h 30 d'appeler Paul` | Rappel à une heure (`à 15h`, `à 9 h 45`, `à midi`) ; si elle est passée, le lendemain |
 | `rappelle-moi demain à 9 h de réunion` | `demain`, `après-demain`, `aujourd'hui à 18 h`, `lundi`, `le 12 mars`, `le 25 décembre 2027` |
 | `mets un rappel pour le thé dans 3 minutes`, `crée un rappel …`, `définis un rappel …`, `programme un rappel …` | Autres formulations de création |
@@ -152,19 +165,22 @@ ouvrait le premier résultat — souvent sur le web.
 
 ### Visioconférence (Google Meet, Zoom, Teams)
 
-L'application doit être **au premier plan** ou **nommée** dans la phrase (« dans Teams »,
-« dans Zoom », « sur Meet ») ; sinon Whisp répond qu'aucune application de visioconférence
-n'est ouverte, sans envoyer de raccourci.
+L'application doit être **au premier plan** : la nommer dans la phrase (« dans Teams »,
+« sur Meet ») choisit le raccourci à envoyer, mais ne l'y amène pas. Sinon Whisp répond que
+l'application n'est pas au premier plan — ou qu'aucune visioconférence n'est ouverte — sans
+envoyer de raccourci. Les raccourcis activent et désactivent le même élément : dites le
+verbe entier (`couper`, `activer`, `désactiver`) pour que l'annonce soit juste.
 
 | À dire | Effet |
 | --- | --- |
-| `coupe le micro dans teams`, `active le micro` | Micro |
-| `coupe la caméra sur meet`, `active la vidéo` | Caméra |
-| `lève la main dans zoom` | Lever la main |
-| `partage écran`, `partage mon écran` | Partage d'écran |
-| `afficher les participants`, `afficher la conversation` | Panneaux |
-| `quitte la réunion`, `raccrocher` | Quitter |
-| `active les sous-titres`, `épingle participant` (Meet) | Commandes propres à Google Meet |
+| `couper le micro dans teams`, `activer le micro`, `désactiver le micro` | Micro |
+| `couper la caméra sur meet`, `activer la vidéo`, `désactiver la caméra` | Caméra |
+| `lever la main dans zoom`, `lève la main` | Lever la main |
+| `partage écran`, `partager mon écran` | Partage d'écran |
+| `afficher les participants`, `afficher conversation` (ou `afficher le chat`) | Panneaux |
+| `quitter la réunion`, `raccrocher`, `fin de réunion` | Quitter |
+| `activer les sous-titres`, `masquer les sous-titres` (Meet au premier plan) | Sous-titres |
+| `épingler participant` (Meet au premier plan) | Épingler ou détacher |
 | `muet`, `couper le son` (sans « micro ») | Coupe ou réactive le son du système |
 
 ## 5. 🌐 Navigateur
@@ -188,8 +204,10 @@ n'est ouverte, sans envoyer de raccourci.
 | `partage cette page` | Copie l'adresse |
 | `ouvre gmail`, `ouvre ma boîte mail` | Gmail |
 
-Les raccourcis d'onglets et d'actualisation sont envoyés à la fenêtre active : ils ne font
-ce qu'on attend d'eux que si un navigateur est au premier plan.
+Les raccourcis d'onglets, d'actualisation et de pages n'ont de sens que dans un
+navigateur : ils ne sont envoyés **que si un navigateur est au premier plan**. Sinon Whisp
+répond « Aucun navigateur au premier plan », sans envoyer de touche (dans un terminal,
+Ctrl+W fermait un onglet ; ailleurs, F5 relançait une exécution).
 
 ## 6. 🖱️ Souris et clavier
 
@@ -217,15 +235,16 @@ ce qu'on attend d'eux que si un navigateur est au premier plan.
 | `espace`, `retour`, `supprimer`, `échap`, `tabulation` | Touches |
 | `haut`, `bas`, `gauche`, `droite`, `flèche vers le haut`, `ligne suivante` | Flèches |
 | `début`, `fin`, `page haut`, `page bas`, `f5`…`f12`, `majuscule`, `ctrl`, `alt`, `windows` | Touches |
-| `monte le volume`, `augmente le volume`, `plus fort` (seul) ; `baisse le volume`, `moins fort` (seul) | Volume du système |
+| `monte le volume`, `augmente le volume`, `plus fort` (seul) ; `baisse le volume`, `moins fort` (seul) | Volume du système, d'un cran. « réduis le volume » ne minimise pas la fenêtre — mais ne baisse pas le volume non plus : dites `baisse le volume` |
 | `copier`, `coller`, `couper`, `tout sélectionner` | Édition |
 | `annuler`, `rétablir` | Annuler (Ctrl+Z), rétablir |
 | `enregistrer`, `imprimer`, `rechercher` | Raccourcis usuels |
 | `point`, `virgule`, `point d'interrogation`, `parenthèse ouverte` | Ponctuation (en dehors de la dictée) |
-| `raccourci word gras` | Raccourci de l'application nommée |
+| `raccourci word gras` | Raccourci de l'application nommée, envoyé seulement si elle est au premier plan |
 
 Toutes les formes reconnues pour une touche : `appuie sur`, `appuyer sur`, `presse`,
-`presser`, `touche`, `tape`, `taper` suivis de son nom (`tape entrée`, `presse échap`).
+`presser`, `touche`, `tape`, `taper` suivis de son nom (`tape entrée`, `presse échap`,
+`tape espace`). Ce sont des touches du clavier : `tape espace` ne démarre pas la dictée.
 
 ### Texte et documents (dans l'application active)
 
@@ -243,7 +262,7 @@ présentation` ; `ouvre word`, `ouvre excel`, `ouvre powerpoint`, `ouvre outlook
 | `5`, `grille 5`, `zone 5` | Choisit une zone (deux niveaux successifs) |
 | `désactive la grille` | Ferme la grille |
 | `défiler vers le haut`, `défiler vers le bas` | Défilement (la quantité est celle dite : `défiler vers le bas 5`) |
-| `narrateur`, `active le narrateur` | Active ou désactive le Narrateur Windows (Win+Ctrl+Entrée) |
+| `narrateur`, `active le narrateur` | Active le Narrateur Windows (Win+Ctrl+Entrée) ; `arrête le narrateur`, `désactive le narrateur` l'arrêtent |
 | `lis l'écran`, `lire le contenu de l'écran` | Lit le texte de l'écran — nécessite Tesseract OCR avec le français (`fra`) installé sur la machine |
 | `lis l'écran à partir de Bienvenue`, `lis depuis Connexion` | Lit à partir d'un mot |
 | `décris l'écran`, `que vois-tu` | Description de l'écran par l'IA (clé Mistral) |
@@ -258,15 +277,14 @@ guillemets, apostrophe et caractères de shell sont refusés.
 | À dire | Effet |
 | --- | --- |
 | `crée un dossier toto`, `nouveau dossier toto` | Crée le dossier |
-| `crée un fichier texte rapport`, `crée un fichier notes` | Crée `rapport.txt`, `notes.txt` |
+| `crée un fichier texte rapport`, `crée un fichier notes` | Crée `rapport.txt`, `notes.txt` — sans écraser un fichier existant |
 | `ouvre le dossier documents`, `ouvre le dossier téléchargements`, `ouvre le dossier projets` | Ouvre le dossier dans l'explorateur (`documents`, `bureau`, `téléchargements`, `images`, `musique`, `vidéos` : vos dossiers personnels) |
-| `ouvre le fichier rapport.txt` | Ouvre le fichier avec son application |
+| `ouvre le fichier rapport.txt` | Ouvre le fichier avec son application. Pour un programme ou un script (`.exe`, `.bat`, `.cmd`, `.lnk`, `.ps1`, `.py`…), demande `confirme l'ouverture de X` |
 | `copie le fichier a.txt vers b.txt`, `déplace le fichier a.txt vers b.txt` | Copie, déplace |
 | `renomme le fichier a.txt en b.txt` | Renomme |
-| `supprime le fichier a.txt` | Supprime le fichier |
+| `supprime le fichier a.txt` | Demande `confirme la suppression du fichier a.txt`, puis supprime |
 | `supprime le dossier toto` | Supprime le dossier s'il est vide ; sinon Whisp demande `confirme la suppression du dossier toto`. Vos dossiers principaux ne sont jamais supprimés par la voix |
-| `compresse le dossier toto`, `décompresse le fichier toto.zip` | Archive |
-| `ouvre le fichier rapport.txt` | Ouvre |
+| `compresse le dossier toto`, `décompresse le fichier toto.zip` | Archive ; l'extraction ne peut rien écrire hors du dossier cible |
 | `liste les fichiers dans le dossier projets` | Liste |
 | `note rapide: réunion à 14 h`, `note rapide` | Crée `notes/note_<horodatage>.txt` |
 | `ajoute à mes notes: …` | Ajoute au fichier du jour |
@@ -291,7 +309,9 @@ Les questions qui ont une réponse locale sont traitées sans IA : `quelle heure
 ## 10. 💻 Projets et développement
 
 Les commandes de cette section s'exécutent **dans le projet courant**, jamais dans le
-dossier de Whisp. Sans projet courant, Whisp explique comment en choisir un.
+dossier de Whisp. Sans projet courant, Whisp explique comment en choisir un. Les dossiers
+système, la racine de votre dossier personnel et ses dossiers cachés, le dépôt de Whisp et
+son contenu sont refusés comme projet courant. Tous les sous-processus ont un délai.
 
 ### Projet courant
 
@@ -333,8 +353,15 @@ dossier de Whisp. Sans projet courant, Whisp explique comment en choisir un.
 `lance serveur http`, `lance serveur flask`, `lance serveur django` ; `crée page html X`,
 `crée style css X`, `crée script javascript X`, `crée composant react X`, `crée api rest X`,
 `valide html` ; `crée base de données sqlite X`, `crée table X`, `exécute requête sqlite X`
-(lecture seule), `lance mysql`, `arrête mysql`, `lance mongodb`, `sauvegarde base de données X` ;
-`crée structure de projet python X`, `génère documentation`, `planifie sprint X`.
+(lecture seule), `exécute script sql X dans base Y`, `lance mysql`, `arrête mysql`,
+`lance mongodb`, `sauvegarde base de données X` ; `crée structure de projet python X`,
+`génère documentation`, `planifie sprint X`.
+
+Les serveurs de développement n'écoutent que sur `127.0.0.1` ; ils s'arrêtent avec Whisp
+ou sur `arrête les serveurs`. Un script SQL ne s'exécute par défaut qu'en lecture seule :
+un script qui écrit demande `confirme l'exécution du script`. Une structure de projet n'est
+jamais créée sur un dossier existant, et la documentation générée n'écrase pas un README
+existant.
 
 ### Concentration
 
@@ -361,14 +388,15 @@ Whisp, supprime le raccourci mail
 - « pour <commande Whisp> » : la phrase est traitée comme si vous la disiez, sans le mot
   déclencheur (`coupe le micro dans Teams`, `git status`, `arrête le partage`…) ;
 - « pour le texte … » : le texte est saisi, accents compris ;
-- « pour le site … » : un site connu (`github`) ou une adresse (`exemple.com/page`) ;
+- « pour le site … » : un site connu (`github`) ou une adresse `http://` ou `https://`.
+  Toute autre forme est refusée ;
 - « pour les touches … » : un raccourci clavier ;
 - dire le nom du raccourci (`Whisp, mail`) revient à `exécute le raccourci mail`.
 
 Les raccourcis se créent aussi depuis l'onglet **Raccourcis personnalisés** de la page
-Configuration, avec les mêmes types plus le lancement d'une application et l'exécution d'un
-script `.py` de `~/.whisp/scripts` (30 s maximum). Un raccourci ne peut pas se relancer
-lui-même.
+Configuration, avec les mêmes types plus le lancement d'une application (un `.exe` ou
+`.lnk` local uniquement) et l'exécution d'un script `.py` de `~/.whisp/scripts`
+(30 s maximum, sans bac à sable). Un raccourci ne peut pas se relancer lui-même.
 
 ### Alias
 
@@ -394,6 +422,9 @@ site) :
 - **zoom** (loupe) ;
 - **agenda** (rendez-vous), **routines** ;
 - `bonjour`, `répète` ;
+- `mets à jour les dépendances` (ce n'est pas une commande ; pour les paquets,
+  `installe package X` dans un projet courant), `réduis le volume` (dites `baisse le
+  volume`) ;
 - convertir des unités ou des devises.
 
 ---

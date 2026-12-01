@@ -1,492 +1,218 @@
-# 🔧 Configuration Avancée
+# 🔧 Configuration de Whisp Assistant
 
-> ⚠️ **Document partiellement obsolète — lisez ceci d'abord.**
->
-> **Les variables d'environnement `STT_ENGINE`, `TTS_ENGINE`, `LANGUAGE`, `WHISPER_MODEL`,
-> `LOG_LEVEL`, etc. décrites ci-dessous ne sont pas lues par l'application.**
->
-> Seules ces variables sont réellement lues (fichier `.env` ou environnement, voir
-> [`config.example.env`](../config.example.env)) : `WEB_HOST`, `WEB_PORT`, `FLASK_DEBUG`,
-> `OPEN_BROWSER`, `OPENAI_API_KEY`, `MISTRAL_API_KEY`, `MISTRAL_VISION_MODEL`.
->
-> Tout le reste — moteur et voix de synthèse, vitesse, volume, moteur de reconnaissance et ses
-> seuils, clés API, alias, raccourcis, projet courant — se règle dans la page **Configuration**
-> de l'interface web (`http://localhost:5000/config`) et est enregistré dans `whisp_data.db`.
-> Voir aussi la section **Configuration** du [README](../README.md).
+La quasi-totalité de la configuration se règle dans la page **Configuration** de
+l'interface web (<http://127.0.0.1:5000/config>) et s'enregistre dans la base locale
+`whisp_data.db`. Seules quelques variables d'environnement sont lues au démarrage de
+`python main.py`.
 
-## 📋 Table des Matières
+> Ce document remplace une version antérieure qui décrivait des variables
+> d'environnement jamais lues (`STT_ENGINE`, `TTS_ENGINE`, `WHISPER_MODEL`,
+> `LOG_LEVEL`, `MAX_AUDIO_LENGTH`…). **Aucun réglage de moteur, de voix ou de seuil ne
+> passe par une variable d'environnement.**
 
-- [Paramètres Audio](#configuration-audio)
-- [Moteurs STT](#configuration-stt)
-- [Moteurs TTS](#configuration-tts)
-- [Intégrations API](#configuration-api)
-- [Variables d'Environnement](#configuration-environnement)
-- [Optimisations GPU](#configuration-gpu)
-- [Personnalisation](#configuration-personnalisation)
-- [Dépannage](#configuration-depannage)
+## 📋 Sommaire
+
+- [L'interface web](#-linterface-web)
+- [Reconnaissance vocale](#-reconnaissance-vocale-stt)
+- [Synthèse vocale](#-synthèse-vocale-tts)
+- [Clés API](#-clés-api)
+- [Variables d'environnement](#-variables-denvironnement)
+- [Emplacement des données et journaux](#-emplacement-des-données-et-journaux)
+- [Préférences particulières](#-préférences-particulières)
+- [Dépannage](#-dépannage)
 
 ---
 
-## 🎙️ Configuration Audio
+## 🖥️ L'interface web
 
-### Paramètres Audio de Base
+| Panneau | Contenu |
+| --- | --- |
+| **Général** | Préférences, statistiques, erreurs, tâches et rappels, activité récente |
+| **Reconnaissance vocale** | Moteur, mot déclencheur, réglages avancés, case « Enregistrer les phrases entendues » |
+| **Synthèse vocale** | Moteur, voix, vitesse, volume, test d'écoute |
+| **Clés API** | OpenAI, Mistral |
+| **Commandes** | Alias des commandes vocales |
+| **Raccourcis personnalisés** | Phrases associées à une touche, un texte, une adresse, une application ou un script |
+| **Base de données** | Tables, optimisation, sauvegarde |
+| **Système** | Informations machine, projet courant |
+| **Métriques STT** | Requêtes, latence et durée audio par moteur |
 
-Ces paramètres contrôlent les flux audio entrants et sortants.
-
-```bash
-# Configuration audio par défaut
-MAX_AUDIO_LENGTH=60      # Durée maximale en secondes
-AUDIO_SAMPLE_RATE=16000   # Taux d'échantillonage (Hz)
-CHANNELS=1               # Audio stéréo (1=mono, 2=stéréo)
-AUDIO_FORMAT=WAV          # Format des fichiers temporaires
-```
-
-### Configuration des Haut-parleurs
-
-```bash
-# Volume système (0-100)
-SYSTEM_VOLUME=80
-
-# Volume par défaut pour les réponses vocales
-TTS_VOICE_VOLUME=0.9
-
-# Ajustement fin
-VOLUME_STEP=5
-```
+La page d'accueil permet de **mettre l'écoute en pause** et de la reprendre sans fermer
+Whisp ; « Effacer le journal » vide aussi l'historique conservé en base.
 
 ---
 
-## 🎤 Reconnaissance Vocale (STT)
+## 🎤 Reconnaissance vocale (STT)
 
-### Moteurs STT Disponibles
+### Le moteur
 
-| Moteur | Description | Requis | Performance |
-|--------|------------|--------|---------|------------|
-| **SpeechRecognition** | API Google (online) | Microphone | Bonne |
-| **Whisper** | Modèles OpenAI (offline) | Microphone + GPU recommandé | Excellente |
-| **Vosk** | Reconnaissance offline légère | Microphone | Moyenne |
-| **whisper_ct2** | Whisper accéléré via CTranslate2 (offline) | Microphone + GPU recommandé | Excellente |
-| **whisper_french** | Whisper spécialisé français (offline) | Microphone + GPU recommandé | Excellente |
+| Moteur | Hors ligne | Remarque |
+| --- | --- | --- |
+| **Vosk** + sounddevice | ✅ | Moteur par défaut : celui que le démarrage lance tant que vous n'en choisissez pas d'autre. Fonctionne sans PyAudio |
+| Google Speech | ❌ | **Envoie l'audio à Google, en clair.** Ne s'active que si vous le choisissez ici. Nécessite PyAudio (Python < 3.13) |
+| Whisper (API OpenAI) | ❌ | Clé OpenAI nécessaire. PyAudio |
+| Whisper CT2 | ✅ | `pip install -e ".[whisper]"`. PyAudio |
+| Whisper French | ✅ | Idem, optimisé pour le français |
 
-### Configuration des Moteurs
+- Le moteur affiché est celui qui **écoute réellement** : un moteur enregistré est honoré
+  au démarrage ; « speechrecognition » (Google), l'ancienne valeur par défaut jamais
+  décidée, ne s'applique qu'après un choix explicite de votre part.
+- **Aucun échec ne bascule vers un moteur en ligne.** Si un moteur ne peut pas
+  démarrer (module absent, modèle manquant, clé absente), la page indique la raison et
+  l'écoute en cours n'est pas touchée ; en cas d'échec du redémarrage, le moteur précédent
+  est rétabli.
+- Google Speech et les moteurs Whisper utilisent **PyAudio**, qui n'existe pas pour
+  Python 3.13 et plus : sous ces versions, seul Vosk est disponible.
+- Sans microphone utilisable, Whisp reste en mode web et réessaie le micro toutes les
+  20 secondes. Le changement de moteur relance l'écoute ; revenir à Vosk ne recharge pas
+  le modèle.
 
-#### SpeechRecognition (Recommandé)
+### Le mot déclencheur
 
-```env
-# Configuration SpeechRecognition
-STT_ENGINE=speechrecognition
-STT_LANGUAGE=fr-FR
-STT_TIMEOUT=10
-STT_ENERGY_THRESHOLD=300
-STT_DYNAMIC_ENERGY_THRESHOLD=False
-STT_PAUSE_THRESHOLD=0.8
-```
+Par défaut « Whisp », activé. Le mot seul ouvre une fenêtre de dix secondes pour la
+commande suivante. Il n'est pas requis en dictée, en traduction, pour répondre à une
+confirmation, pour `stop`, ni dans le chat. Choisissez un mot que la reconnaissance entend
+bien et qui ne se dit pas dans une conversation normale ; les variantes entendues (« wisp »)
+et les mots de remplissage (« hey », « s'il te plaît ») sont tolérés.
 
-#### Whisper (Plus précis, nécessite GPU)
+### Réglages avancés
 
-```env
-# Configuration Whisper
-STT_ENGINE=whisper
-WHISPER_MODEL=base             # tiny, base, small, medium, large
-WHISPER_LANGUAGE=fr
-OPENAI_API_KEY=votre_clé_ici    # Requis pour Whisper
-WHISPER_DEVICE=cuda              # cuda, cpu (auto)
-WHISPER_COMPUTE_TYPE=float16
-```
+Les valeurs par défaut conviennent dans la plupart des cas. Les bornes sont appliquées
+côté serveur ; « Réinitialiser » ramène les valeurs par défaut.
 
-#### Vosk (Offline léger)
+| Réglage | Rôle | Défaut | Bornes |
+| --- | --- | --- | --- |
+| `pause_threshold` | Silence (s) qui termine une phrase | 1,5 | 0,1 à 10 |
+| `energy_threshold` | Seuil d'énergie pour détecter la parole | 200 | 0 à 4000 |
+| `non_speaking_duration` | Durée de silence (s) pour la fin d'une phrase | 0,8 | 0,1 à 5 |
+| `phrase_timeout` | Durée maximale d'une phrase (s) | 5,0 | 1 à 60 |
+| `speechrecognition_silence_threshold` | Seuil de silence (Google Speech) | 0,04 | 0 à 1 |
+| `whisper_silence_threshold`, `whisper_silence_chunks` | Silence de fin d'enregistrement (Whisper) | 0,04 ; 15 | 0 à 1 ; 1 à 200 |
+| `vosk_silence_threshold`, `vosk_silence_chunks` | Silence de fin d'enregistrement (moteurs Vosk hérités) | 0,04 ; 15 | 0 à 1 ; 1 à 200 |
+| `whisper_ct2_silence_threshold`, `whisper_ct2_silence_chunks` | Silence de fin d'enregistrement (Whisper CT2) | 0,04 ; 4 | 0 à 1 ; 1 à 200 |
 
-```env
-# Configuration Vosk
-STT_ENGINE=vosk
-VOSK_MODEL_PATH=./models/vosk-model-fr/0.4/2
-```
+Ces seuils servent aux moteurs Google Speech et Whisper. Le moteur Vosk par défaut détermine
+lui-même la fin des phrases : de ces réglages, il n'utilise que le suivant.
 
----
+### « Enregistrer les phrases entendues »
 
-## 🔊 Synthèse Vocale (TTS)
-
-### Moteurs TTS Disponibles
-
-| Moteur | Description | Requis | Performance | Qualité |
-|--------|------------|--------|-----------|---------|
-| **Edge-TTS** | Microsoft Edge (online, recommandé) | Connexion internet | Excellente | Très naturelle |
-| **gTTS** | Google Text-to-Speech (online) | Connexion internet | Bonne | Naturelle |
-| **pyttsx3** | Système natif (offline) | Aucun | Moyenne | Robotique |
-| **Piper** | Synthèse rapide (offline) | Aucun | Excellente | Très claire |
-| **CoquiTTS** | Voix neuronales (online) | Connexion + GPU | Bonne | Très humaine |
-
-### Configuration des Moteurs
-
-#### Edge-TTS (Recommandé, online, voix naturelles)
-
-```env
-# Configuration Edge-TTS
-TTS_ENGINE=edge_tts
-EDGE_TTS_VOICE=fr-FR-DeniseNeural   # Voix neuronale française
-EDGE_TTS_RATE=+0%                    # Vitesse (ex: +10%, -10%)
-EDGE_TTS_VOLUME=+0%                  # Volume (ex: +20%, -20%)
-```
-
-#### gTTS (Online)
-
-```env
-# Configuration gTTS
-TTS_ENGINE=gtts
-GTTT_LANGUAGE=fr
-GTTT_SLOW=false         # false=normal, true=lent
-GTTT_TLD=com
-```
-
-#### pyttsx3 (Offline)
-
-```env
-# Configuration pyttsx3
-TTS_ENGINE=pyttsx3
-TTS_VOICE_ID=1          # ID de la voix (varie par système)
-TTS_VOICE_RATE=200        # Mots par minute (150-200)
-TTS_VOICE_VOLUME=0.9     # Volume (0.0-1.0)
-```
-
-#### Piper (Synthèse ultra-rapide)
-
-```env
-# Configuration Piper
-TTS_ENGINE=piper
-PIPER_MODEL_PATH=./models/piper_fr.onnx
-PIPER_VOICE_SPEED=1.0     # 0.1=rapide, 1.0=normale
-PIPER_NOISE_SCALE=0.667    # Réduction du bruit
-```
-
-#### CoquiTTS (Voix neuronales avancées)
-
-```env
-# Configuration CoquiTTS
-TTS_ENGINE=coqui
-COQUI_MODEL_NAME=tts_models/fr/multi-dataset-female
-COQUI_VOICE_SPEED=1.0
-COQUI_VOICE_VARIANCE=0.0   # 0.0=par défaut
-```
+Décochée par défaut. Cochée, Whisp écrit dans `records/` l'audio et la transcription de
+chaque phrase entendue, pour la page de fine-tuning (`/finetune`) : n'activez cette case
+que le temps de constituer un jeu d'échantillons.
 
 ---
 
-## 🔌 Intégrations API
+## 🔊 Synthèse vocale (TTS)
 
-### Clés API pour Fonctionnalités Avancées
+| Moteur | Hors ligne | Remarque |
+| --- | --- | --- |
+| **Piper** | ✅ | Par défaut. Voix neurale, modèle (~60 Mo) téléchargé au premier usage dans `~/.whisp/piper_voices` |
+| **Voix système** (pyttsx3) | ✅ | SAPI5 sous Windows, espeak sous Linux |
+| Edge-TTS | ❌ | Voix Microsoft. **Le texte est envoyé à Microsoft** : ce moteur ne sert que s'il est choisi |
+| Google TTS | ❌ | **Le texte est envoyé à Google** : même règle |
+| Coqui TTS | ✅ | Optionnel et très lourd (`pip install "coqui-tts[cpu]"`) |
+| `say` (macOS), `espeak` (Linux) | ✅ | Commandes du système |
 
-Les clés API permettent d'accéder à des fonctionnalités supplémentaires comme :
-
-- **Traitement du langage naturel** avec OpenAI/Mistral
-- **Voix neuronales personnalisées** avec CoquiTTS
-- **Reconnaissance améliorée** avec Whisper premium
-- **Traduction automatique** via API
-- **Analyse contextuelle** intelligente
-
-### Configuration des Clés API
-
-```bash
-# Template de configuration API
-OPENAI_API_KEY=sk-your-openai-api-key-here
-MISTRAL_API_KEY=your-mistral-api-key-here
-COQUI_API_KEY=your-coqui-api-key-here
-GOOGLE_TRANSLATE_API_KEY=your-google-translate-key-here
-```
-
-### Sécurité des Clés API
-
-```bash
-# Méthodes de sécurisation recommandées
-1. Utiliser des variables d'environnement
-2. Ne jamais inclure les clés dans le code source
-3. Rotation régulière des clés
-4. Limiter les permissions des clés API
-5. Surveiller l'utilisation via les logs
-```
+- Moteur, voix, vitesse (facteur 0,5 à 2) et volume se choisissent ici et sont conservés
+  d'une session à l'autre. Un bouton de test lit une phrase.
+- **Les moteurs en ligne ne sont jamais des replis automatiques.** Si le moteur choisi
+  échoue (réseau coupé, module absent), la phrase passe sur un moteur disponible, hors
+  ligne (Piper, puis la voix du système). Une case du panneau, « moteurs de voix en ligne
+  comme repli », autorise Edge-TTS et Google TTS à servir de replis : le texte part alors
+  à Microsoft ou à Google.
+- Le son en cache peut être vidé depuis la page.
 
 ---
 
-## 🖥️ Variables d'Environnement
+## 🔑 Clés API
 
-### Liste Complète
+Facultatives. Elles se saisissent dans **Configuration → Clés API** (OpenAI pour l'API
+Whisper, Mistral pour les questions ouvertes, la traduction et la description de l'écran).
 
-| Variable | Description | Valeur par Défaut | Usage |
-|----------|------------|-------------------|-------|
-| `STT_ENGINE` | Moteur reconnaissance vocale | speechrecognition | Définit le moteur STT |
-| `TTS_ENGINE` | Moteur synthèse vocale | gtts | Définit le moteur TTS |
-| `LANGUAGE` | Langue principale | fr-FR | Langue pour reconnaissance/synthèse |
-| `WEB_PORT` | Port interface web | 5000 | Port d'accès à l'interface |
-| `WEB_HOST` | Hôte interface web | 127.0.0.1 | Interface locale seulement |
-| `MAX_AUDIO_LENGTH` | Durée audio max | 60 | Durée maximale en secondes |
-| `COMMAND_TIMEOUT` | Timeout commandes | 30 | Timeout pour commandes système |
-| `COMMAND_THREADS` | Threads parallèles | 4 | Nombre de threads simultanés |
-| `LOG_LEVEL` | Niveau de logs | INFO | Niveau: DEBUG, INFO, WARNING, ERROR |
-| `DEBUG` | Mode débogage | false | Active les logs détaillés |
+- Stockées chiffrées dans `~/.whisp/secure/api_keys.enc` ; sous Windows, la clé de
+  chiffrement est scellée par DPAPI pour votre compte.
+- Elles ne sont pas recopiées dans l'environnement du processus : les scripts de
+  raccourcis, pip et npm ne les héritent pas.
+- Le fichier `api_keys.json.example` du dépôt est vide (`{}`) : il n'y a rien à en faire.
+  Un ancien `api_keys.json` en clair est migré au démarrage.
 
-### Variables GPU
-
-| Variable | Description | Valeur par Défaut | Usage |
-|----------|------------|-------------------|-------|
-| `CUDA_VISIBLE_DEVICES` | GPU NVIDIA | (vide) | Auto-détection GPU |
-| `WHISPER_DEVICE` | Appareil Whisper | cpu | cpu ou cuda |
-
-### Variables de Personnalisation
-
-| Variable | Description | Exemple | Usage |
-|----------|------------|---------|-------|
-| `CUSTOM_TTS_VOICE` | Voix personnalisée | female | Voix masculine/féminine |
-| `CUSTOM_STT_ACCENT` | Accent STT | french | Accent pour reconnaissance |
-| `CUSTOM_PROMPT_PREFIX` | Préfixe commande | Jarvis | Préfixe personnalisé |
+Le modèle vision de Mistral utilisé pour « décris l'écran » se règle par la variable
+d'environnement `MISTRAL_VISION_MODEL` (facultative).
 
 ---
 
-## 🚀 Optimisations GPU
+## 🌐 Variables d'environnement
 
-### Activation du Support GPU
+Seules ces variables sont lues (voir [`config.example.env`](../config.example.env)) :
+dans l'environnement, ou dans un fichier `.env` / `config.env` à la racine du dépôt — les
+variables déjà présentes dans l'environnement sont prioritaires.
 
-Pour activer l'accélération matérielle :
+| Variable | Rôle | Valeur par défaut |
+| --- | --- | --- |
+| `WEB_HOST` | Adresse de l'interface web | `127.0.0.1` |
+| `WEB_PORT` | Port de l'interface (le suivant si occupé) | `5000` |
+| `WEB_TOKEN` | Jeton exigé sur chaque requête : ouvrir `http://<hôte>:<port>/?token=<jeton>` une fois, il est retenu pour la session | absent (pas de jeton) |
+| `WHISP_DATA_DIR` | Dossier des données : base, sauvegardes, `records/`, `notes/`, `captures/`, verrou d'instance | la racine du dépôt |
+| `WHISP_TELECHARGER_MODELES` | `1` : autorise le téléchargement du modèle Vosk complet (1,2 Go) par un chemin hérité de la reconnaissance | absent (jamais) |
+| `OPEN_BROWSER` | Ouvrir l'interface dans le navigateur au démarrage | `1` |
+| `FLASK_DEBUG` | Mode debug de Flask (développement) | `False` |
+| `OPENAI_API_KEY`, `MISTRAL_API_KEY` | Clés API — la page Configuration est préférable | vides |
+| `MISTRAL_VISION_MODEL` | Modèle vision de « décris l'écran » | `mistral-medium-latest` |
 
-```bash
-# Detection automatique du GPU
-export CUDA_VISIBLE_DEVICES=0
-
-# Optimisation pour PyTorch
-export TORCH_CUDA_ARCH_LIST=6.0  # Pour RTX 20xx/30xx
-export PYTORCH_CUDA_ALLOC_CONF=max_split_size_mb:512
-```
-
-### Configuration des Modèles
-
-```bash
-# Modèles Whisper optimisés
-WHISPER_MODEL=small      # Plus précis que base
-WHISPER_COMPUTE_TYPE=float16
-```
+`0.0.0.0` pour `WEB_HOST` expose l'interface sur le réseau : tout appareil du réseau peut
+piloter l'assistant. Whisp le signale dans le journal au démarrage et conseille de définir
+`WEB_TOKEN`.
 
 ---
 
-## 🔧 Personnalisation
+## 📁 Emplacement des données et journaux
 
-### Thèmes Vocaux
+Par défaut dans la racine du dépôt ; avec `WHISP_DATA_DIR`, dans ce dossier :
 
-#### Voix Masculines
+- `whisp_data.db` : préférences, alias, raccourcis, rappels, tâches, journal ;
+- `backups/` : sauvegardes de la base créées depuis la page Base de données (les dix plus
+  récentes sont conservées) ;
+- `records/` : échantillons enregistrés, si l'option est activée ;
+- `notes/` : notes vocales ; `captures/` : captures d'écran ;
+- `whisp.lock` : verrou d'instance (une seule instance à la fois).
 
-```env
-TTS_VOICE_ID=2          # Voix masculine profonde
-TTS_VOICE_RATE=180        # Parle plus lentement
-TTS_VOICE_VOLUME=1.0      # Volume légèrement plus élevé
-```
+Dans `~/.whisp/`, quel que soit `WHISP_DATA_DIR` :
 
-#### Voix Féminines
+- `logs/` : journaux de l'application — `whisp_<niveau>.log`, `whisp_errors.log`. Le
+  niveau par défaut est `INFO` ; il n'y a pas de variable d'environnement pour le changer ;
+- `secure/` : clés API chiffrées et clé de chiffrement ;
+- `piper_voices/` : voix Piper ;
+- `scripts/` : scripts exécutables par les raccourcis personnalisés.
 
-```env
-TTS_VOICE_ID=3          # Voix féminine douce
-TTS_VOICE_RATE=220        # Parle plus rapidement
-TTS_VOICE_VOLUME=0.8      # Volume légèrement plus faible
-```
+Les modèles de reconnaissance (`vosk-model-small-fr-0.22`…) sont dans `models/`, à la
+racine du dépôt.
 
-#### Voix Robotiques
+---
 
-```env
-TTS_VOICE_ID=4          # Voix synthétique
-TTS_VOICE_RATE=150        # Débit robotique
-TTS_VOICE_VOLUME=0.7      # Volume métallique
-```
+## ⚙️ Préférences particulières
 
-### Personnalisation Avancée
-
-#### Scripts de Configuration Automatique
-
-```python
-# Exemple de script de personnalisation
-def configurer_voix_personnalisee():
-    """
-    Script pour configurer une voix personnalisée
-    via les variables d'environnement de configuration.
-    """
-    import os
-
-    # Demander les préférences utilisateur
-    print("=== Configuration de Voix Personnalisée ===")
-    print("1. Moteur TTS (edge_tts, pyttsx3, piper, ...)")
-    tts_engine = input("Moteur : ").strip() or "edge_tts"
-
-    print("2. Voix / ID de voix (dépend du moteur)")
-    voice = input("Voix : ").strip()
-
-    print("3. Vitesse (ex: pyttsx3 -> mots/minute, edge_tts -> +10%)")
-    rate = input("Vitesse : ").strip()
-
-    # Appliquer la configuration via config.env / variables d'environnement
-    os.environ["TTS_ENGINE"] = tts_engine
-    if voice:
-        os.environ["EDGE_TTS_VOICE"] = voice      # pour Edge-TTS
-        os.environ["TTS_VOICE_ID"] = voice        # pour pyttsx3
-    if rate:
-        os.environ["EDGE_TTS_RATE"] = rate        # pour Edge-TTS
-        os.environ["TTS_VOICE_RATE"] = rate       # pour pyttsx3
-
-    print("✅ Configuration appliquée via les variables d'environnement !")
-
-if __name__ == "__main__":
-    configurer_voix_personnalisee()
-```
+| Préférence | Effet | Défaut | Où la régler |
+| --- | --- | --- | --- |
+| `mot_declencheur`, `mot_declencheur_actif` | Mot déclencheur et activation | `whisp`, activé | Panneau Reconnaissance vocale |
+| `moteurs_tts_en_ligne` | `true` : Edge-TTS et Google TTS peuvent servir de repli sans avoir été choisis (texte envoyé à Microsoft ou Google) | `false` | Case du panneau Synthèse vocale |
+| `saisie_libre` | `true` : une phrase qui n'est pas une commande est saisie dans la fenêtre active. **Déconseillé** avec un micro toujours à l'écoute | `false` | Sans panneau dédié : tableau des préférences (page Général) |
+| `prononcer_reponses_web` | `true` : les réponses aux commandes saisies dans le chat sont prononcées | `false` | Sans panneau dédié : tableau des préférences (page Général) |
+| `projet_courant` | Dossier des commandes de développement | aucun | `ouvre le projet X`, ou page Système |
 
 ---
 
 ## 🛠️ Dépannage
 
-### Solutions aux Problèmes Courants
-
-#### Problèmes de Reconnaissance Vocale
-
-**Symptôme** : Microphone non détecté
-```bash
-# Solutions
-# 1. Vérifier les permissions du microphone
-ls -l /dev/snd/
-
-# 2. Tester avec un autre logiciel
-arecord -d 5
-python -c "import sounddevice as sd; print(sd.getDefaultInputDevice())"
-
-# 3. Réinstaller les drivers audio
-sudo apt-get install --reinstall alsa-base pulseaudio
-```
-
-**Symptôme** : Reconnaissance imprécise
-```bash
-# Solutions
-# Améliorer l'acoustique
-sudo apt-get install noise-cancelling
-export STT_ENERGY_THRESHOLD=200
-
-# Utiliser des modèles plus performants
-export WHISPER_MODEL=base
-export WHISPER_LANGUAGE=fr
-```
-
-#### Problèmes de Synthèse Vocale
-
-**Symptôme** : Pas de son
-```bash
-# Solutions
-# Vérifier le volume système
-pactl list
-
-# Tester un autre moteur TTS
-TTS_ENGINE=edge_tts python main.py
-
-# Vérifier la configuration audio
-python -c "
-import pyttsx3
-engine = pyttsx3.init()
-print('Voix disponibles :', [v.id for v in engine.getProperty('voices')])
-"
-```
-
-**Symptôme** : Qualité audio faible
-```bash
-# Solutions
-# Améliorer la qualité
-export TTS_VOICE_RATE=150
-export TTS_VOICE_VOLUME=1.0
-
-# Utiliser des haut-parleurs externes
-export TTS_EXTERNAL_DEVICE=hw:0,0
-```
-
-#### Problèmes d'Interface Web
-
-**Symptôme** : Interface inaccessible
-```bash
-# Solutions
-# Changer le port
-export WEB_PORT=5001
-
-# Vérifier le firewall
-sudo ufw allow 5001/tcp
-
-# Redémarrer l'application
-python main.py
-```
-
-**Symptôme** : Erreur 500
-```bash
-# Solutions
-# Vérifier les logs
-tail -f logs/whisp.log | grep ERROR
-
-# Redémarrer en mode debug
-export LOG_LEVEL=DEBUG
-python main.py
-```
+| Symptôme | À vérifier |
+| --- | --- |
+| Un moteur est grisé ou refusé | La carte indique la raison : PyAudio absent (Python 3.13+), modèle Vosk manquant (`python install_vosk_model.py`), clé absente, module non installé |
+| L'interface répond « 401 » | `WEB_TOKEN` est défini : ouvrez `http://127.0.0.1:5000/?token=<votre jeton>` une fois |
+| L'interface répond « 403 » | L'en-tête `Host` de la requête ne désigne pas cette machine, ou la requête vient d'un autre site : ouvrez l'interface par `http://localhost:5000` ou `http://127.0.0.1:5000` |
+| Le port 5000 est occupé | Whisp essaie les ports suivants et indique dans la console lequel il a retenu |
+| « Whisp est déjà en cours d'exécution » | Une instance tourne déjà ; fermez-la avant d'en relancer une |
+| Un réglage ne semble pas pris en compte | Ouvrez la console du navigateur (F12) et créez un ticket depuis la page **Bugs** en recopiant le message |
 
 ---
 
-## 📊 Monitoring et Statistiques
-
-### Métriques Disponibles
-
-Le système peut tracker différentes métriques de performance :
-
-```bash
-# Activer le monitoring détaillé
-export METRICS_ENABLED=true
-export METRICS_UPDATE_INTERVAL=60
-```
-
-### Statistiques en Temps Réel
-
-```python
-# Script de monitoring des performances
-import time
-import psutil
-
-def monitor_system():
-    while True:
-        cpu = psutil.cpu_percent()
-        memory = psutil.virtual_memory().percent
-        timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
-
-        print(f"[{timestamp}] CPU: {cpu}%, RAM: {memory}%")
-        time.sleep(30)
-
-if __name__ == "__main__":
-    monitor_system()
-```
-
-### Journalisation Structurée
-
-```bash
-# Configuration des logs avancés
-LOG_FORMAT=%(asctime)s - %(name)s - %(levelname)s - %(message)s
-LOG_DATE_FORMAT=%Y-%m-%d
-LOG_MAX_SIZE=100MB
-LOG_ROTATION=daily
-```
-
----
-
-## 🎯 Bonnes Pratiques
-
-### Recommandations
-
-1. **Utiliser des mots-clairs clairs**
-   - Éviter les ambigüités dans les commandes vocales
-   - Préférez "Ouvre Chrome" plutôt que "Lance le navigateur web"
-
-2. **Configurer pour l'environnement**
-   - Adapter la langue et les voix aux préférences
-   - Utiliser des volumes adaptés à l'heure
-
-3. **Tester avant utilisation**
-   - Vérifier le microphone et les haut-parleurs
-   - Tester la reconnaissance et la synthèse
-
-4. **Maintenir à jour**
-   - Mettre à jour les dépendances régulièrement
-   - Surveiller les performances du système
-
----
-
-*Ce guide couvre toutes les options de configuration avancées de Whisp Assistant. Pour une configuration de base, référez-vous au [Guide d'Installation](installation.md).*
+*Pour l'installation : [installation.md](installation.md). Pour l'usage :
+[utilisation.md](utilisation.md). Pour les contrôles de sécurité : [security.md](security.md).*

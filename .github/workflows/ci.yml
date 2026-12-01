@@ -17,10 +17,14 @@ env:
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
   PYTHONUTF8: "1"
 
+# Les outils (flake8, bandit, pip-audit, build) sont épinglés : une nouvelle
+# version de l'un d'eux ne rend pas la CI rouge sans changement dans le dépôt.
 jobs:
-  # Syntaxe et noms indéfinis, sur chaque version de Python annoncée (3.10 à 3.14).
+  # Syntaxe, noms indéfinis et hygiène (imports et variables inutilisés, « except » nus,
+  # clés dupliquées), sur chaque version de Python annoncée (3.10 à 3.14).
+  # Même sélection que .pre-commit-config.yaml.
   lint:
-    name: "Syntaxe et noms indéfinis (Python ${{ matrix.python-version }})"
+    name: "Lint (Python ${{ matrix.python-version }})"
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -34,10 +38,10 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
-      - name: flake8 (erreurs de syntaxe et noms indéfinis)
+      - name: flake8 (syntaxe, noms indéfinis, imports et variables inutilisés, except nus)
         run: |
-          python -m pip install flake8
-          flake8 . --count --select=E9,F63,F7,F821,F822,F823 --show-source --statistics \
+          python -m pip install flake8==7.3.0
+          flake8 . --count --select=E9,F63,F7,F821,F822,F823,F401,F841,E722,F601,F811,F824,F632 --show-source --statistics \
             --exclude=.venv,venv,.git,__pycache__,build,dist,htmlcov
 
   # Tests. Sous Linux, pyautogui a besoin d'un affichage : on utilise Xvfb.
@@ -84,7 +88,7 @@ jobs:
   #  - bandit : bloquant — toute constatation de sévérité moyenne ou plus fait échouer
   #    le job (les faux positifs sont annotés « # nosec » avec leur justification dans le code) ;
   #  - pip-audit : informatif — une vulnérabilité publiée dans une dépendance doit être vue,
-  #    pas bloquer une correction sans rapport.
+  #    pas bloquer une correction sans rapport. Le résultat figure dans le résumé du job.
   security:
     name: "Analyse de sécurité"
     runs-on: ubuntu-latest
@@ -96,8 +100,13 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Installer les outils
-        run: python -m pip install bandit pip-audit
+      - name: Installer les outils et les dépendances de l'application
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install bandit==1.9.3 pip-audit==2.10.0
+          # L'audit porte sur l'environnement installé : requirements.txt ne fixe que
+          # des bornes basses (« >= ») et ne dit rien des versions réellement installées.
+          python -m pip install -r requirements.txt
 
       - name: bandit (code)
         run: |
@@ -106,9 +115,79 @@ jobs:
           bandit -r . -ll -x ./tests,./scripts,./.venv,./venv,./build,./dist,./htmlcov \
             -f json -o bandit-report.json
 
-      - name: pip-audit (dépendances déclarées)
+      - name: pip-audit (environnement installé)
         continue-on-error: true
-        run: pip-audit -r requirements.txt --no-deps --desc off
+        run: |
+          # Informatif : le job reste vert, l'étape apparaît en échec si une vulnérabilité
+          # est trouvée ou si l'audit n'a pas pu finir. La liste est affichée ici et
+          # recopiée dans le résumé du job.
+          python -I - <<'PY'
+          import json
+          import os
+          import subprocess
+          import sys
+
+          audit = subprocess.run(
+              [sys.executable, "-m", "pip_audit", "--format=json", "--desc=off",
+               "--progress-spinner=off"],
+              capture_output=True, text=True,
+          )
+          try:
+              dependances = json.loads(audit.stdout or "")["dependencies"]
+          except (json.JSONDecodeError, KeyError, TypeError):
+              dependances = None
+
+          lignes = ["# Audit des dépendances (pip-audit, environnement installé)", ""]
+          probleme = False
+          if dependances is None:
+              lignes += ["pip-audit n'a pas produit de rapport :", "", "```",
+                         (audit.stderr or audit.stdout).strip()[-2000:], "```"]
+              probleme = True
+          else:
+              # Un même avis est publié sous plusieurs identifiants (PYSEC, GHSA, CVE) :
+              # pour un paquet, deux entrées qui en partagent un seul n'en forment qu'une.
+              par_paquet = {}
+              for dep in dependances:
+                  avis = par_paquet.setdefault(dep["name"], [])
+                  for vuln in dep.get("vulns") or []:
+                      identifiants = set(vuln.get("aliases") or [])
+                      if vuln.get("id"):
+                          identifiants.add(vuln["id"])
+                      correctifs = set(vuln.get("fix_versions") or [])
+                      deja_la = next((a for a in avis if a["ids"] & identifiants), None)
+                      if deja_la:
+                          deja_la["ids"] |= identifiants
+                          deja_la["correctifs"] |= correctifs
+                      else:
+                          avis.append({"ids": identifiants, "correctifs": correctifs})
+              concerne = [(nom, avis) for nom, avis in sorted(par_paquet.items()) if avis]
+              nb_avis = sum(len(avis) for _, avis in concerne)
+              lignes += [f"{nb_avis} vulnérabilité(s) connue(s) dans {len(concerne)} paquet(s) "
+                         f"sur {len(dependances)} audité(s).", ""]
+              if concerne:
+                  lignes += ["| Paquet | Version | Vulnérabilité | Correctif |",
+                             "| --- | --- | --- | --- |"]
+                  for nom, avis in concerne:
+                      version = next(d.get("version", "?") for d in dependances if d["name"] == nom)
+                      for a in sorted(avis, key=lambda a: sorted(a["ids"])):
+                          identifiants = sorted(a["ids"]) or ["sans identifiant"]
+                          libelle = identifiants[0]
+                          if len(identifiants) > 1:
+                              libelle += " (" + ", ".join(identifiants[1:]) + ")"
+                          lignes.append(f"| {nom} | {version} | {libelle} "
+                                        f"| {', '.join(sorted(a['correctifs'])) or 'aucun'} |")
+                  probleme = True
+              else:
+                  lignes += ["Aucune vulnérabilité connue dans les versions installées."]
+
+          texte = "\n".join(lignes)
+          print(texte)
+          resume = os.environ.get("GITHUB_STEP_SUMMARY")
+          if resume:
+              with open(resume, "a", encoding="utf-8") as f:
+                  f.write(texte + "\n")
+          sys.exit(1 if probleme else 0)
+          PY
 
       - name: Conserver le rapport bandit
         if: always()
@@ -117,3 +196,70 @@ jobs:
           name: bandit-report
           path: bandit-report.json
           retention-days: 14
+
+  # Le paquet distribué doit s'installer et s'importer : pyproject.toml liste
+  # explicitement les modules (une liste partielle donnait un paquet qui
+  # plantait au premier import manquant).
+  paquet:
+    name: "Paquet (construction, installation, import)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Construire le paquet (sdist, puis roue depuis le sdist)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install build==1.2.2.post1
+          python -m build
+
+      - name: Installer la roue dans un environnement vierge
+        run: |
+          python -m venv "$RUNNER_TEMP/whisp-propre"
+          "$RUNNER_TEMP/whisp-propre/bin/python" -m pip install --upgrade pip
+          "$RUNNER_TEMP/whisp-propre/bin/python" -m pip install dist/*.whl
+
+      - name: Vérifier la cohérence des dépendances (pip check)
+        run: |
+          "$RUNNER_TEMP/whisp-propre/bin/python" -m pip check
+
+      - name: Importer deux modules du paquet, sans rien écrire dans le dépôt
+        env:
+          # L'import de `core` ouvre la base et crée des dossiers de l'utilisateur :
+          # données et dossier personnel sont redirigés vers des dossiers temporaires.
+          WHISP_DATA_DIR: ${{ runner.temp }}/whisp-donnees
+          HOME: ${{ runner.temp }}/whisp-domicile
+          USERPROFILE: ${{ runner.temp }}/whisp-domicile
+        run: |
+          mkdir -p "$WHISP_DATA_DIR" "$HOME" "$RUNNER_TEMP/import-whisp"
+          touch "$RUNNER_TEMP/marque"
+          # Depuis un dossier temporaire, en mode isolé : les modules importés sont
+          # ceux de la roue installée, pas les sources du dépôt.
+          cd "$RUNNER_TEMP/import-whisp"
+          "$RUNNER_TEMP/whisp-propre/bin/python" -I - <<'PY'
+          import os
+
+          import analyse_temps
+          import core.chemins
+
+          # Les modules viennent de l'environnement propre, pas des sources du dépôt
+          racine = os.path.realpath(os.environ["RUNNER_TEMP"])
+          for module in (core.chemins, analyse_temps):
+              chemin = os.path.realpath(module.__file__)
+              assert chemin.startswith(racine), f"module importé hors de l'environnement propre : {chemin}"
+          # Les données vont bien vers le dossier indiqué
+          attendu = os.path.realpath(os.environ["WHISP_DATA_DIR"])
+          assert core.chemins.chemin_donnees("whisp_data.db") == os.path.join(attendu, "whisp_data.db")
+          print("Modules importés depuis", os.path.dirname(os.path.dirname(core.chemins.__file__)))
+          PY
+          # Rien ne doit avoir été écrit dans le dépôt pendant l'import
+          cd "$GITHUB_WORKSPACE"
+          if find . -type f -newer "$RUNNER_TEMP/marque" | grep -q .; then
+            echo "::error::L'import a écrit dans le dépôt :"
+            find . -type f -newer "$RUNNER_TEMP/marque"
+            exit 1
+          fi

@@ -1,0 +1,33 @@
+# Hooks exécutés au moment de « git commit » (fichiers préparés seulement).
+#
+#   pip install -r requirements-dev.txt
+#   pre-commit install
+#
+# Ils reprennent la sélection du job « lint » de la CI (.github/workflows/ci.yml) :
+# erreurs de syntaxe et noms indéfinis, imports et variables inutilisés, « except »
+# nus, clés de dictionnaire dupliquées. Seuls les fichiers préparés pour le commit
+# sont examinés : aucun reformatage en masse du dépôt. Si un hook corrige un
+# fichier, préparez-le de nouveau (git add) avant de recommencer le commit.
+# Les bibliothèques tierces de static/vendor sont exclues : elles ne doivent pas
+# être modifiées, pas même d'un espace ou d'un saut de ligne.
+
+repos:
+  - repo: https://github.com/pycqa/flake8
+    rev: 7.3.0
+    hooks:
+      - id: flake8
+        # Mêmes options que le job « lint » de la CI
+        args:
+          - --count
+          - --select=E9,F63,F7,F821,F822,F823,F401,F841,E722,F601,F811,F824,F632
+          - --show-source
+          - --statistics
+          - --exclude=.venv,venv,.git,__pycache__,build,dist,htmlcov
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+        exclude: ^static/vendor/
+      - id: end-of-file-fixer
+        exclude: ^static/vendor/

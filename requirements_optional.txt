@@ -6,14 +6,22 @@
 #   pip install -r requirements_optional.txt            (tout)
 #   pip install "faster-whisper>=1.0.3" ctranslate2     (moteurs Whisper)
 # Les mêmes groupes existent en « extras » : pip install -e ".[whisper]"
+#   extras : whisper, audio, coqui, vision, optimization, gpu, diagnostics
 # ==============================================================================
 
 # --- Moteurs de reconnaissance Whisper (hors ligne, modèles CTranslate2) -----
-# Nécessitent aussi PyAudio, indisponible pour Python >= 3.13 :
-#   pip install "pyaudio; python_version < '3.13'"
+# Ils écoutent par PyAudio, comme Google Speech : installez aussi le groupe
+# « audio ». Aucun de ces moteurs ne peut être choisi dans l'interface sans lui.
 faster-whisper>=1.0.3
 ctranslate2>=4.0
 huggingface_hub>=0.20
+
+# --- Lecture et moteurs hérités -----------------------------------------------
+# pygame n'est qu'un lecteur de repli pour la synthèse vocale : sounddevice
+# (dépendance de base) suffit. PyAudio n'a pas de paquet pour Python 3.13 et
+# plus ; il n'est donc installé que sur les versions antérieures.
+pygame>=2.5.0
+pyaudio>=0.2.14; python_version < "3.13"
 
 # --- Coqui TTS : voix neurale hors ligne, lourde (torch, plusieurs Go) -------
 # Remplacé avantageusement par Piper, inclus dans les dépendances de base.
@@ -26,9 +34,8 @@ opencv-python>=4.8.0
 # --- Accélération JIT des calculs audio (facultatif, repli automatique) -----
 numba>=0.59.0
 
-# --- GPU NVIDIA (uniquement pour Coqui/Whisper originaux) --------------------
-# torch>=2.0.0
-# torchaudio>=2.0.0
+# --- GPU NVIDIA (détection ; torch pour Coqui et Whisper originaux) ----------
+torch>=2.0.0
 
 # --- Diagnostics -------------------------------------------------------------
 GPUtil>=1.4.0
