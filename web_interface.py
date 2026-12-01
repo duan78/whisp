@@ -626,6 +626,19 @@ def clear_logs():
 
 MOTEURS_STT = ("speechrecognition", "whisper", "vosk", "whisper_ct2", "whisper_french")
 SAUVEGARDES_GARDEES = 10
+
+# Préférences gérées par leurs propres panneaux (réglages de la reconnaissance vocale, choix
+# du moteur) : elles n'apparaissent pas dans le tableau général des préférences et ne s'y
+# modifient pas — une valeur « null » y avait remplacé un réglage numérique.
+CLES_PREFRENCES_INTERNES = ("stt_setting_", "stt_engine_confirme")
+
+
+def _preference_interne(cle):
+    return any(str(cle).startswith(precede) for precede in CLES_PREFRENCES_INTERNES)
+
+
+def _preferences_affichables(preferences):
+    return {cle: valeur for cle, valeur in (preferences or {}).items() if not _preference_interne(cle)}
 NOMS_MOTEURS_STT = {
     "speechrecognition": "Google Speech (en ligne, par lot)",
     "whisper": "OpenAI Whisper API (en ligne)",
@@ -1230,8 +1243,8 @@ def get_preferences_route():
                 "value": value
             })
         
-        # Sinon, récupérer toutes les préférences
-        preferences = get_all_preferences()
+        # Sinon, récupérer toutes les préférences (hors réglages internes)
+        preferences = _preferences_affichables(get_all_preferences())
         return jsonify({
             "success": True,
             "preferences": preferences
@@ -1247,9 +1260,10 @@ def get_preferences_route():
 
 @app.post('/set_preference')
 def set_preference_route():
-    """Définit une préférence utilisateur"""
+    """Définit une préférence utilisateur ; une valeur nulle la supprime"""
     try:
         from config import save_preference
+        from database_manager import delete_user_preference
 
         data = request.get_json()
         key = data.get('key')
@@ -1257,6 +1271,15 @@ def set_preference_route():
         
         if not key:
             return jsonify({"success": False, "error": "Clé de préférence non spécifiée"})
+        if _preference_interne(key):
+            return jsonify({"success": False,
+                            "error": "Ce réglage se fait dans son propre panneau de configuration."})
+        
+        if value is None:
+            # La suppression enregistrait la chaîne « null » : la préférence disparaît vraiment
+            delete_user_preference(key)
+            add_log(f"Préférence '{key}' supprimée", "info")
+            return jsonify({"success": True, "key": key, "value": None})
         
         # Sauvegarder la préférence
         save_preference(key, value)
@@ -1394,7 +1417,7 @@ def get_all_config():
             future_logs = None
 
         # Get results from concurrent operations
-        preferences = future_preferences.result(timeout=5)
+        preferences = _preferences_affichables(future_preferences.result(timeout=5))
         metrics = future_metrics.result(timeout=5)
         errors = future_errors.result(timeout=5)
         if future_logs:
