@@ -4,12 +4,28 @@ Module de commandes de recherche rapide pour l'assistant Whisp
 
 import webbrowser
 import re
+import platform
+import subprocess
 import urllib.parse
 import pyperclip
-import pyautogui
 from input_validation import InputValidator, ValidationError
 
 validator = InputValidator()
+
+def _rechercher_fichier(nom):
+    """Ouvre la recherche de l'Explorateur sur « nom », sous Windows seulement.
+
+    L'Explorateur est appelé avec la requête (`search-ms:`) : la recherche s'ouvre déjà
+    renseignée. L'ancienne méthode pressait Win+F puis saisissait le nom au clavier, sans
+    garde ni vérification — le nom se tapait dans l'application au premier plan dès que
+    la recherche ne s'était pas ouverte."""
+    if platform.system() != "Windows":
+        return f"La recherche de fichiers n'est disponible que sous Windows (fichier « {nom} »)."
+    try:
+        subprocess.Popen(["explorer.exe", f"search-ms:query={nom}"], shell=False)
+    except (OSError, subprocess.SubprocessError) as e:
+        return f"Impossible d'ouvrir la recherche de fichiers : {e}"
+    return f"Recherche de fichier lancée pour : {nom}"
 
 def executer_commande_recherche(texte):
     """Exécute des commandes de recherche rapide"""
@@ -95,11 +111,7 @@ def executer_commande_recherche(texte):
         # Extraire le nom du fichier
         match = re.search(r"(?:fichier|document)\s+(?:nommé|appelé)?\s*[:\"]?(.+?)[\"]?$", texte)
         if match:
-            filename = match.group(1).strip()
-            # Ouvrir la recherche Windows avec le nom du fichier
-            pyautogui.hotkey('win', 'f')
-            pyautogui.typewrite(filename)
-            return f"Recherche de fichier lancée pour : {filename}"
+            return _rechercher_fichier(match.group(1).strip())
         else:
             return "Nom de fichier non spécifié"
     

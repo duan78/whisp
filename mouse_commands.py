@@ -57,6 +57,45 @@ def _unites_defilement(crans):
     """
     return crans * 120 if get_os_type() == "windows" else crans
 
+# Ce qu'une description d'élément sait désigner : une forme et une couleur, ou un texte
+_FORMES = ("bouton", "boutons", "carré", "rectangle", "triangle", "cercle", "rond", "icône", "polygone")
+_COULEURS = ("rouge", "bleu", "vert", "jaune", "orange", "violet", "noir", "blanc", "gris")
+# Mots qui ne décrivent rien : articles, qualificatifs de taille
+_MOTS_VIDES = ("le", "la", "les", "l", "de", "du", "des", "un", "une", "gros", "grosse", "grand", "grande",
+               "petit", "petite", "grands", "grandes", "petits", "petites")
+
+def _est_element_visuel(description):
+    """Vrai si la description ne parle que de forme et de couleur (« bouton rouge »)."""
+    mots = [mot for mot in description.split() if len(mot) > 2 and mot not in _MOTS_VIDES]
+    return bool(mots) and all(mot in _FORMES or mot in _COULEURS for mot in mots)
+
+def _cible(description):
+    """Décompose la description d'un élément en (recherche, texte) : « visuel » avec la
+    description (par ses attributs), « texte » avec le libellé à lire à l'écran, « clic »
+    avec le bouton ; None si rien n'est désigné.
+
+    « clique sur le bouton enregistrer » s'arrêtait à « bouton » : la forme seule était
+    cherchée et le premier rectangle de l'écran recevait le clic. Le texte après
+    « bouton » sert maintenant à retrouver l'élément.
+    """
+    description = description.strip()
+    mots = description.split()
+    if mots[0] in ("bouton", "boutons"):
+        libelle = " ".join(mots[1:])
+        if libelle in ("droit", "gauche"):
+            return "clic", libelle                # « le bouton droit » : un clic droit
+        if libelle and not _est_element_visuel(libelle):
+            return "texte", libelle               # « bouton enregistrer » : le texte du bouton
+        if not libelle:
+            return None
+    return ("visuel" if _est_element_visuel(description) else "texte"), description
+
+def _introuvable(message):
+    """Annonce et renvoie le message : rien n'a été trouvé, aucun clic n'est fait."""
+    from tts_module import ajouter_texte_a_lire
+    ajouter_texte_a_lire(message)
+    return message
+
 
 def executer_commande_souris(texte):
     """Exécute des commandes souris en fonction du texte transcrit"""
@@ -85,12 +124,16 @@ def executer_commande_souris(texte):
         if match:
             element_description = match.group(1).strip()
             if element_description:
-                # Détection améliorée des formes et couleurs
-                if any(forme in element_description for forme in ["bouton", "carré", "rectangle", "triangle", "cercle"]) or \
-                   any(couleur in element_description for couleur in ["rouge", "bleu", "vert", "jaune", "orange", "violet", "noir", "blanc"]):
-                    return cliquer_sur_element_visuel(element_description)
-                else:
-                    return cliquer_sur_element(element_description)
+                cible = _cible(element_description)
+                if cible is None:
+                    return _introuvable("Précisez l'élément : « clique sur le bouton enregistrer ».")
+                recherche, description = cible
+                if recherche == "clic":
+                    mouse.click('right' if description == "droit" else 'left')
+                    return f"Clic {description} effectué"
+                if recherche == "visuel":
+                    return cliquer_sur_element_visuel(description)
+                return cliquer_sur_element(description)
     
     # Patterns pour détecter les commandes de déplacement sur des éléments
     patterns_deplacer_element = [
@@ -111,12 +154,13 @@ def executer_commande_souris(texte):
         if match:
             element_description = match.group(1).strip()
             if element_description:
-                # Détection améliorée des formes et couleurs
-                if any(forme in element_description for forme in ["bouton", "carré", "rectangle", "triangle", "cercle"]) or \
-                   any(couleur in element_description for couleur in ["rouge", "bleu", "vert", "jaune", "orange", "violet", "noir", "blanc"]):
-                    return deplacer_souris_sur_element_visuel(element_description)
-                else:
-                    return deplacer_souris_sur_element(element_description)
+                cible = _cible(element_description)
+                if cible is None or cible[0] == "clic":
+                    return "Précisez l'élément sur lequel déplacer la souris."
+                recherche, description = cible
+                if recherche == "visuel":
+                    return deplacer_souris_sur_element_visuel(description)
+                return deplacer_souris_sur_element(description)
     
     # ===== CONTRÔLE AVANCÉ DE LA SOURIS =====
     if any(cmd in texte for cmd in ["souris en haut à gauche", "déplace souris en haut à gauche", 
@@ -227,15 +271,26 @@ def executer_commande_souris(texte):
             coords = [int(s) for s in texte.split() if s.isdigit()]
             if len(coords) >= 2:
                 current_x, current_y = pyautogui.position()
-                mouse.press('left')
-                pyautogui.moveTo(coords[0], coords[1], duration=0.5)
-                mouse.release('left')
+                # Le bouton est relâché quoi qu'il arrive : une interruption d'urgence
+                # (souris dans un coin de l'écran) le laissait enfoncé
+                try:
+                    mouse.press('left')
+                    pyautogui.moveTo(coords[0], coords[1], duration=0.5)
+                finally:
+                    mouse.release('left')
                 return f"Glisser-déposer de ({current_x},{current_y}) à ({coords[0]},{coords[1]})"
             else:
                 return "Coordonnées non spécifiées pour le glisser-déposer"
         except (OSError, RuntimeError, AttributeError) as e:
             error_handler.log_error(ErrorCategory.INPUT, f"Mouse control error: {e}", ErrorSeverity.MEDIUM)
             return "Erreur lors du glisser-déposer"
+    
+    # « page up » / « page down » : les touches Page précédente / Page suivante, et non trois
+    # crans de molette. Seules ces phrases exactes.
+    elif texte.strip(" .!?") in ("page up", "page down"):
+        precedente = texte.strip(" .!?") == "page up"
+        pyautogui.press('pageup' if precedente else 'pagedown')
+        return f"Touche Page {'précédente' if precedente else 'suivante'} pressée"
     
     # Les variantes "beaucoup" doivent être testées AVANT les variantes
     # génériques : "défile beaucoup vers le bas" contient "défile" et serait
@@ -251,7 +306,7 @@ def executer_commande_souris(texte):
                                      "défiler en bas", "descends la page", "descendre la page",
                                      "fais défiler vers le bas", "faire défiler vers le bas",
                                      "va plus bas", "aller plus bas",
-                                     "page vers le bas", "molette vers le bas", "page down",
+                                     "page vers le bas", "molette vers le bas",
                                      "bas de page", "défiler en bas",
                                      "défilé en bas", "défilement bas", "défilement vers le bas"]) \
             or texte.strip(" .!?") in {"vers le bas", "en bas", "descends", "descendre"}:
@@ -269,7 +324,7 @@ def executer_commande_souris(texte):
                                      "défiler en haut", "monte la page", "monter la page",
                                      "fais défiler vers le haut", "faire défiler vers le haut",
                                      "va plus haut", "aller plus haut",
-                                     "page vers le haut", "molette vers le haut", "page up",
+                                     "page vers le haut", "molette vers le haut",
                                      "haut de page", "défiler en haut",
                                      "défilé en haut", "défilement haut", "défilement vers le haut"]) \
             or texte.strip(" .!?") in {"vers le haut", "en haut", "monte", "monter"}:
@@ -428,59 +483,40 @@ def cliquer_sur_element_visuel(element_description):
 
 def cliquer_sur_element(element_description):
     """
-    Clique sur un élément identifié par sa description
+    Clique sur un élément identifié par le texte de sa description, lu à l'écran par OCR.
+    Le texte doit être trouvé entier : sinon aucun clic n'est fait, et le message le dit.
     """
     print(f"Recherche et clic sur l'élément: {element_description}")
     
     # Vérifier si la description est vide ou trop courte
     if not element_description or len(element_description) < 2:
-        from tts_module import ajouter_texte_a_lire
-        ajouter_texte_a_lire("Description de l'élément trop courte ou vide")
-        return "Description de l'élément trop courte ou vide"
+        return _introuvable("Description de l'élément trop courte ou vide")
     
-    # Essayer plusieurs approches pour trouver l'élément
-    tentatives = [
-        # 1. Description exacte
-        element_description,
-        # 2. Mots clés de la description
-        ' '.join([mot for mot in element_description.split() if len(mot) > 3]),
-        # 3. Premier mot significatif
-        next((mot for mot in element_description.split() if len(mot) > 3), element_description.split()[0] if element_description.split() else element_description)
-    ]
+    coordonnees = localiser_element_ecran(element_description)
     
-    for i, description in enumerate(tentatives):
-        if i > 0 and description == tentatives[i-1] or not description:
-            continue
-            
-        print(f"Tentative {i+1} avec: '{description}'")
-        coordonnees = localiser_element_ecran(description)
+    if coordonnees:
+        x, y = coordonnees
         
-        if coordonnees:
-            x, y = coordonnees
+        # Vérifier si les coordonnées semblent raisonnables
+        screen_width, screen_height = pyautogui.size()
+        if x <= 0 or x >= screen_width or y <= 0 or y >= screen_height:
+            print(f"Coordonnées invalides: ({x}, {y})")
+            return _introuvable(f"Impossible de trouver « {element_description} » à l'écran : aucun clic effectué.")
+        
+        # Déplacer la souris directement vers les coordonnées sans animation
+        pyautogui.moveTo(x, y, duration=0)
             
-            # Vérifier si les coordonnées semblent raisonnables
-            screen_width, screen_height = pyautogui.size()
-            if x <= 0 or x >= screen_width or y <= 0 or y >= screen_height:
-                print(f"Coordonnées invalides: ({x}, {y})")
-                continue
-                
-            # Déplacer la souris directement vers les coordonnées sans animation
-            pyautogui.moveTo(x, y, duration=0)
-                
-            # Effectuer un clic immédiatement
-            mouse.click('left')
-                
-            # Préparer et jouer le feedback après le clic
-            from tts_module import preparer_feedback_court, jouer_feedback_court
-            message_feedback = f"Clic effectué sur {element_description}"
-            preparer_feedback_court(message_feedback)
-            jouer_feedback_court()
+        # Effectuer un clic immédiatement
+        mouse.click('left')
             
-            return f"Clic effectué sur {element_description} aux coordonnées ({x}, {y})"
+        # Préparer et jouer le feedback après le clic
+        from tts_module import preparer_feedback_court, jouer_feedback_court
+        message_feedback = f"Clic effectué sur {element_description}"
+        preparer_feedback_court(message_feedback)
+        jouer_feedback_court()
+        
+        return f"Clic effectué sur {element_description} aux coordonnées ({x}, {y})"
     
     # Élément introuvable : on ne clique nulle part. La recherche « au plus proche »
     # précédente cliquait sur l'élément interactif le plus central de l'écran.
-    
-    from tts_module import ajouter_texte_a_lire
-    ajouter_texte_a_lire(f"Impossible de trouver {element_description}")
-    return f"Impossible de trouver l'élément: {element_description}"
+    return _introuvable(f"Impossible de trouver « {element_description} » à l'écran : aucun clic effectué.")

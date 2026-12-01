@@ -114,6 +114,46 @@ def _ouvrir_application_demarrage(recherches):
     return True
 
 
+def _titre_nomme_l_application(titre, nom_application):
+    """Vrai si le titre de la fenêtre est le nom de l'application, ou l'un de ses mots
+    entiers (« Calculatrice » ; « Courrier » pour « Courrier et Calendrier »). Par simple
+    début de nom, un titre court aurait lancé une autre application."""
+    titre, nom = _normaliser_nom(titre), _normaliser_nom(nom_application)
+    return titre == nom or titre in [_normaliser_nom(mot) for mot in nom_application.split()]
+
+
+def _activer_application_uwp(hwnd, titre):
+    """Ramène au premier plan la fenêtre « hwnd » d'une application du Store (hébergée par
+    ApplicationFrameHost). `explorer.exe shell:AppsFolder\\<identifiant>` active l'instance
+    déjà ouverte au lieu d'en lancer une seconde ; son entrée du menu Démarrer est
+    retrouvée par le titre de la fenêtre. True si la fenêtre passe au premier plan."""
+    import win32gui
+
+    # Titre entier d'abord, puis ses morceaux (« Boîte de réception - Courrier »)
+    segments = [titre] + [segment for segment in re.split(r"\s+[-–—]\s+", titre) if len(segment) >= 3]
+    entrees = [application for application in _applications_demarrage() if "!" in application[1]]
+    for segment in segments:
+        entree = _correspondance_demarrage(segment, entrees)
+        if entree and _titre_nomme_l_application(segment, entree[0]):
+            break
+    else:
+        print(f"Aucune application du menu Démarrer ne correspond à « {titre} »")
+        return False
+    nom, identifiant = entree
+    try:
+        subprocess.Popen(["explorer.exe", f"shell:AppsFolder\\{identifiant}"], shell=False)
+    except (OSError, subprocess.SubprocessError) as e:
+        error_handler.log_error(ErrorCategory.WINDOW_MANAGEMENT, f"Failed to activate Store app: {e}", ErrorSeverity.LOW)
+        return False
+    print(f"Activation de « {nom} » demandée depuis le menu Démarrer")
+    for _ in range(12):
+        time.sleep(0.25)
+        if win32gui.GetForegroundWindow() == hwnd:
+            print(f"Fenêtre activée depuis le menu Démarrer ({nom})")
+            return True
+    return False
+
+
 def basculer_vers_fenetre(recherche, par_titre=True, par_process=True, exact=False, lancer=True,
                           synonymes=()):
     """Active la fenêtre de « recherche », ou la lance (si « lancer ») par son entrée du
@@ -148,6 +188,7 @@ def basculer_vers_fenetre(recherche, par_titre=True, par_process=True, exact=Fal
             for fenetre in fenetres:
                 match_titre = False
                 match_process = False
+                trouvee_par_processus = False
                 
                 if par_titre and fenetre['title']:
                     if exact:
@@ -163,18 +204,18 @@ def basculer_vers_fenetre(recherche, par_titre=True, par_process=True, exact=Fal
                 
                 if match_titre or match_process:
                     fenetre_trouvee = fenetre
+                    trouvee_par_processus = match_process
                     break
             
             # Si une fenêtre correspondante est trouvée, l'activer
             if fenetre_trouvee:
                 hwnd = fenetre_trouvee['hwnd']
-                print(f"Fenêtre trouvée: '{fenetre_trouvee['title']}' ({fenetre_trouvee['process_name']})")
+                process_name = fenetre_trouvee['process_name'].lower()
+                print(f"Fenêtre trouvée: '{fenetre_trouvee['title']}' ({process_name})")
                 
                 # Importer les modules nécessaires
                 import win32gui
                 import win32con
-                import win32api
-                import win32process
                 
                 # Vérifier si la fenêtre est minimisée
                 placement = win32gui.GetWindowPlacement(hwnd)
@@ -183,92 +224,40 @@ def basculer_vers_fenetre(recherche, par_titre=True, par_process=True, exact=Fal
                     print("Restauration de la fenêtre minimisée")
                     win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
                 
-                # Méthode 0: Traitement spécial pour certaines applications problématiques
-                try:
-                    process_name = fenetre_trouvee['process_name'].lower()
-                    
-                    # Traitement spécial pour WhatsApp et ApplicationFrameHost
-                    if "whatsapp" in process_name or "applicationframehost" in process_name:
-                        # Utiliser Win+Numéro pour les applications épinglées à la barre des tâches
-                        # Cette méthode est la plus fiable pour WhatsApp et les applications UWP
-                        try:
-                            print("Tentative avec Win+Numéro pour application spéciale")
-                            
-                            # Définir les constantes pour SendInput
-                            KEYEVENTF_KEYDOWN = 0x0000
-                            KEYEVENTF_KEYUP = 0x0002
-                            VK_LWIN = 0x5B  # Touche Windows gauche
-                            
-                            # Créer une structure d'entrée clavier
-                            class KEYBDINPUT(ctypes.Structure):
-                                _fields_ = [
-                                    ("wVk", ctypes.c_ushort),
-                                    ("wScan", ctypes.c_ushort),
-                                    ("dwFlags", ctypes.c_ulong),
-                                    ("time", ctypes.c_ulong),
-                                    ("dwExtraInfo", ctypes.POINTER(ctypes.c_ulong))
-                                ]
-                            
-                            class INPUT(ctypes.Structure):
-                                _fields_ = [
-                                    ("type", ctypes.c_ulong),
-                                    ("ki", KEYBDINPUT),
-                                    ("padding", ctypes.c_ubyte * 8)
-                                ]
-                            
-                            # Essayer les positions 1 à 9 dans la barre des tâches
-                            for position in range(1, 10):
-                                # Convertir la position en code de touche virtuelle
-                                vk_position = 0x30 + position  # 0x31 = 1, 0x32 = 2, etc.
-                                
-                                # Appuyer sur Win
-                                win_down = INPUT(1, KEYBDINPUT(VK_LWIN, 0, KEYEVENTF_KEYDOWN, 0, None))
-                                ctypes.windll.user32.SendInput(1, ctypes.byref(win_down), ctypes.sizeof(INPUT))
-                                time.sleep(0.1)
-                                
-                                # Appuyer sur le numéro
-                                num_down = INPUT(1, KEYBDINPUT(vk_position, 0, KEYEVENTF_KEYDOWN, 0, None))
-                                ctypes.windll.user32.SendInput(1, ctypes.byref(num_down), ctypes.sizeof(INPUT))
-                                time.sleep(0.1)
-                                
-                                # Relâcher le numéro
-                                num_up = INPUT(1, KEYBDINPUT(vk_position, 0, KEYEVENTF_KEYUP, 0, None))
-                                ctypes.windll.user32.SendInput(1, ctypes.byref(num_up), ctypes.sizeof(INPUT))
-                                time.sleep(0.1)
-                                
-                                # Relâcher Win
-                                win_up = INPUT(1, KEYBDINPUT(VK_LWIN, 0, KEYEVENTF_KEYUP, 0, None))
-                                ctypes.windll.user32.SendInput(1, ctypes.byref(win_up), ctypes.sizeof(INPUT))
-                                time.sleep(0.3)
-                                
-                                # Vérifier si nous sommes sur la bonne fenêtre
-                                active_hwnd = win32gui.GetForegroundWindow()
-                                if active_hwnd == hwnd:
-                                    print(f"Fenêtre activée via Win+{position}")
-                                    return True
-                                
-                                # Si ce n'est pas la bonne fenêtre mais que c'est une fenêtre de la même application
-                                active_app, _, _ = get_active_application()
-                                if active_app.lower() == process_name:
-                                    print(f"Application activée via Win+{position} (fenêtre différente)")
-                                    return True
-                        except Exception as e:
-                            print(f"Erreur Win+Numéro pour application spéciale: {e}")
-                except Exception as e:
-                    print(f"Erreur traitement spécial: {e}")
+                # Déjà au premier plan : rien à envoyer. Pour une application demandée par
+                # son nom, une autre fenêtre du même processus suffit (sauf pour celles du
+                # Store : ApplicationFrameHost les héberge toutes).
+                if win32gui.GetForegroundWindow() == hwnd:
+                    print("Fenêtre déjà au premier plan")
+                    return True
+                if trouvee_par_processus and process_name != "applicationframehost" \
+                        and get_active_application()[0] == process_name:
+                    print("Application déjà au premier plan")
+                    return True
+                
+                # Application du Store : l'activer par son entrée du menu Démarrer, puis
+                # passer aux méthodes générales si elle n'est pas au premier plan. L'ancienne
+                # « Méthode 0 » envoyait Win+1 à Win+9 : elle ouvrait jusqu'à neuf
+                # applications épinglées et annonçait la réussite dès que l'une d'elles
+                # avait pour hôte ApplicationFrameHost, comme toutes les applications du Store.
+                if process_name == "applicationframehost":
+                    if _activer_application_uwp(hwnd, fenetre_trouvee['title']):
+                        return True
                 
                 # Méthode 1: Utiliser SetForegroundWindow directement avec contournement des restrictions
+                # Le délai de verrouillage du premier plan et l'attache des threads sont
+                # restaurés dans un finally : une erreur de SetForegroundWindow les laissait
+                # en place (le délai système restait à 0).
+                SPI_GETFOREGROUNDLOCKTIMEOUT = 0x2000
+                SPI_SETFOREGROUNDLOCKTIMEOUT = 0x2001
+                SPIF_SENDCHANGE = 0x2
+                original_timeout = None
                 try:
                     print("Tentative avec SetForegroundWindow")
                     # Obtenir le PID du processus
                     pid = fenetre_trouvee['pid']
                     
                     # Contourner les restrictions de sécurité de Windows
-                    # Définir les constantes nécessaires
-                    SPI_GETFOREGROUNDLOCKTIMEOUT = 0x2000
-                    SPI_SETFOREGROUNDLOCKTIMEOUT = 0x2001
-                    SPIF_SENDCHANGE = 0x2
-                    
                     # Sauvegarder le timeout actuel
                     timeout_buffer = ctypes.c_ulong()
                     ctypes.windll.user32.SystemParametersInfoW(SPI_GETFOREGROUNDLOCKTIMEOUT, 0, 
@@ -310,22 +299,15 @@ def basculer_vers_fenetre(recherche, par_titre=True, par_process=True, exact=Fal
                     else:
                         attached = False
                     
-                    # Essayer SetForegroundWindow
-                    result = win32gui.SetForegroundWindow(hwnd)
-                    
-                    # Détacher notre thread si nécessaire
-                    if attached:
-                        try:
-                            ctypes.windll.user32.AttachThreadInput(current_thread_id, foreground_thread_id, False)
-                        except (OSError, AttributeError) as e:
-                            error_handler.log_error(ErrorCategory.WINDOW_MANAGEMENT, f"Failed to detach thread input: {e}", ErrorSeverity.LOW)
-                    
-                    # Restaurer le timeout original
+                    # Essayer SetForegroundWindow, puis détacher notre thread quoi qu'il arrive
                     try:
-                        ctypes.windll.user32.SystemParametersInfoW(SPI_SETFOREGROUNDLOCKTIMEOUT, 0,
-                                                                 ctypes.c_ulong(original_timeout), SPIF_SENDCHANGE)
-                    except (OSError, AttributeError) as e:
-                        error_handler.log_error(ErrorCategory.WINDOW_MANAGEMENT, f"Failed to restore foreground timeout: {e}", ErrorSeverity.LOW)
+                        result = win32gui.SetForegroundWindow(hwnd)
+                    finally:
+                        if attached:
+                            try:
+                                ctypes.windll.user32.AttachThreadInput(current_thread_id, foreground_thread_id, False)
+                            except (OSError, AttributeError) as e:
+                                error_handler.log_error(ErrorCategory.WINDOW_MANAGEMENT, f"Failed to detach thread input: {e}", ErrorSeverity.LOW)
                     
                     time.sleep(0.2)
                     
@@ -336,6 +318,14 @@ def basculer_vers_fenetre(recherche, par_titre=True, par_process=True, exact=Fal
                         return True
                 except Exception as e:
                     print(f"Erreur SetForegroundWindow: {e}")
+                finally:
+                    # Restaurer le timeout original
+                    if original_timeout is not None:
+                        try:
+                            ctypes.windll.user32.SystemParametersInfoW(SPI_SETFOREGROUNDLOCKTIMEOUT, 0,
+                                                                     ctypes.c_ulong(original_timeout), SPIF_SENDCHANGE)
+                        except (OSError, AttributeError) as e:
+                            error_handler.log_error(ErrorCategory.WINDOW_MANAGEMENT, f"Failed to restore foreground timeout: {e}", ErrorSeverity.LOW)
                 
                 # Méthode 2: Utiliser SwitchToThisWindow
                 try:
@@ -353,6 +343,8 @@ def basculer_vers_fenetre(recherche, par_titre=True, par_process=True, exact=Fal
                     print(f"Erreur SwitchToThisWindow: {e}")
                 
                 # Méthode 3: Utiliser BringWindowToTop avec technique avancée
+                # L'attache des threads est défaite dans un finally, quoi qu'il arrive.
+                attached = False
                 try:
                     print("Tentative avec BringWindowToTop et technique avancée")
                     
@@ -364,7 +356,6 @@ def basculer_vers_fenetre(recherche, par_titre=True, par_process=True, exact=Fal
                     current_thread_id = ctypes.windll.kernel32.GetCurrentThreadId()
                     
                     # Attacher notre thread au thread de la fenêtre cible
-                    attached = False
                     if target_thread_id != current_thread_id:
                         try:
                             attached = ctypes.windll.user32.AttachThreadInput(current_thread_id, target_thread_id, True)
@@ -377,35 +368,15 @@ def basculer_vers_fenetre(recherche, par_titre=True, par_process=True, exact=Fal
                     except (OSError, AttributeError) as e:
                         error_handler.log_error(ErrorCategory.WINDOW_MANAGEMENT, f"Failed to allow set foreground: {e}", ErrorSeverity.LOW)
                     
-                    # Mettre la fenêtre au premier plan avec plusieurs techniques
-                    try:
-                        # S'assurer que la fenêtre est visible
-                        win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
-                        
-                        # Forcer la fenêtre au premier plan
-                        win32gui.BringWindowToTop(hwnd)
-                        
-                        # Simuler un clic sur la barre de titre (technique alternative)
-                        left, top, right, bottom = win32gui.GetWindowRect(hwnd)
-                        title_x = left + (right - left) // 2
-                        title_y = top + 10  # Position approximative de la barre de titre
-                        
-                        # Sauvegarder la position actuelle de la souris
-                        old_pos = win32api.GetCursorPos()
-                        
-                        # Déplacer la souris et simuler un clic
-                        win32api.SetCursorPos((title_x, title_y))
-                        win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
-                        win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
-                        
-                        # Restaurer la position de la souris
-                        win32api.SetCursorPos(old_pos)
-
-                        # Essayer SetForegroundWindow après le clic
-                        win32gui.SetForegroundWindow(hwnd)
-                    except (OSError, AttributeError) as e:
-                        error_handler.log_error(ErrorCategory.WINDOW_MANAGEMENT, f"Error simulating click: {e}", ErrorSeverity.LOW)
-                    
+                    # Mettre la fenêtre au premier plan. Le clic de souris qui accompagnait
+                    # ces appels est retiré : porté aux coordonnées de la barre de titre de la
+                    # cible, il atteignait la fenêtre placée devant elle.
+                    win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
+                    win32gui.BringWindowToTop(hwnd)
+                    win32gui.SetForegroundWindow(hwnd)
+                except Exception as e:
+                    print(f"Erreur BringWindowToTop: {e}")
+                finally:
                     # Détacher notre thread si nécessaire
                     if attached:
                         try:
@@ -413,15 +384,13 @@ def basculer_vers_fenetre(recherche, par_titre=True, par_process=True, exact=Fal
                         except (OSError, AttributeError) as e:
                             error_handler.log_error(ErrorCategory.WINDOW_MANAGEMENT, f"Failed to detach thread input: {e}", ErrorSeverity.LOW)
                     
-                    time.sleep(0.2)
-                    
-                    # Vérifier si la fenêtre est maintenant active
-                    active_hwnd = win32gui.GetForegroundWindow()
-                    if active_hwnd == hwnd:
-                        print("Fenêtre activée avec BringWindowToTop et technique avancée")
-                        return True
-                except Exception as e:
-                    print(f"Erreur BringWindowToTop: {e}")
+                time.sleep(0.2)
+                
+                # Vérifier si la fenêtre est maintenant active
+                active_hwnd = win32gui.GetForegroundWindow()
+                if active_hwnd == hwnd:
+                    print("Fenêtre activée avec BringWindowToTop et technique avancée")
+                    return True
                 
                 # Méthode 4: Utiliser PostMessage pour envoyer un message d'activation
                 try:
@@ -443,114 +412,13 @@ def basculer_vers_fenetre(recherche, par_titre=True, par_process=True, exact=Fal
                 except Exception as e:
                     print(f"Erreur PostMessage: {e}")
                 
-                # Méthode 5: Cliquer sur la barre de titre de la fenêtre
-                try:
-                    print("Tentative avec clic sur la barre de titre")
-                    # Obtenir les coordonnées de la fenêtre
-                    left, top, width, height = fenetre_trouvee['position']
-                    
-                    if width > 0 and height > 0:
-                        # Sauvegarder la position actuelle de la souris
-                        current_x, current_y = pyautogui.position()
-                        
-                        # Calculer la position de la barre de titre (plus précis que le centre)
-                        title_x = left + (width // 2)
-                        title_y = top + 15  # Environ 15 pixels depuis le haut
-                        
-                        # Utiliser SetCursorPos et mouse_event (plus discret que pyautogui)
-                        ctypes.windll.user32.SetCursorPos(title_x, title_y)
-                        time.sleep(0.1)
-                        
-                        # Simuler un clic gauche
-                        ctypes.windll.user32.mouse_event(
-                            0x0002,  # MOUSEEVENTF_LEFTDOWN
-                            0, 0, 0, 0
-                        )
-                        time.sleep(0.05)
-                        ctypes.windll.user32.mouse_event(
-                            0x0004,  # MOUSEEVENTF_LEFTUP
-                            0, 0, 0, 0
-                        )
-                        
-                        time.sleep(0.1)
-                        
-                        # Restaurer la position de la souris
-                        ctypes.windll.user32.SetCursorPos(current_x, current_y)
-                        
-                        # Vérifier si la fenêtre est maintenant active
-                        active_hwnd = win32gui.GetForegroundWindow()
-                        if active_hwnd == hwnd:
-                            print("Fenêtre activée avec clic sur la barre de titre")
-                            return True
-                except Exception as e:
-                    print(f"Erreur clic sur la barre de titre: {e}")
-                
-                # La navigation à l'aveugle dans la barre des tâches (Win+T puis Tab et
-                # Entrée, jusqu'à dix fois) a été retirée : Entrée y ouvre n'importe quelle
-                # application épinglée ou fichier récent.
+                # Aucun repli par entrée simulée : ils agissent sur la fenêtre au premier
+                # plan, pas sur la cible. Un clic aux coordonnées de la barre de titre de la
+                # cible atteint la fenêtre placée devant elle ; Alt+Espace ouvre le menu
+                # système de la fenêtre au premier plan (et « M » la déplace) ; Alt+Tab passe
+                # à la fenêtre précédente, quelle qu'elle soit. L'échec est annoncé tel quel.
 
-                # Méthode 7: Utiliser Alt+Espace puis R (Restaurer) ou M (Déplacer)
-                try:
-                    print("Tentative avec Alt+Espace (menu système)")
-                    
-                    # Appuyer sur Alt+Espace pour ouvrir le menu système
-                    pyautogui.hotkey('alt', 'space')
-                    time.sleep(0.1)
-                    
-                    # Appuyer sur R pour Restaurer
-                    pyautogui.press('r')
-                    time.sleep(0.2)
-                    
-                    # Vérifier si la fenêtre est maintenant active
-                    active_hwnd = win32gui.GetForegroundWindow()
-                    if active_hwnd == hwnd:
-                        print("Fenêtre activée via Alt+Espace, R")
-                        return True
-                    
-                    # Si ça n'a pas fonctionné, essayer avec M pour Déplacer
-                    pyautogui.hotkey('alt', 'space')
-                    time.sleep(0.1)
-                    pyautogui.press('m')
-                    time.sleep(0.1)
-                    
-                    # Appuyer sur une flèche puis Entrée pour confirmer
-                    pyautogui.press('right')
-                    time.sleep(0.1)
-                    pyautogui.press('enter')
-                    time.sleep(0.2)
-                    
-                    # Vérifier si la fenêtre est maintenant active
-                    active_hwnd = win32gui.GetForegroundWindow()
-                    if active_hwnd == hwnd:
-                        print("Fenêtre activée via Alt+Espace, M")
-                        return True
-                except Exception as e:
-                    print(f"Erreur Alt+Espace: {e}")
-                
-                # Si toutes les méthodes ont échoué mais que nous avons trouvé la fenêtre
                 print("Fenêtre trouvée mais impossible de l'activer avec les méthodes directes")
-                
-                # Dernière tentative: utiliser Alt+Tab une seule fois
-                try:
-                    print("Tentative avec Alt+Tab simple")
-                    # Simuler Alt+Tab une seule fois
-                    pyautogui.hotkey('alt', 'tab')
-                    time.sleep(0.2)
-                    
-                    # Vérifier si nous sommes sur la bonne fenêtre ou application
-                    active_hwnd = win32gui.GetForegroundWindow()
-                    if active_hwnd == hwnd:
-                        print("Fenêtre activée via Alt+Tab simple")
-                        return True
-                    
-                    # Vérifier si nous sommes sur une fenêtre de la même application
-                    active_app, _, _ = get_active_application()
-                    if active_app.lower() == fenetre_trouvee['process_name'].lower():
-                        print("Application activée via Alt+Tab simple (fenêtre différente)")
-                        return True
-                except Exception as e:
-                    print(f"Erreur Alt+Tab simple: {e}")
-                
                 return False
             
             # Si aucune fenêtre n'est trouvée, essayer d'ouvrir l'application

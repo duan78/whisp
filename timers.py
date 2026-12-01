@@ -8,7 +8,8 @@ l'interface web. Les minuteurs vivent dans le processus : arrêter l'assistant l
 Commandes reconnues par executer_commande : « minuteur de 5 minutes », « minuteur pour
 les pâtes de 8 minutes », « annule le minuteur », « combien de temps reste-t-il »,
 « lance un pomodoro (de 45 minutes) », « lance le chronomètre », « arrête le
-chronomètre », « temps du chronomètre ».
+chronomètre », « temps du chronomètre », « lance une pause de 5 minutes », « stoppe
+la pause ».
 """
 
 import datetime
@@ -24,12 +25,23 @@ _compteur = itertools.count(1)
 _chrono = {"depart": None, "cumul": datetime.timedelta(0)}
 
 _RE_MINUTEUR = re.compile(r"\bminuteurs?\b", re.IGNORECASE)
-_RE_PAUSE = re.compile(r"\bpauses?\b", re.IGNORECASE)
+# Une pause ne lance un minuteur que si elle est demandée : « pause », « pause de 5 minutes »,
+# « lance une pause ». Reconnue par son seul mot, « mets la vidéo en pause » répondait
+# « Quelle durée ? » et « stoppe la pause » annulait tous les minuteurs.
+_RE_PAUSE_DEMANDEE = re.compile(
+    r"^(?:(?:lance[r]?|d[ée]marre[r]?|commence[r]?|mets|mettre|programme[r]?|fais|faire|prends|prendre"
+    r"|une?|la)\s+)*pauses?\b", re.IGNORECASE)
+_RE_ARRET_PAUSE = re.compile(
+    r"^(?:annul\w*|arr[eê]t\w*|stop\w*|supprim\w*|abandonn\w*)\s+(?:la\s+|le\s+|mon\s+|ma\s+|une?\s+)?pauses?\b",
+    re.IGNORECASE)
 _RE_ANNULATION = re.compile(r"\b(?:annul\w*|arr[eê]t\w*|stop\w*|supprim\w*|abandonn\w*)\b", re.IGNORECASE)
 _RE_ETAT = re.compile(
     r"temps\s+restant|combien\s+de\s+temps\s+(?:reste|il\s+reste|encore|pour\s+le)"
-    r"|\bo[uù]\s+en\s+est|\breste[-t\s]+(?:il|t-il)|\bminuteur\b[^.]*\breste\b|\bpomodoro\b[^.]*\breste\b",
+    r"|\breste[-t\s]+(?:il|t-il)|\bminuteur\b[^.]*\breste\b|\bpomodoro\b[^.]*\breste\b",
     re.IGNORECASE)
+# « où en est … » ne questionne les minuteurs que si l'un d'eux est nommé : seul, tout
+# « où en est la réunion » répondait « Aucun minuteur en cours ».
+_RE_OU_EN_EST = re.compile(r"\bo[uù]\s+en\s+est", re.IGNORECASE)
 # Prépositions qui relient le nom du minuteur à sa durée ; les articles restent (« les pâtes »)
 _RE_MOTS_DE_LIAISON = re.compile(
     r"^(?:pour|de|du|des|d['’]|à)(?:\s+|$)|^(?:d['’])|\s+(?:de|du|des|d['’]|à|pour)$")
@@ -142,11 +154,13 @@ def executer_commande(texte):
     texte_l = texte.lower()
     chrono = "chronom" in texte_l
     pomodoro = "pomodoro" in texte_l
-    minuteur = _RE_MINUTEUR.search(texte_l) or _RE_PAUSE.search(texte_l)
+    pause = _RE_PAUSE_DEMANDEE.match(texte_l) or _RE_ARRET_PAUSE.match(texte_l)
+    minuteur = _RE_MINUTEUR.search(texte_l) or pause
     annulation = _RE_ANNULATION.search(texte_l)
+    etat = _RE_ETAT.search(texte_l) or (minuteur and _RE_OU_EN_EST.search(texte_l))
     if not (chrono or pomodoro or minuteur):
         # « combien de temps reste-t-il ? » : question de minuteur, même sans le mot
-        return _message_etat() if _RE_ETAT.search(texte_l) else None
+        return _message_etat() if etat else None
 
     # ---------------------------------------------------------- chronomètre
     if chrono:
@@ -154,7 +168,7 @@ def executer_commande(texte):
             ecoule = arreter_chrono()
             return (f"Chronomètre arrêté : {decrire_duree(ecoule)}." if ecoule is not None
                     else "Le chronomètre n'est pas démarré.")
-        if _RE_ETAT.search(texte_l) or "temps" in texte_l or "écoul" in texte_l or "ecoul" in texte_l:
+        if etat or "temps" in texte_l or "écoul" in texte_l or "ecoul" in texte_l:
             ecoule = ecoule_chrono()
             return (f"Le chronomètre affiche {decrire_duree(ecoule)}." if ecoule is not None
                     else "Le chronomètre n'est pas démarré.")
@@ -170,7 +184,7 @@ def executer_commande(texte):
             if not annules:
                 return "Aucun pomodoro en cours."
             return "Pomodoro annulé." if len(annules) == 1 else f"{len(annules)} pomodoros annulés."
-        if _RE_ETAT.search(texte_l):
+        if etat:
             en_cours_pomodoro = en_cours("pomodoro")
             if not en_cours_pomodoro:
                 return "Aucun pomodoro en cours."
@@ -182,21 +196,28 @@ def executer_commande(texte):
                 f"Il se terminera à {decrire_heure(fiche['fin'])}.")
 
     # ---------------------------------------------------------- minuteur et pause
+    de_pause = bool(pause) and not _RE_MINUTEUR.search(texte_l)
     if annulation:
+        if de_pause:
+            # « stoppe la pause » : le minuteur de pause seulement, jamais les autres
+            annules = annuler(genre="pause")
+            if not annules:
+                return "Aucune pause en cours."
+            return "Pause annulée." if len(annules) == 1 else f"{len(annules)} pauses annulées."
         annules = annuler()
         if not annules:
             return "Aucun minuteur en cours."
         return "Minuteur annulé." if len(annules) == 1 else f"{len(annules)} minuteurs annulés."
-    if _RE_ETAT.search(texte_l) and not parse_duree(texte_l)[0]:
+    if etat and not parse_duree(texte_l)[0]:
         return _message_etat()
 
     duree, debut, fin = parse_duree(texte)
     if not duree:
         return "Quelle durée ? Dites par exemple « minuteur de 5 minutes »."
-    if "pause" in texte_l and not _RE_MINUTEUR.search(texte_l):
-        nom = "pause"
-    else:
-        nom = _nettoyer_nom(texte[minuteur.end():debut])
+    if de_pause:
+        fiche = programmer(duree, nom="pause", genre="pause")
+        return f"Minuteur « pause » démarré. Il sonnera à {decrire_heure(fiche['fin'])}."
+    nom = _nettoyer_nom(texte[minuteur.end():debut])
     fiche = programmer(duree, nom=nom)
     sujet = f"« {nom} »" if nom else f"de {decrire_duree(duree)}"
     return f"Minuteur {sujet} démarré. Il sonnera à {decrire_heure(fiche['fin'])}."

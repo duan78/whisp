@@ -8,6 +8,7 @@ import os
 import io
 import base64
 import json
+import unicodedata
 import pyautogui
 import re
 import requests
@@ -118,21 +119,16 @@ def decrire_contexte_ecran():
 
 def localiser_element_ecran(element_description):
     """
-    Localise un élément sur l'écran en fonction de sa description
-    et retourne ses coordonnées (x, y)
+    Localise un élément sur l'écran d'après le texte de sa description
+    et retourne ses coordonnées (x, y), ou None si ce texte n'est pas lu à l'écran.
     """
     print(f"Recherche de l'élément: {element_description}")
     
     # Capturer l'écran
     image = capture_ecran()
     
-    # Obtenir les dimensions de l'écran
-    screen_width, screen_height = pyautogui.size()
-    print(f"Dimensions de l'écran: {screen_width}x{screen_height}")
-    
     # Utiliser OCR pour trouver du texte
     try:
-        import pytesseract
         from PIL import ImageEnhance
         
         # Améliorer le contraste de l'image pour une meilleure reconnaissance
@@ -142,134 +138,59 @@ def localiser_element_ecran(element_description):
         # Utiliser OCR pour trouver du texte
         text_data = pytesseract.image_to_data(enhanced_image, lang='fra', output_type=pytesseract.Output.DICT)
         
-        # Rechercher des correspondances avec la description
-        element_words = element_description.lower().split()
-        best_match = None
-        best_match_score = 0
-        
-        for i, text in enumerate(text_data['text']):
-            if text.strip():
-                text_lower = text.lower()
-                # Calculer un score de correspondance simple
-                score = sum(1 for word in element_words if word in text_lower)
-                if score > best_match_score:
-                    best_match_score = score
-                    x = text_data['left'][i] + text_data['width'][i] // 2
-                    y = text_data['top'][i] + text_data['height'][i] // 2
-                    best_match = (x, y)
-        
-        if best_match and best_match_score >= len(element_words) / 2:
-            print(f"Élément trouvé par OCR aux coordonnées: {best_match}")
-            return best_match
+        coordonnees = _zone_texte_ocr(text_data, element_description)
+        if coordonnees:
+            print(f"Élément trouvé par OCR aux coordonnées: {coordonnees}")
+            return coordonnees
     except Exception as e:
         print(f"OCR non disponible ou erreur: {e}")
     
-    # Si OCR échoue, essayer avec OpenCV pour détecter des éléments visuels
-    try:
-        # Vérifier si OpenCV est disponible
-        try:
-            import cv2
-            import numpy as np
-            cv2_available = True
-        except ImportError:
-            print("Module OpenCV (cv2) non installé. Utilisez 'pip install opencv-python' pour l'installer.")
-            cv2_available = False
-            return None
-        
-        if not cv2_available:
-            return None
-            
-        # Convertir l'image PIL en format OpenCV
-        img = np.array(image)
-        img = cv2.cvtColor(img, cv2.COLOR_RGB2BGR)
-        
-        # Convertir en niveaux de gris
-        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-        
-        # 1. Détection des contours (pour les boutons, zones cliquables)
-        # Utiliser une méthode adaptative pour mieux gérer les variations de luminosité
-        adaptive_thresh = cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, 
-                                               cv2.THRESH_BINARY_INV, 11, 2)
-        contours, _ = cv2.findContours(adaptive_thresh, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        
-        # Filtrer les contours par taille et forme
-        ui_contours = []
-        for cnt in contours:
-            area = cv2.contourArea(cnt)
-            if 100 < area < 50000:  # Filtrer par taille
-                # Calculer le ratio largeur/hauteur pour identifier les éléments d'interface
-                x, y, w, h = cv2.boundingRect(cnt)
-                aspect_ratio = float(w) / h if h > 0 else 0
-                
-                # Les éléments d'interface ont souvent un ratio largeur/hauteur entre 1:3 et 5:1
-                if 0.3 < aspect_ratio < 5:
-                    ui_contours.append((cnt, x, y, w, h))
-        
-        # 2. Détection des éléments d'interface spécifiques
-        # Détecter les rectangles (boutons, zones de texte, etc.)
-        rectangles = []
-        for cnt, x, y, w, h in ui_contours:
-            # Approximer le contour pour détecter les formes rectangulaires
-            epsilon = 0.04 * cv2.arcLength(cnt, True)
-            approx = cv2.approxPolyDP(cnt, epsilon, True)
-            
-            # Les rectangles ont généralement 4 sommets
-            if len(approx) == 4:
-                rectangles.append((x, y, w, h))
-        
-        # 3. Détection des éléments actifs (zones plus claires/colorées)
-        # Appliquer un filtre de détection de bords pour trouver les éléments saillants
-        edges = cv2.Canny(img, 50, 150)
-        
-        # Dilater les bords pour connecter les lignes proches
-        kernel = np.ones((3, 3), np.uint8)
-        dilated_edges = cv2.dilate(edges, kernel, iterations=1)
-        
-        # Trouver les contours des éléments saillants
-        edge_contours, _ = cv2.findContours(dilated_edges, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        edge_contours = [cnt for cnt in edge_contours if cv2.contourArea(cnt) > 100]
-        
-        # 4. Combiner les résultats et sélectionner le meilleur candidat
-        all_elements = []
-        
-        # Ajouter les rectangles détectés
-        for x, y, w, h in rectangles:
-            center_x = x + w // 2
-            center_y = y + h // 2
-            all_elements.append((center_x, center_y, w * h))  # Coordonnées et taille
-        
-        # Ajouter les contours d'interface
-        for cnt, x, y, w, h in ui_contours:
-            center_x = x + w // 2
-            center_y = y + h // 2
-            all_elements.append((center_x, center_y, w * h))
-        
-        # Ajouter les éléments saillants
-        for cnt in edge_contours:
-            M = cv2.moments(cnt)
-            if M["m00"] != 0:
-                center_x = int(M["m10"] / M["m00"])
-                center_y = int(M["m01"] / M["m00"])
-                area = cv2.contourArea(cnt)
-                all_elements.append((center_x, center_y, area))
-        
-        if all_elements:
-            # Obtenir les dimensions de l'écran
-            screen_width, screen_height = pyautogui.size()
-            screen_center_x, screen_center_y = screen_width // 2, screen_height // 2
-            
-            # Trouver l'élément le plus proche du centre de l'écran
-            # Pondérer par la distance et la taille (préférer les éléments plus grands et plus centraux)
-            best_element = min(all_elements, 
-                              key=lambda e: (((e[0] - screen_center_x) ** 2 + (e[1] - screen_center_y) ** 2) ** 0.5) / (e[2] ** 0.3))
-            
-            cX, cY = best_element[0], best_element[1]
-            print(f"Élément visuel trouvé aux coordonnées: ({cX}, {cY})")
-            return (cX, cY)
-    except Exception as e:
-        print(f"Erreur lors de la détection visuelle: {e}")
-    
+    # L'ancien repli prenait, par OpenCV, le contour d'interface le plus central de
+    # l'écran sans tenir compte de la description : le clic portait sur un élément
+    # quelconque. La description désigne un texte : non lu, l'élément n'est pas trouvé.
     print("Élément non trouvé sur l'écran")
+    return None
+
+# Mots qui ne décrivent pas l'élément : articles, prépositions, qualificatifs de taille
+_MOTS_VIDES = frozenset(("le", "la", "les", "l", "d", "de", "du", "des", "un", "une", "au", "aux", "à", "a",
+                         "et", "ou", "sur", "dans", "en", "gros", "grosse", "grand", "grande", "petit",
+                         "petite", "grands", "grandes", "petits", "petites"))
+
+def _normaliser_mot(texte):
+    """Minuscules, sans accents ni ponctuation : « Enregistrer » → « enregistrer »."""
+    sans_accents = "".join(c for c in unicodedata.normalize("NFKD", texte) if not unicodedata.combining(c))
+    return re.sub(r"[^\w]", "", sans_accents.lower())
+
+def _zone_texte_ocr(text_data, description):
+    """Centre de la zone où l'OCR lit, sur une même ligne, tous les mots de la description ;
+    None si la description n'y est pas entière. « Enregistrer sous » ne doit pas tomber
+    sur le premier « Enregistrer » de l'écran."""
+    mots = [mot for mot in (_normaliser_mot(m) for m in description.lower().split())
+            if len(mot) >= 2 and mot not in _MOTS_VIDES]
+    if not mots:
+        return None
+    
+    lignes = {}     # (bloc, paragraphe, ligne) → rangs des mots qui la composent
+    for i, texte in enumerate(text_data['text']):
+        if texte.strip():
+            lignes.setdefault((text_data['block_num'][i], text_data['par_num'][i], text_data['line_num'][i]), []).append(i)
+    
+    for rangs in lignes.values():
+        lus = [_normaliser_mot(text_data['text'][i]) for i in rangs]
+        trouves = []
+        for mot in mots:
+            # Mot entier ; à partir de quatre lettres, ses formes fléchies (« annule » → « Annuler »)
+            candidats = [i for i, lu in zip(rangs, lus)
+                         if lu and (lu == mot or (len(mot) >= 4 and lu.startswith(mot)))]
+            if not candidats:
+                break
+            trouves.append(candidats[0])
+        if len(trouves) == len(mots):
+            gauche = min(text_data['left'][i] for i in trouves)
+            haut = min(text_data['top'][i] for i in trouves)
+            droite = max(text_data['left'][i] + text_data['width'][i] for i in trouves)
+            bas = max(text_data['top'][i] + text_data['height'][i] for i in trouves)
+            return (gauche + droite) // 2, (haut + bas) // 2
     return None
     
 def detecter_elements_interactifs(image):
@@ -297,9 +218,11 @@ def detecter_elements_interactifs(image):
         # Liste pour stocker les éléments détectés
         elements = []
         
-        # Utiliser les fonctions spécialisées pour détecter les formes et couleurs
-        elements += detecter_formes_geometriques(img)
-        elements += detecter_elements_par_couleur(img)
+        # Utiliser les fonctions spécialisées pour détecter les formes et couleurs. Elles
+        # décrivent chaque élément en six valeurs (…, score, info) : ici cinq, comme les
+        # autres, sinon le consommateur échouait à les dépaqueter.
+        elements += [element[:5] for element in detecter_formes_geometriques(img)]
+        elements += [element[:5] for element in detecter_elements_par_couleur(img)]
         
         # 1. Détection des boutons et zones cliquables
         # Convertir en HSV pour mieux détecter les couleurs distinctives des éléments d'interface
@@ -677,15 +600,35 @@ def localiser_element_par_attributs(attributs):
                     attr_dict["couleur"] = mot
                 elif mot in formes:
                     attr_dict["forme"] = mot
+                elif mot not in _MOTS_VIDES:
+                    # Un mot qui n'est ni une couleur ni une forme (« bouton enregistrer »)
+                    # désigne un texte, que les formes ne savent pas lire : sans lui, le
+                    # premier rectangle de l'écran recevait le clic.
+                    print(f"« {mot} » n'est ni une couleur ni une forme : élément non trouvé par attributs")
+                    return None
+            if not attr_dict:
+                return None
             
             attributs = attr_dict
         
         # Capture de l'écran
         image = capture_ecran()
         
+        try:
+            import cv2
+            import numpy as np
+        except ImportError:
+            print("Module OpenCV (cv2) non installé. Utilisez 'pip install opencv-python' pour l'installer.")
+            return None
+        
+        # Convertir l'image PIL en format OpenCV. OpenCV travaille en BVR : l'image de PIL
+        # est en RVB, et sans conversion le rouge était lu comme du bleu (« clique sur le
+        # bouton rouge » cliquait sur du bleu).
+        img = cv2.cvtColor(np.array(image), cv2.COLOR_RGB2BGR)
+        
         # Obtenir tous les éléments détectés
-        elements_formes = detecter_formes_geometriques(np.array(image))
-        elements_couleurs = detecter_elements_par_couleur(np.array(image))
+        elements_formes = detecter_formes_geometriques(img)
+        elements_couleurs = detecter_elements_par_couleur(img)
         
         # Combiner les éléments
         tous_elements = elements_formes + elements_couleurs

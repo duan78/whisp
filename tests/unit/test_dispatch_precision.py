@@ -73,11 +73,21 @@ class TestClavier:
             assert "Aucune application de visioconférence" in resultat, phrase
         assert raccourcis == []
 
-    def test_l_application_nommee_est_utilisee(self, clavier_simule):
+    def test_l_application_nommee_au_premier_plan_est_utilisee(self, clavier_simule):
         touches, raccourcis = clavier_simule
-        clavier.executer_commande_clavier("couper le micro dans teams")
+        teams = dict(BUREAU, app_name="msteams", window_title="Réunion - Microsoft Teams", is_teams=True)
+        with patch.object(clavier, "detect_application_context", return_value=teams):
+            clavier.executer_commande_clavier("couper le micro dans teams")
         assert raccourcis == [("teams", "activer/désactiver micro")]
         assert touches == ["ctrl+d"]
+
+    def test_l_application_nommee_hors_premier_plan_ne_recoit_rien(self, clavier_simule):
+        """« dans Teams » ne place pas Teams au premier plan : son raccourci partait à
+        l'application au premier plan, quelle qu'elle soit."""
+        touches, raccourcis = clavier_simule
+        resultat = clavier.executer_commande_clavier("couper le micro dans teams")
+        assert touches == [] and raccourcis == []
+        assert "Teams n'est pas au premier plan" in resultat
 
     def test_muet_sans_micro_coupe_le_son_du_systeme(self, clavier_simule):
         touches, raccourcis = clavier_simule
@@ -100,7 +110,11 @@ class TestAccessibilite:
         narrateur.assert_not_called()
 
     def test_narrateur_quand_il_est_nomme(self):
-        with patch.object(accessibilite.keyboard, "press_and_release") as narrateur:
+        """Le Narrateur est supposé arrêté : son raccourci est une bascule, envoyée seulement
+        si l'état demandé n'est pas déjà le sien."""
+        with patch.object(accessibilite.keyboard, "press_and_release") as narrateur, \
+                patch.object(accessibilite, "_narrateur_demarre", return_value=False), \
+                patch.object(accessibilite.platform, "system", return_value="Windows"):
             resultat = accessibilite.executer_commande_accessibilite("active le narrateur")
         narrateur.assert_called_once_with("windows+ctrl+enter")
         assert "Narrateur" in resultat

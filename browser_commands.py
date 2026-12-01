@@ -8,9 +8,14 @@ import re
 import platform
 from urllib.parse import quote
 from window_manager import detect_application_context, is_browser_active, get_active_browser, get_active_browser_tab_info
+from window.commands import commande_dans
 from input_validation import InputValidator, ValidationError
 
 validator = InputValidator()
+
+# Les raccourcis d'onglets et de pages n'ont de sens que dans un navigateur : envoyés à
+# une autre application, Ctrl+W fermait un onglet de terminal, F5 relançait une exécution.
+AUCUN_NAVIGATEUR = "Aucun navigateur au premier plan : placez-le au premier plan et répétez la commande."
 
 # Dictionnaire des sites web populaires avec leurs URLs
 SITES_POPULAIRES = {
@@ -272,17 +277,6 @@ def executer_commande_navigateur(texte):
     except ValidationError as e:
         return f"Commande non autorisée: {str(e)}"
     
-    # Vérification des commandes simples et directes
-    if texte == "ferme l'onglet" or texte == "ferme onglet" or texte == "fermez l'onglet" or texte == "fermez l'onglet.":
-        pyautogui.hotkey('ctrl', 'w')
-        return "Onglet fermé"
-    elif texte == "onglet précédent":
-        pyautogui.hotkey('ctrl', 'shift', 'tab')
-        return "Navigation vers l'onglet précédent"
-    elif texte == "onglet suivant":
-        pyautogui.hotkey('ctrl', 'tab')
-        return "Navigation vers l'onglet suivant"
-    
     # Détecter le contexte du navigateur
     context = detect_application_context()
     browser_active = context["is_browser"]
@@ -292,27 +286,52 @@ def executer_commande_navigateur(texte):
     
     print(f"Contexte navigateur: Actif={browser_active}, Navigateur={browser_name}, Titre onglet={tab_title}")
     
+    # Vérification des commandes simples et directes
+    if texte == "ferme l'onglet" or texte == "ferme onglet" or texte == "fermez l'onglet" or texte == "fermez l'onglet.":
+        if not browser_active:
+            return AUCUN_NAVIGATEUR
+        pyautogui.hotkey('ctrl', 'w')
+        return "Onglet fermé"
+    elif texte == "onglet précédent":
+        if not browser_active:
+            return AUCUN_NAVIGATEUR
+        pyautogui.hotkey('ctrl', 'shift', 'tab')
+        return "Navigation vers l'onglet précédent"
+    elif texte == "onglet suivant":
+        if not browser_active:
+            return AUCUN_NAVIGATEUR
+        pyautogui.hotkey('ctrl', 'tab')
+        return "Navigation vers l'onglet suivant"
+    
     # ===== NAVIGATION ET APPLICATIONS =====
+    # Un navigateur nommé (« ouvre firefox ») est lancé par le handler de fenêtres, depuis
+    # son entrée du menu Démarrer : ici, c'était le navigateur par défaut qui s'ouvrait.
     if any(cmd in texte for cmd in ["ouvre le navigateur", "lance le navigateur", "démarre le navigateur", 
                                     "ouvrir le navigateur", "lancer le navigateur", "démarrer le navigateur",
                                     "ouvre navigateur", "lance navigateur", "démarre navigateur", 
                                     "ouvrir navigateur", "lancer navigateur", "démarrer navigateur",
                                     "ouvre le browser", "lance le browser", "démarre le browser",
-                                    "ouvre browser", "lance browser", "démarre browser",
-                                    "ouvre chrome", "lance chrome", "démarre chrome",
-                                    "ouvre firefox", "lance firefox", "démarre firefox",
-                                    "ouvre edge", "lance edge", "démarre edge"]):
+                                    "ouvre browser", "lance browser", "démarre browser"]):
         webbrowser.open('https://www.google.com')
         return "Navigateur ouvert"
     
-    elif any(cmd in texte for cmd in ["ferme la fenêtre", "ferme cette page", "fermer la fenêtre", "fermer cette page",
-                                     "ferme fenêtre", "fermer fenêtre", "ferme page", "fermer page",
-                                     "ferme la page", "fermer la page", "ferme cette fenêtre", "fermer cette fenêtre",
+    elif any(cmd in texte for cmd in ["ferme la fenêtre", "fermer la fenêtre",
+                                     "ferme fenêtre", "fermer fenêtre",
+                                     "ferme cette fenêtre", "fermer cette fenêtre",
                                      "quitte la fenêtre", "quitter la fenêtre", "quitte cette fenêtre", "quitter cette fenêtre",
-                                     "quitte la page", "quitter la page", "quitte cette page", "quitter cette page",
                                      "ferme l'application", "fermer l'application", "quitte l'application", "quitter l'application"]):
         pyautogui.hotkey('alt', 'f4')
         return "Fenêtre fermée"
+    
+    # « ferme la page » ferme l'onglet, pas la fenêtre : ces phrases figuraient dans la
+    # liste de Alt+F4 et fermaient tout le navigateur.
+    elif any(cmd in texte for cmd in ["ferme cette page", "fermer cette page", "ferme la page", "fermer la page",
+                                     "ferme page", "fermer page", "ferme la page actuelle",
+                                     "quitte la page", "quitter la page", "quitte cette page", "quitter cette page"]):
+        if not browser_active:
+            return AUCUN_NAVIGATEUR
+        pyautogui.hotkey('ctrl', 'w')
+        return f"Onglet {tab_title or 'actuel'} fermé"
     
     elif any(cmd in texte for cmd in ["ouvre youtube", "lance youtube", "démarre youtube", 
                                      "ouvrir youtube", "lancer youtube", "démarrer youtube",
@@ -347,6 +366,8 @@ def executer_commande_navigateur(texte):
                                      "va à l'onglet suivant", "aller à l'onglet suivant", "passe à l'onglet suivant",
                                      "passer à l'onglet suivant", "change d'onglet", "changer d'onglet",
                                      "onglet à droite", "tab à droite"]):
+        if not browser_active:
+            return AUCUN_NAVIGATEUR
         pyautogui.hotkey('ctrl', 'tab')
         return "Navigation vers l'onglet suivant"
         
@@ -354,7 +375,9 @@ def executer_commande_navigateur(texte):
                                      "onglet avant", "tab avant", "onglet précédente", "tab précédente",
                                      "va à l'onglet précédent", "aller à l'onglet précédent", "passe à l'onglet précédent",
                                      "passer à l'onglet précédent", "retourne à l'onglet précédent", 
-                                     "retourner à l'onglet précédent", "onglet à gauche", "tab à gauche"]) or texte.strip().lower() == "onglet précédent":
+                                     "retourner à l'onglet précédent", "onglet à gauche", "tab à gauche"]):
+        if not browser_active:
+            return AUCUN_NAVIGATEUR
         pyautogui.hotkey('ctrl', 'shift', 'tab')
         return "Navigation vers l'onglet précédent"
         
@@ -363,6 +386,8 @@ def executer_commande_navigateur(texte):
                                       "retourner à la page précédente", "va à la page précédente",
                                       "aller à la page précédente", "page d'avant"],
                          ["retour", "précédent", "retourne", "reviens", "recule", "reculer"]):
+        if not browser_active:
+            return AUCUN_NAVIGATEUR
         pyautogui.hotkey('alt', 'left')
         return "Navigation vers la page précédente"
 
@@ -370,22 +395,32 @@ def executer_commande_navigateur(texte):
                                       "aller à la page suivante", "page d'après", "avance d'une page",
                                       "avancer d'une page", "va en avant", "aller en avant"],
                          ["avance", "avancer", "suivant", "continue", "continuer", "page après"]):
+        if not browser_active:
+            return AUCUN_NAVIGATEUR
         pyautogui.hotkey('alt', 'right')
         return "Navigation vers la page suivante"
 
-    elif any(cmd in texte for cmd in ["actualise la page", "rafraîchis la page", "actualiser la page", "rafraîchir la page",
-                                     "actualise", "rafraîchis", "actualiser", "rafraîchir", 
-                                     "recharge la page", "recharger la page", "recharge", "recharger",
-                                     "mets à jour la page", "mettre à jour la page", "mets à jour", "mettre à jour",
-                                     "rafraîchissement", "actualisation", "rechargement", "mise à jour"]):
+    # Seules des phrases de navigateur : « mets à jour », « mise à jour », « actualisation »
+    # seuls pressaient F5 dans n'importe quelle application (« note rapide mettre à jour le
+    # site » rechargeait la page au lieu de prendre la note).
+    elif commande_dans(texte, ["actualise", "rafraîchis", "recharge",
+                               "actualise la page", "rafraîchis la page", "recharge la page",
+                               "mets à jour la page", "mettre à jour la page",
+                               "actualise cette page", "rafraîchis cette page", "recharge cette page",
+                               "actualise la page actuelle", "rafraîchir la page actuelle",
+                               "recharger la page actuelle", "rafraîchir la page", "recharger la page"]):
+        if not browser_active:
+            return AUCUN_NAVIGATEUR
         pyautogui.hotkey('f5')
-        return "Page actualisée"
+        return f"Page {tab_title or 'actuelle'} actualisée"
     
     elif any(cmd in texte for cmd in ["nouvel onglet", "nouveau onglet", "ouvre un nouvel onglet", "ouvrir un nouvel onglet",
                                      "ouvre un nouveau onglet", "ouvrir un nouveau onglet", "crée un nouvel onglet", 
                                      "créer un nouvel onglet", "crée un nouveau onglet", "créer un nouveau onglet",
                                      "ajoute un onglet", "ajouter un onglet", "ouvre onglet", "ouvrir onglet",
                                      "crée onglet", "créer onglet", "ajoute onglet", "ajouter onglet", "Nouvel anglais."]):
+        if not browser_active:
+            return AUCUN_NAVIGATEUR
         pyautogui.hotkey('ctrl', 't')
         return "Nouvel onglet ouvert"
         
@@ -400,28 +435,13 @@ def executer_commande_navigateur(texte):
                                      "ferme l'angle", "fermer l'angle", "ferme langle", "fermer langle",
                                      "ferme l'anglet", "fermer l'anglet", "ferme langlet", "fermer langlet",
                                      "ferme l'ongle", "fermer l'ongle", "ferme longle", "fermer longle",
-                                     "ferme la page", "fermer la page", "ferme cette page", "fermer cette page",
                                      "ferme l'onglet actif", "fermer l'onglet actif", "ferme l'onglet courant", "fermer l'onglet courant",
                                      "fermez l'onglet", "fermez onglet", "fermez cet onglet", "fermez cette page",
                                      "fermez l'onglet."]) or texte.strip().lower() == "ferme l'onglet":
+        if not browser_active:
+            return AUCUN_NAVIGATEUR
         pyautogui.hotkey('ctrl', 'w')
         return "Onglet fermé"
-    
-    elif any(cmd in texte for cmd in ["onglet suivant", "tab suivante", "tab suivant", "onglet d'après", 
-                                     "prochain onglet", "prochaine tab", "onglet après", "tab après",
-                                     "va à l'onglet suivant", "aller à l'onglet suivant", "passe à l'onglet suivant",
-                                     "passer à l'onglet suivant", "change d'onglet", "changer d'onglet",
-                                     "onglet à droite", "tab à droite"]):
-        pyautogui.hotkey('ctrl', 'tab')
-        return "Navigation vers l'onglet suivant"
-        
-    elif any(cmd in texte for cmd in ["onglet précédent", "tab précédente", "tab précédent", "onglet d'avant", 
-                                     "onglet avant", "tab avant", "onglet précédente", "tab précédente",
-                                     "va à l'onglet précédent", "aller à l'onglet précédent", "passe à l'onglet précédent",
-                                     "passer à l'onglet précédent", "retourne à l'onglet précédent", 
-                                     "retourner à l'onglet précédent", "onglet à gauche", "tab à gauche"]):
-        pyautogui.hotkey('ctrl', 'shift', 'tab')
-        return "Navigation vers l'onglet précédent"
         
     elif any(cmd in texte for cmd in ["aller à l'adresse", "va à l'adresse", "barre d'adresse", 
                                      "sélectionne la barre d'adresse", "sélectionner la barre d'adresse",
@@ -430,6 +450,8 @@ def executer_commande_navigateur(texte):
                                      "changer l'adresse", "modifie l'adresse", "modifier l'adresse",
                                      "tape une adresse", "taper une adresse", "entre une adresse",
                                      "entrer une adresse", "saisir une adresse", "saisis une adresse"]):
+        if not browser_active:
+            return AUCUN_NAVIGATEUR
         pyautogui.hotkey('ctrl', 'l')
         return "Barre d'adresse sélectionnée"
         
@@ -439,6 +461,8 @@ def executer_commande_navigateur(texte):
                                      "désactive le plein écran", "désactiver le plein écran", "quitte le plein écran",
                                      "quitter le plein écran", "sort du plein écran", "sortir du plein écran",
                                      "bascule plein écran", "basculer plein écran", "toggle plein écran"]):
+        if not browser_active:
+            return AUCUN_NAVIGATEUR
         pyautogui.press('f11')
         return "Mode plein écran activé/désactivé"
     
@@ -566,23 +590,6 @@ def executer_commande_navigateur(texte):
                     return f"Tentative d'ouverture de {site_name} dans une nouvelle fenêtre"
     
     # Commandes spécifiques au contexte de l'onglet actif
-    elif any(cmd in texte for cmd in ["recharge cette page", "actualise cette page", "rafraîchis cette page",
-                                     "recharge la page actuelle", "actualise la page actuelle", 
-                                     "rafraîchis la page actuelle", "recharge", "actualise", "rafraîchis"]):
-        if browser_active:
-            pyautogui.press('f5')
-            return f"Page {tab_title or 'actuelle'} actualisée"
-        else:
-            return "Aucun navigateur actif détecté"
-            
-    elif any(cmd in texte for cmd in ["ferme cet onglet", "ferme l'onglet actuel", "ferme cette page",
-                                     "ferme la page actuelle", "ferme onglet", "ferme page"]):
-        if browser_active:
-            pyautogui.hotkey('ctrl', 'w')
-            return f"Onglet {tab_title or 'actuel'} fermé"
-        else:
-            return "Aucun navigateur actif détecté"
-            
     elif any(cmd in texte for cmd in ["duplique cet onglet", "duplique l'onglet actuel", "duplique cette page",
                                      "duplique la page actuelle", "clone cet onglet", "clone cette page"]):
         if browser_active:
@@ -625,7 +632,7 @@ def executer_commande_navigateur(texte):
                 
             return f"Onglet {tab_title or 'actuel'} dupliqué"
         else:
-            return "Aucun navigateur actif détecté"
+            return AUCUN_NAVIGATEUR
             
     elif any(cmd in texte for cmd in ["partage cette page", "partage cet onglet", "partage ce site",
                                      "partager cette page", "partager cet onglet", "partager ce site",
@@ -639,7 +646,7 @@ def executer_commande_navigateur(texte):
             
             return f"URL de {tab_title or 'la page actuelle'} copiée dans le presse-papiers"
         else:
-            return "Aucun navigateur actif détecté"
+            return AUCUN_NAVIGATEUR
             
     elif any(cmd in texte for cmd in ["ajoute aux favoris", "ajoute cette page aux favoris", 
                                      "ajoute ce site aux favoris", "marque cette page", 
@@ -657,7 +664,7 @@ def executer_commande_navigateur(texte):
                 
             return f"{tab_title or 'Page actuelle'} ajoutée aux favoris"
         else:
-            return "Aucun navigateur actif détecté"
+            return AUCUN_NAVIGATEUR
             
     elif any(cmd in texte for cmd in ["affiche l'historique", "montre l'historique", "ouvre l'historique",
                                      "afficher l'historique", "montrer l'historique", "ouvrir l'historique",
@@ -674,7 +681,7 @@ def executer_commande_navigateur(texte):
                 
             return "Historique de navigation affiché"
         else:
-            return "Aucun navigateur actif détecté"
+            return AUCUN_NAVIGATEUR
             
     elif any(cmd in texte for cmd in ["affiche les téléchargements", "montre les téléchargements", 
                                      "ouvre les téléchargements", "afficher les téléchargements", 
@@ -692,7 +699,7 @@ def executer_commande_navigateur(texte):
                 
             return "Téléchargements affichés"
         else:
-            return "Aucun navigateur actif détecté"
+            return AUCUN_NAVIGATEUR
             
     elif any(cmd in texte for cmd in ["mode lecture", "active le mode lecture", "activer le mode lecture",
                                      "passe en mode lecture", "passer en mode lecture"]):
@@ -708,7 +715,7 @@ def executer_commande_navigateur(texte):
                 
             return "Mode lecture activé"
         else:
-            return "Aucun navigateur actif détecté"
+            return AUCUN_NAVIGATEUR
             
     elif any(cmd in texte for cmd in ["mode navigation privée", "ouvre une fenêtre privée", 
                                      "ouvre une fenêtre de navigation privée", "mode incognito", 

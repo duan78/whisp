@@ -5,11 +5,14 @@ et du routage questions locales vs IA.
 
 import time
 
+from unittest.mock import patch
+
 import pytest
 
 from flask import Flask
 
 from web_interface import app, set_command_processor, clear_logs
+import system_commands
 from system_commands import est_question_locale, executer_commande_systeme
 from analysis_commands import est_commande_analyse
 
@@ -154,11 +157,16 @@ class TestTriggersSortieEtAide:
         "éteins-toi",
         "ferme le programme",
     ])
-    def test_commandes_sortie_fonctionnent(self, phrase):
+    def test_commandes_sortie_demandent_confirmation(self, phrase):
+        """Comme « quitter » et ses alias : la sortie demande une confirmation, au lieu
+        d'arrêter l'assistant sur un mot dit en passant. La demande elle-même est simulée :
+        elle parle et démarre un thread."""
         from config import get_running
-        resultat = executer_commande_systeme(phrase)
-        assert "arrêté" in resultat.lower()
-        assert not get_running()
+        with patch.object(system_commands, "demander_confirmation_sortie") as demander:
+            resultat = executer_commande_systeme(phrase)
+        demander.assert_called_once_with()
+        assert "confirmation" in resultat.lower()
+        assert get_running(), f"'{phrase}' ne doit pas arrêter l'assistant sans confirmation"
 
     def test_aide_seule_affiche_laide(self):
         resultat = executer_commande_systeme("aide")

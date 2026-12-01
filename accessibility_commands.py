@@ -5,6 +5,7 @@ Conçu pour les personnes ayant des difficultés à utiliser le clavier ou la so
 
 import re
 import time
+import platform
 import pyautogui
 import keyboard
 import subprocess
@@ -163,13 +164,40 @@ def dicter_texte(texte):
     ecrire_texte_avec_accents(texte)
     return f"Texte dicté : {texte}"
 
-def basculer_narrateur():
-    """Active ou désactive le Narrateur Windows (le raccourci est une bascule)"""
+def _narrateur_demarre():
+    """True si le Narrateur Windows est en cours d'exécution."""
+    import psutil
+    return any((proc.info["name"] or "").lower() == "narrator.exe" for proc in psutil.process_iter(["name"]))
+
+def basculer_narrateur(allumer=None):
+    """Active (allumer=True) ou arrête (allumer=False) le Narrateur Windows ; sans indication,
+    le bascule. Le raccourci Windows+Ctrl+Entrée est une bascule : il n'est envoyé que si
+    l'état n'est pas déjà celui demandé — sinon « arrête le narrateur » le démarrait."""
+    if platform.system() != "Windows":
+        return "Le Narrateur n'est disponible que sous Windows."
+    deja_actif = _narrateur_demarre()
+    if allumer is not None and deja_actif == allumer:
+        return ("Le Narrateur Windows est déjà actif." if allumer
+                else "Le Narrateur Windows n'est pas démarré.")
     try:
         keyboard.press_and_release('windows+ctrl+enter')
-        return "Narrateur Windows activé ou désactivé (raccourci Windows+Ctrl+Entrée)."
     except Exception as e:
         return f"Erreur lors du lancement du Narrateur : {str(e)}"
+    return (f"Narrateur Windows {'arrêté' if deja_actif else 'activé'} "
+            "(raccourci Windows+Ctrl+Entrée).")
+
+# Phrases explicites du Narrateur Windows
+_NARRATEUR_ON = frozenset((
+    "narrateur", "active le narrateur", "activer le narrateur", "lance le narrateur", "lancer le narrateur",
+    "démarre le narrateur", "démarrer le narrateur", "ouvre le narrateur", "ouvrir le narrateur",
+    "allume le narrateur", "allumer le narrateur",
+))
+_NARRATEUR_OFF = frozenset((
+    "arrête le narrateur", "arrêter le narrateur", "stoppe le narrateur", "stopper le narrateur",
+    "coupe le narrateur", "couper le narrateur", "désactive le narrateur", "désactiver le narrateur",
+    "ferme le narrateur", "fermer le narrateur", "quitte le narrateur", "quitter le narrateur",
+    "éteins le narrateur", "éteindre le narrateur",
+))
 
 # Mots par lesquels « tape … » désigne une touche ou un clic, et non du texte à saisir
 _TOUCHES_TAPEES = ("entrée", "entrer", "enter", "espace", "échap", "escape", "esc", "tab", "tabulation",
@@ -260,11 +288,18 @@ def executer_commande_accessibilite(texte):
     ]):
         return executer_clic("double")
     
-    # Commandes de défilement avec de nombreux synonymes
+    # Commandes de défilement avec de nombreux synonymes. « page up » et « page down » en
+    # sont retirés : ce sont des touches (Page précédente, Page suivante), pas trois crans
+    # de molette ; seules ces phrases exactes pressent la touche.
+    phrase = texte_lower.strip(" .!?")
+    if phrase in ("page up", "page down"):
+        pyautogui.press('pageup' if phrase == "page up" else 'pagedown')
+        return f"Touche Page {'précédente' if phrase == 'page up' else 'suivante'} pressée."
+    
     defiler_haut_cmds = [
         "défiler haut", "défilé haut", "défiler en haut", "défilé en haut", 
         "défiler vers le haut", "défilé vers le haut", "scroll up", "scrolle up",
-        "monte la page", "monter la page", "page vers le haut", "page up"
+        "monte la page", "monter la page", "page vers le haut"
     ]
     
     if any(cmd in texte_lower for cmd in defiler_haut_cmds):
@@ -275,7 +310,7 @@ def executer_commande_accessibilite(texte):
     defiler_bas_cmds = [
         "défiler bas", "défilé bas", "défiler en bas", "défilé en bas", 
         "défiler vers le bas", "défilé vers le bas", "scroll down", "scrolle down",
-        "descend la page", "descendre la page", "page vers le bas", "page down"
+        "descend la page", "descendre la page", "page vers le bas"
     ]
     
     if any(cmd in texte_lower for cmd in defiler_bas_cmds):
@@ -286,9 +321,12 @@ def executer_commande_accessibilite(texte):
     # Narrateur Windows, uniquement quand il est nommé. « lis l'écran », « lecture d'écran »,
     # « active la lecture » sont des commandes du lecteur d'écran de l'assistant (handler
     # dédié, plus loin dans la chaîne) : elles démarraient ici le Narrateur, qui parle
-    # par-dessus l'assistant.
-    if "narrateur" in texte_lower:
-        return basculer_narrateur()
+    # par-dessus l'assistant. Et sur des phrases explicites seulement : par sous-chaîne,
+    # « arrête le narrateur » le démarrait.
+    if phrase in _NARRATEUR_OFF:
+        return basculer_narrateur(allumer=False)
+    if phrase in _NARRATEUR_ON:
+        return basculer_narrateur(allumer=True)
 
     
     # Dictée immédiate : « dicte … », « écris … », « saisir … ». Deux exceptions, pour ne pas

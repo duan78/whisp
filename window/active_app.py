@@ -104,7 +104,8 @@ def get_active_application():
             
     except Exception as e:
         print(f"Erreur lors de la détection de l'application active: {e}")
-        return ("unknown", "")
+        # Même forme que les autres retours : tous les appelants dépaquettent trois valeurs
+        return ("unknown", "", "")
 
 def is_browser_active():
     """

@@ -18,6 +18,43 @@ def _sites_populaires():
     return SITES_POPULAIRES
 
 
+def commande_dans(texte, candidats):
+    """Vrai si la phrase est un des candidats, dit en mots entiers et depuis son début.
+
+    Les listes étaient reconnues par simple sous-chaîne : « réduis » minimisait la fenêtre
+    sur « réduis le volume », « bureau » affichait le bureau sur « ouvre le dossier
+    bureau », « lock » verrouillait la session sur « block » ou « unlock ». Un candidat
+    d'un seul mot ne se reconnaît que seul ; un candidat de plusieurs mots peut être
+    suivi d'un complément (« minimise la fenêtre du navigateur »).
+    """
+    texte = texte.lower().strip(" .!?")
+    return any(texte == candidat or (" " in candidat and texte.startswith(candidat + " "))
+               for candidat in candidats)
+
+
+def _fenetre_active_agrandie():
+    """True si la fenêtre au premier plan est agrandie, False sinon, None si l'état est
+    inconnu (autre système que Windows, modules win32 absents)."""
+    try:
+        import win32gui
+        import win32con
+        return win32gui.GetWindowPlacement(win32gui.GetForegroundWindow())[1] == win32con.SW_SHOWMAXIMIZED
+    except Exception as e:
+        print(f"État de la fenêtre active inconnu: {e}")
+        return None
+
+
+# Ce que « affiche … » / « montre … » demandent le plus souvent : une information, pas le
+# lancement d'une application portant ce nom. « affiche mes notes » ouvrait Sticky Notes et
+# « affiche la date » cherchait une application dont le nom contient « date ».
+_INFORMATIONS_A_AFFICHER = re.compile(
+    r"(?:(?:l|d|s|n|qu|m|t)['’])?(?:date|heures?|notes?|calendrier|agenda|rappels?|t[âa]ches?|m[ée]mos?)\b")
+
+# Les verbes qui autorisent à lancer une application absente du menu Démarrer. « affiche »,
+# « montre » et « active » ne suffisent que pour une application connue (app_mappings).
+_VERBES_LANCEMENT = frozenset(("ouvre", "ouvrir", "lance", "lancer", "démarre", "démarrer"))
+
+
 def _naviguer_vers_application(texte):
     """« ouvre X », « va sur X », « bascule vers X »… : active l'application si elle est
     ouverte, la lance si le verbe est un verbe d'ouverture.
@@ -50,11 +87,17 @@ def _naviguer_vers_application(texte):
             return None
         app_name = re.sub(r"^(?:(?:le|la|les|l|un|une|du|des|mon|ma|mes|au|aux|à)\s+)+", "", app_name,
                           flags=re.IGNORECASE).strip()
-        demande_ouverture = match.group("ouverture") is not None
+        verbe = match.group("ouverture")
+        demande_ouverture = verbe is not None
+        # « affiche », « montre » : afficher une information, le plus souvent ; une
+        # application inconnue ne se lance pas sur ces verbes
+        demande_affichage = verbe in ("affiche", "afficher", "montre", "montrer")
 
         if app_name:
             # Traitement spécial pour certaines applications
             app_name_lower = app_name.lower()
+            if demande_affichage and _INFORMATIONS_A_AFFICHER.match(app_name_lower):
+                return None   # « affiche la date », « montre mes notes » : autres handlers (système, productivité)
 
             app_mappings = {
                 "whatsapp": ["whatsapp", "whatsappdesktop", "whatsapp.exe", "whatsapp desktop"],
@@ -120,10 +163,19 @@ def _naviguer_vers_application(texte):
                 # saisissait dans la recherche Windows, suivie de Entrée.
                 webbrowser.open(_sites_populaires()[app_name_lower])
                 return f"Ouverture de {app_name}"
+            elif demande_ouverture and not target_app_names and verbe not in _VERBES_LANCEMENT:
+                # « affiche X », « active X », X n'étant pas une application connue : une
+                # fenêtre ouverte portant ce nom est activée, rien n'est lancé
+                if basculer_vers_fenetre(app_name, lancer=False):
+                    return f"Navigation vers {app_name} réussie"
+                return None   # pas de fenêtre : un autre handler peut connaître cette commande
             elif demande_ouverture:
                 # Application non ouverte : « ouvre X » autorise à la lancer
                 if basculer_vers_fenetre(app_name, lancer=True, synonymes=target_app_names):
                     return f"{app_name} : lancement demandé"
+                if target_app_names:
+                    return (f"{app_name.capitalize()} ne semble pas installé : aucune application "
+                            f"du menu Démarrer ne porte ce nom.")
                 return None   # introuvable : un autre handler peut connaître cette commande
             return f"Application ou fenêtre {app_name} introuvable. Dites « liste les applications » pour voir celles qui sont ouvertes."
     
@@ -286,23 +338,21 @@ def executer_commande_fenetre(texte):
                                      "organiser les fenêtres", "dispose les fenêtres", "disposer les fenêtres",
                                      "place les fenêtres", "placer les fenêtres", "positionne les fenêtres", 
                                      "positionner les fenêtres", "aligne les fenêtres", "aligner les fenêtres"]):
+        # Aucune touche n'est envoyée : Win+Gauche puis Win+Droite s'appliquaient à la même
+        # fenêtre, qui finissait à droite ; le « clic droit sur la barre des tâches » visait
+        # le coin supérieur gauche de l'écran, suivi d'un « c » tapé dans la fenêtre dessous.
         if any(pattern in texte for pattern in ["côte à côte", "côte-à-côte", "côte a côte", "côte-a-côte", 
                                               "l'une à côté de l'autre", "l'une a côté de l'autre", 
                                               "l'une près de l'autre", "l'une contre l'autre",
                                               "deux moitiés", "deux parties", "divise l'écran", "diviser l'écran",
                                               "partage l'écran", "partager l'écran", "split screen"]):
-            pyautogui.hotkey('win', 'left')
-            time.sleep(0.5)
-            pyautogui.hotkey('win', 'right')
-            return "Fenêtres arrangées côte à côte"
+            return ("Pour placer deux fenêtres côte à côte : « ancre à gauche » pour la première, "
+                    "puis placez la seconde au premier plan et dites « ancre à droite ».")
         elif any(pattern in texte for pattern in ["en cascade", "cascade", "superposées", "superposée", 
                                                 "l'une sur l'autre", "l'une au-dessus de l'autre", 
                                                 "empilées", "empilée", "en pile", "en tas"]):
-            # Pas de raccourci standard pour cela, mais on peut utiliser le menu contextuel
-            pyautogui.click(button='right', x=10, y=10)  # Clic droit sur la barre des tâches
-            time.sleep(0.5)
-            pyautogui.press('c')  # Option "Cascade" dans le menu
-            return "Fenêtres arrangées en cascade"
+            return ("Aucun raccourci clavier ne dispose les fenêtres en cascade : faites un clic droit "
+                    "sur la barre des tâches et choisissez « Afficher les fenêtres empilées ».")
         else:
             return "Type d'arrangement non spécifié"
     
@@ -315,8 +365,10 @@ def executer_commande_fenetre(texte):
         return "Toutes les fenêtres minimisées"
     
     # ===== COMMANDES DE FENÊTRES SUPPLÉMENTAIRES =====
-    elif any(cmd in texte for cmd in ["maximise", "maximise la fenêtre", "agrandis", "agrandis la fenêtre", 
-                                     "agrandi", "agrandi la fenêtre", "maximiser", "maximiser la fenêtre"]):
+    # « agrandis » et « agrandi » seuls sont des alias de « maximise la fenêtre » (page
+    # Commandes) ; par sous-chaîne, « agrandis la police » agrandissait la fenêtre.
+    elif commande_dans(texte, ["maximise", "maximiser", "maximise la fenêtre", "maximiser la fenêtre",
+                               "agrandis la fenêtre", "agrandir la fenêtre", "agrandi la fenêtre"]):
         if os_type == 'windows':
             # Utiliser Win+Up pour maximiser la fenêtre (sans passer en plein écran)
             pyautogui.hotkey('win', 'up')
@@ -349,8 +401,11 @@ def executer_commande_fenetre(texte):
         
         return "Fenêtre maximisée"
         
-    elif any(cmd in texte for cmd in ["minimise", "minimise la fenêtre", "réduis", "réduis la fenêtre", 
-                                     "cache la fenêtre", "masque la fenêtre"]):
+    # « réduis » seul est aussi un alias de « minimise la fenêtre » ; « réduit la fenêtre »
+    # s'entend à la dictée. Par sous-chaîne, « réduis le volume » minimisait la fenêtre.
+    elif commande_dans(texte, ["minimise", "minimiser", "minimise la fenêtre", "minimiser la fenêtre",
+                               "réduit la fenêtre", "réduire la fenêtre", "réduis la fenêtre", "réduis",
+                               "cache la fenêtre", "cacher la fenêtre", "masque la fenêtre", "masquer la fenêtre"]):
         if os_type == 'windows':
             pyautogui.hotkey('win', 'down')
         elif os_type == 'mac':
@@ -362,37 +417,37 @@ def executer_commande_fenetre(texte):
             
         return "Fenêtre minimisée"
         
-    elif any(cmd in texte for cmd in ["restaure", "restaure la fenêtre", "taille normale", 
-                                     "fenêtre normale", "rétablis", "rétablis la fenêtre"]):
-        # Appuyer deux fois sur Win+Down pour restaurer depuis maximisé
-        pyautogui.hotkey('win', 'down')
-        time.sleep(0.1)
+    elif commande_dans(texte, ["restaure", "restaurer", "restaure la fenêtre", "restaurer la fenêtre",
+                               "rétablis la fenêtre", "rétablir la fenêtre", "taille normale",
+                               "fenêtre normale"]):
+        # Un seul Win+Bas, et seulement pour une fenêtre agrandie : il la ramène à sa taille
+        # normale, tandis que sur une fenêtre normale il la minimise. Deux appels
+        # minimisaient donc la fenêtre dans tous les cas.
+        if os_type == 'windows' and _fenetre_active_agrandie() is False:
+            return "La fenêtre au premier plan n'est pas agrandie"
         pyautogui.hotkey('win', 'down')
         return "Fenêtre restaurée à sa taille normale"
         
-    elif any(cmd in texte for cmd in ["ancre à gauche", "fenêtre à gauche", "place à gauche", 
-                                     "positionne à gauche", "snap gauche", "moitié gauche"]):
+    elif commande_dans(texte, ["ancre à gauche", "fenêtre à gauche", "place à gauche", 
+                               "positionne à gauche", "snap gauche", "moitié gauche"]):
         pyautogui.hotkey('win', 'left')
         return "Fenêtre ancrée à gauche"
         
-    elif any(cmd in texte for cmd in ["ancre à droite", "fenêtre à droite", "place à droite", 
-                                     "positionne à droite", "snap droite", "moitié droite"]):
+    elif commande_dans(texte, ["ancre à droite", "fenêtre à droite", "place à droite", 
+                               "positionne à droite", "snap droite", "moitié droite"]):
         pyautogui.hotkey('win', 'right')
         return "Fenêtre ancrée à droite"
         
-    elif any(cmd in texte for cmd in ["ancre en haut", "fenêtre en haut", "place en haut", 
-                                     "positionne en haut", "snap haut", "moitié supérieure"]):
-        pyautogui.hotkey('win', 'up')
-        time.sleep(0.1)
-        pyautogui.hotkey('win', 'up')  # Deux fois pour quart supérieur
-        return "Fenêtre ancrée en haut"
+    elif commande_dans(texte, ["ancre en haut", "fenêtre en haut", "place en haut", 
+                               "positionne en haut", "snap haut", "moitié supérieure"]):
+        pyautogui.hotkey('win', 'up')   # Agrandit la fenêtre : Windows n'a pas de raccourci pour le quart supérieur
+        return "Fenêtre maximisée"
         
-    elif any(cmd in texte for cmd in ["ancre en bas", "fenêtre en bas", "place en bas", 
-                                     "positionne en bas", "snap bas", "moitié inférieure"]):
-        pyautogui.hotkey('win', 'down')
-        time.sleep(0.1)
-        pyautogui.hotkey('win', 'down')  # Deux fois pour quart inférieur
-        return "Fenêtre ancrée en bas"
+    elif commande_dans(texte, ["ancre en bas", "fenêtre en bas", "place en bas", 
+                               "positionne en bas", "snap bas", "moitié inférieure"]):
+        # Win+Bas minimise une fenêtre normale : aucune touche n'est envoyée
+        return ("Aucun raccourci clavier n'ancre la fenêtre en bas. Glissez-la contre le bord "
+                "inférieur de l'écran, ou ancrez-la à gauche ou à droite (« ancre à gauche »).")
         
     elif any(cmd in texte for cmd in ["ferme la fenêtre", "ferme cette fenêtre", "ferme l'application", 
                                      "quitte l'application", "ferme le programme", "quitte le programme"]):
@@ -405,29 +460,33 @@ def executer_commande_fenetre(texte):
             
         return "Fenêtre fermée"
         
-    # Bureaux virtuels avant « bureau » : « bureau suivant » contient « bureau »
-    elif any(cmd in texte for cmd in ["bureau suivant", "bureau virtuel suivant", "espace suivant", 
-                                     "espace de travail suivant", "desktop suivant"]):
+    # Bureaux virtuels avant « bureau » : « bureau suivant » contient « bureau ». En tête de
+    # phrase seulement : « supprime l'espace suivant le mot » changeait de bureau virtuel.
+    elif commande_dans(texte, ["bureau suivant", "bureau virtuel suivant", "espace suivant",
+                               "espace de travail suivant", "va à l'espace suivant",
+                               "passe à l'espace suivant", "desktop suivant"]):
         pyautogui.hotkey('win', 'ctrl', 'right')
         return "Passage au bureau virtuel suivant"
         
-    elif any(cmd in texte for cmd in ["bureau précédent", "bureau virtuel précédent", "espace précédent", 
-                                     "espace de travail précédent", "desktop précédent"]):
+    elif commande_dans(texte, ["bureau précédent", "bureau virtuel précédent", "espace précédent",
+                               "espace de travail précédent", "va à l'espace précédent",
+                               "passe à l'espace précédent", "desktop précédent"]):
         pyautogui.hotkey('win', 'ctrl', 'left')
         return "Passage au bureau virtuel précédent"
         
-    elif any(cmd in texte for cmd in ["nouveau bureau", "nouveau bureau virtuel", "nouvel espace", 
-                                     "nouvel espace de travail", "crée un bureau", "crée un espace"]):
+    elif commande_dans(texte, ["nouveau bureau", "nouveau bureau virtuel", "nouvel espace", 
+                               "nouvel espace de travail", "crée un bureau", "crée un espace"]):
         pyautogui.hotkey('win', 'ctrl', 'd')
         return "Nouveau bureau virtuel créé"
         
-    elif any(cmd in texte for cmd in ["ferme le bureau", "ferme bureau virtuel", "ferme cet espace", 
-                                     "ferme espace de travail", "supprime ce bureau", "supprime cet espace"]):
+    elif commande_dans(texte, ["ferme le bureau", "ferme bureau virtuel", "ferme cet espace", 
+                               "ferme espace de travail", "supprime ce bureau", "supprime cet espace"]):
         pyautogui.hotkey('win', 'ctrl', 'f4')
         return "Bureau virtuel fermé"
     
-    elif any(cmd in texte for cmd in ["affiche le bureau", "montre le bureau", "va au bureau", 
-                                     "retourne au bureau", "bureau", "afficher bureau"]):
+    # « bureau » seul affiche le bureau ; « ouvre le dossier bureau » est une commande de fichiers
+    elif commande_dans(texte, ["affiche le bureau", "montre le bureau", "va au bureau", 
+                               "retourne au bureau", "bureau", "afficher bureau"]):
         if os_type == 'windows':
             pyautogui.hotkey('win', 'd')
         elif os_type == 'mac':
@@ -439,13 +498,15 @@ def executer_commande_fenetre(texte):
             
         return "Bureau affiché"
         
-    elif any(cmd in texte for cmd in ["verrouille l'écran", "verrouille l'ordinateur", "verrouille le pc", 
-                                     "verrouille la session", "verrouille windows", "lock"]):
+    # « lock » seul est retiré : « block », « clock » et « unlock » verrouillaient la session
+    elif commande_dans(texte, ["verrouille l'écran", "verrouille l'ordinateur", "verrouille le pc", 
+                               "verrouille la session", "verrouille windows"]):
         pyautogui.hotkey('win', 'l')
         return "Écran verrouillé"
         
-    elif any(cmd in texte for cmd in ["affiche toutes les fenêtres", "montre toutes les fenêtres", 
-                                     "vue d'ensemble", "vue des tâches", "task view", "affichage des tâches"]):
+    elif commande_dans(texte, ["affiche toutes les fenêtres", "montre toutes les fenêtres", 
+                               "afficher toutes les fenêtres", "montrer toutes les fenêtres",
+                               "vue d'ensemble", "vue des tâches", "task view", "affichage des tâches"]):
         pyautogui.hotkey('win', 'tab')
         return "Affichage de toutes les fenêtres"
         

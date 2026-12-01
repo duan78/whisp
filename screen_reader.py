@@ -6,99 +6,30 @@ import pyautogui
 import pytesseract
 from PIL import Image, ImageEnhance
 import re
-import psutil
 import time
 from tts_module import ajouter_texte_a_lire
 from screen_context import localiser_element_ecran
-
-# Try to import platform_utils for cross-platform window management
-try:
-    from platform_utils import WindowManager, get_window_manager
-    PLATFORM_UTILS_AVAILABLE = True
-except ImportError:
-    PLATFORM_UTILS_AVAILABLE = False
-
-# Only import win32 if platform_utils is not available
-if not PLATFORM_UTILS_AVAILABLE:
-    try:
-        import win32gui
-        import win32process
-        WIN32_AVAILABLE = True
-    except ImportError:
-        WIN32_AVAILABLE = False
-else:
-    WIN32_AVAILABLE = False
+from window.active_app import get_active_application
 
 def get_active_window_title():
     """
-    Get the active window title in a cross-platform way
-
-    Returns:
-        str: The title of the active window, or a fallback message
+    Titre de la fenêtre active, ou « Unknown Window » s'il est inconnu
     """
-    if PLATFORM_UTILS_AVAILABLE:
-        wm = get_window_manager()
-        return wm.get_active_window() or "Unknown Window"
-    elif WIN32_AVAILABLE:
-        try:
-            hwnd = win32gui.GetForegroundWindow()
-            return win32gui.GetWindowText(hwnd) or "Unknown Window"
-        except (OSError, win32gui.error) as e:
-            print(f"Error getting window title with win32: {e}")
-            return "Unknown Window"
-    else:
-        return "Unknown Window"
+    return get_active_application()[1] or "Unknown Window"
 
 
 def get_active_window_process():
     """
-    Obtient le nom du processus de la fenêtre active
+    Obtient le nom du processus de la fenêtre active (sans .exe, en minuscules) et le
+    titre de la fenêtre.
+
+    L'ancienne méthode parcourait la liste des processus et renvoyait le premier venu —
+    un processus système : l'extraction propre à chaque application (navigateur,
+    explorateur, éditeur, Office) ne s'appliquait jamais. C'est l'application réellement
+    au premier plan qui est lue, par window.active_app.
     """
-    if PLATFORM_UTILS_AVAILABLE:
-        try:
-            # Get window title using platform_utils
-            window_title = get_active_window_title()
-
-            # Try to get process name using psutil
-            # Note: This is a simplified cross-platform approach
-            # For full process info, platform-specific code would be needed
-            for proc in psutil.process_iter(['name']):
-                try:
-                    # This is a basic heuristic - in a real implementation,
-                    # you'd want to match the window to its process more accurately
-                    proc_name = proc.info['name'].lower() if proc.info.get('name') else ""
-                    if proc_name not in ['system idle process', 'system']:
-                        return proc_name, window_title
-                except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
-                    continue
-
-            return None, window_title
-        except (OSError, ImportError, AttributeError) as e:
-            print(f"Error getting active window with platform_utils: {e}")
-            return None, None
-
-    elif WIN32_AVAILABLE:
-        try:
-            # Obtenir le handle de la fenêtre active
-            hwnd = win32gui.GetForegroundWindow()
-
-            # Obtenir l'ID du processus
-            _, pid = win32process.GetWindowThreadProcessId(hwnd)
-
-            # Obtenir le nom du processus
-            process = psutil.Process(pid)
-            process_name = process.name().lower()
-
-            # Obtenir le titre de la fenêtre
-            window_title = win32gui.GetWindowText(hwnd)
-
-            return process_name, window_title
-        except (OSError, win32gui.error, psutil.NoSuchProcess,
-                psutil.AccessDenied, psutil.ZombieProcess) as e:
-            print(f"Erreur lors de l'obtention du processus de la fenêtre active: {e}")
-            return None, None
-    else:
-        return None, None
+    nom, titre, _ = get_active_application()
+    return (nom or None), titre
 
 def lire_ecran_intelligemment(point_depart=None):
     """
@@ -124,20 +55,20 @@ def lire_ecran_intelligemment(point_depart=None):
     # Texte à lire
     texte_a_lire = ""
     
-    # Adapter l'analyse en fonction de l'application
-    if process_name in ["chrome.exe", "firefox.exe", "msedge.exe", "opera.exe", "brave.exe"]:
+    # Adapter l'analyse en fonction de l'application (noms des processus sans .exe)
+    if process_name in ["chrome", "firefox", "msedge", "opera", "brave"]:
         # Navigateur web - se concentrer sur le contenu principal
         texte_a_lire = extraire_contenu_navigateur(enhanced_image, window_title)
     
-    elif process_name in ["explorer.exe"]:
+    elif process_name in ["explorer"]:
         # Explorateur de fichiers
         texte_a_lire = extraire_contenu_explorateur(enhanced_image, window_title)
     
-    elif process_name in ["notepad.exe", "code.exe", "wordpad.exe"]:
+    elif process_name in ["notepad", "code", "wordpad"]:
         # Éditeurs de texte
         texte_a_lire = extraire_contenu_editeur(enhanced_image)
     
-    elif process_name in ["winword.exe", "excel.exe", "powerpnt.exe"]:
+    elif process_name in ["winword", "excel", "powerpnt"]:
         # Applications Office
         texte_a_lire = extraire_contenu_office(enhanced_image, process_name)
     
@@ -289,11 +220,11 @@ def extraire_contenu_office(image, process_name):
     texte = pytesseract.image_to_string(zone_contenu, lang='fra')
     
     # Adapter le message en fonction de l'application
-    if process_name == "winword.exe":
+    if process_name == "winword":
         texte = f"Document Word:\n\n{texte}"
-    elif process_name == "excel.exe":
+    elif process_name == "excel":
         texte = f"Feuille de calcul Excel:\n\n{texte}"
-    elif process_name == "powerpnt.exe":
+    elif process_name == "powerpnt":
         texte = f"Présentation PowerPoint:\n\n{texte}"
     
     return texte
