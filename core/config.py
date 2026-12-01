@@ -222,11 +222,10 @@ class WhispConfig:
     def set_openai_api_key(self, key: str) -> bool:
         """Définit la clé API OpenAI de manière sécurisée"""
         try:
-            # Définir la variable d'environnement
-            if key:
-                os.environ["OPENAI_API_KEY"] = key
-            elif "OPENAI_API_KEY" in os.environ:
-                del os.environ["OPENAI_API_KEY"]
+            # La clé reste dans le stockage sécurisé : elle n'est pas recopiée dans
+            # l'environnement du processus, que tous les sous-processus (scripts de raccourcis,
+            # pip, npm…) hériteraient. Une clé héritée de l'environnement cède la place.
+            os.environ.pop("OPENAI_API_KEY", None)
 
             # Stocker de manière sécurisée
             _, set_secure_api_key, _ = _get_api_security_functions()
@@ -255,13 +254,9 @@ class WhispConfig:
     def set_mistral_api_key(self, key: str) -> bool:
         """Définit la clé API Mistral de manière sécurisée"""
         try:
-            # Définir la variable d'environnement
-            if key:
-                os.environ["MISTRAL_API_KEY"] = key
-                print(f"Variable d'environnement MISTRAL_API_KEY définie")
-            elif "MISTRAL_API_KEY" in os.environ:
-                del os.environ["MISTRAL_API_KEY"]
-                print("Variable d'environnement MISTRAL_API_KEY supprimée")
+            # La clé reste dans le stockage sécurisé : elle n'est pas recopiée dans
+            # l'environnement du processus, que tous les sous-processus hériteraient.
+            os.environ.pop("MISTRAL_API_KEY", None)
 
             # Stocker de manière sécurisée
             _, set_secure_api_key, _ = _get_api_security_functions()
@@ -434,26 +429,14 @@ def verify_api_keys():
     if mistral_key:
         print(f"Clé API Mistral détectée")
 
-# Fonction pour forcer la définition des variables d'environnement
+# Fonction de compatibilité : les clés API ne sont plus recopiées dans l'environnement du
+# processus (tout sous-processus — script de raccourci, pip, npm — en hériterait). Les
+# appelants lisent la clé au moment de l'emploi par get_openai_api_key() /
+# get_mistral_api_key(). Seule une clé fournie par l'utilisateur dans son propre
+# environnement (fichier .env compris) y figure.
 def force_set_env_variables():
-    """Force la définition des variables d'environnement pour les clés API"""
-    config = get_config()
-
-    openai_key = config.get_openai_api_key()
-    if openai_key:
-        try:
-            os.environ["OPENAI_API_KEY"] = openai_key
-            print(f"Variable d'environnement OPENAI_API_KEY forcée")
-        except Exception as e:
-            print(f"Erreur lors de la définition forcée de OPENAI_API_KEY: {e}")
-
-    mistral_key = config.get_mistral_api_key()
-    if mistral_key:
-        try:
-            os.environ["MISTRAL_API_KEY"] = mistral_key
-            print(f"Variable d'environnement MISTRAL_API_KEY forcée")
-        except Exception as e:
-            print(f"Erreur lors de la définition forcée de MISTRAL_API_KEY: {e}")
+    """Ne fait plus rien : conservée pour les appelants existants."""
+    return None
 
 # Alias de compatibilité pour les imports existants
 def get_stt_engine():

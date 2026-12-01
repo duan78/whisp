@@ -93,6 +93,8 @@ INFOS_MOTEURS = {
 
 # Ordre d'essai du moteur par défaut et ordre de repli : le hors ligne léger d'abord.
 ORDRE_PAR_DEFAUT = ("piper", "pyttsx3", "edge_tts", "gtts", "macos_say", "espeak", "coqui")
+# Moteurs qui confient le texte à un service en ligne (Microsoft, Google)
+MOTEURS_EN_LIGNE = frozenset({"edge_tts", "gtts"})
 
 # Vitesse de parole : facteur commun à tous les moteurs (1.0 = normale).
 # Les moteurs système le convertissent en mots/minute via VITESSE_BASE_WPM.
@@ -342,11 +344,27 @@ def lister_moteurs_tts():
 
 
 def _ordonnancer_moteurs(courant):
-    return [courant] + [m for m in ORDRE_PAR_DEFAUT if m != courant]
+    """Ordre d'essai : le moteur choisi d'abord, puis les replis. Un moteur qui envoie le
+    texte à un service en ligne n'est jamais un repli automatique : il ne sert que s'il est
+    choisi lui-même, ou si l'option « moteurs_tts_en_ligne » est activée."""
+    moteurs = [courant] + [m for m in ORDRE_PAR_DEFAUT if m != courant]
+    if not _moteurs_en_ligne_autorises():
+        moteurs = [courant] + [m for m in moteurs[1:] if m not in MOTEURS_EN_LIGNE]
+    return moteurs
+
+
+def _moteurs_en_ligne_autorises():
+    try:
+        return _lire_preference("moteurs_tts_en_ligne", False) is True
+    except Exception:
+        return False
 
 
 def _meilleur_moteur_disponible():
+    autorises = _moteurs_en_ligne_autorises()
     for moteur in ORDRE_PAR_DEFAUT:
+        if moteur in MOTEURS_EN_LIGNE and not autorises:
+            continue
         if moteur_tts_disponible(moteur)[0]:
             return moteur
     return None

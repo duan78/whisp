@@ -133,10 +133,30 @@ class TestLectureEtReplis:
         assert len([m for m in messages if "Google TTS" in m]) == 1
 
     def test_aucun_moteur_ne_reussit(self, moteurs_simules):
+        """Sans moteur hors ligne, les moteurs en ligne ne sont pas essayés : le texte ne
+        part chez Microsoft ou Google que si l'utilisateur l'a demandé."""
+        for sim in moteurs_simules.values():
+            sim.return_value = False
+        assert tts_module.lire_texte("Bonjour") is False
+        moteurs_simules["piper"].assert_called_once()
+        moteurs_simules["pyttsx3"].assert_called_once()
+        moteurs_simules["edge_tts"].assert_not_called()
+        moteurs_simules["gtts"].assert_not_called()
+
+    def test_les_moteurs_en_ligne_servent_de_repli_sur_option(self, moteurs_simules, isolement):
+        isolement["moteurs_tts_en_ligne"] = True
         for sim in moteurs_simules.values():
             sim.return_value = False
         assert tts_module.lire_texte("Bonjour") is False
         assert all(sim.call_count == 1 for sim in moteurs_simules.values())
+
+    def test_un_moteur_en_ligne_choisi_est_utilise(self, moteurs_simules):
+        for sim in moteurs_simules.values():
+            sim.return_value = False
+        tts_module.tts_engine_type = "gtts"
+        assert tts_module.lire_texte("Bonjour") is False
+        moteurs_simules["gtts"].assert_called_once()
+        moteurs_simules["edge_tts"].assert_not_called()
 
     def test_interruption_sans_repli(self, moteurs_simules):
         def interrompu(texte):

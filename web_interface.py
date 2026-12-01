@@ -25,6 +25,7 @@ import sys
 import socket
 import traceback
 import functools
+import hmac
 import webbrowser
 from urllib.parse import urlsplit
 from concurrent.futures import ThreadPoolExecutor
@@ -131,9 +132,33 @@ def _hote_est_local(nom):
 
 @app.before_request
 def _verifier_en_tete_host():
-    if _hote_liaison is None or not _hote_est_local(_hote_liaison):
-        return   # serveur exposé sur le réseau (choix explicite) : pas de vérification possible
-    if not _hote_est_local(urlsplit(request.host_url).hostname or ""):
+    if _hote_liaison is not None and _hote_est_local(_hote_liaison) \
+            and not _hote_est_local(urlsplit(request.host_url).hostname or ""):
+        abort(403)      # DNS rebinding : le nom d'hôte ne désigne pas cette machine
+    _verifier_jeton()
+    _refuser_autre_site()
+
+
+def _verifier_jeton():
+    """Avec WEB_TOKEN, chaque requête doit présenter le jeton (en-tête, cookie ou paramètre)."""
+    jeton = os.environ.get("WEB_TOKEN")
+    if not jeton:
+        return
+    fourni = (request.headers.get("X-Whisp-Token") or request.cookies.get("whisp_token")
+              or request.args.get("token"))
+    if not fourni or not hmac.compare_digest(fourni.encode("utf-8"), jeton.encode("utf-8")):
+        abort(401)
+
+
+def _refuser_autre_site():
+    """Une page web quelconque ne doit pas piloter l'assistant : un formulaire posté depuis un
+    autre site porte l'origine de celui-ci (en-tête Origin, ou Sec-Fetch-Site: cross-site)."""
+    if request.method in ("GET", "HEAD", "OPTIONS"):
+        return
+    if request.headers.get("Sec-Fetch-Site", "").lower() in ("cross-site", "same-site"):
+        abort(403)
+    origine = request.headers.get("Origin")
+    if origine and urlsplit(origine).netloc.lower() != urlsplit(request.host_url).netloc.lower():
         abort(403)
 
 
@@ -142,6 +167,10 @@ def _en_tetes_de_securite(reponse):
     reponse.headers.setdefault("X-Frame-Options", "DENY")
     reponse.headers.setdefault("X-Content-Type-Options", "nosniff")
     reponse.headers.setdefault("Referrer-Policy", "no-referrer")
+    jeton = os.environ.get("WEB_TOKEN")
+    if jeton and request.args.get("token") == jeton:
+        # L'interface a été ouverte avec le jeton dans l'adresse : il est retenu pour la session
+        reponse.set_cookie("whisp_token", jeton, httponly=True, samesite="Strict")
     return reponse
 
 
@@ -200,6 +229,12 @@ def start_web_server(host=None, port=None):
         raise OSError(f"Aucun port libre entre {port_demande} et {port_demande + 19}")
     port += decalage
     _hote_liaison = host
+    if not _hote_est_local(_hote_liaison):
+        add_log(
+            f"ATTENTION : l'interface web est exposée sur le réseau ({_hote_liaison}:{port}). "
+            "Tout appareil du réseau peut piloter l'assistant."
+            + ("" if os.environ.get("WEB_TOKEN") else
+               " Définissez WEB_TOKEN pour exiger un jeton d'accès."), "error")
 
     # Les requêtes HTTP ne doivent pas noyer la console et le journal
     import logging
@@ -574,9 +609,17 @@ def process_command_route():
 
 @app.post('/clear_logs')
 def clear_logs():
-    """Efface l'historique des logs et erreurs affichés dans l'interface"""
+    """Efface l'historique des logs et erreurs : à l'écran, et sa copie conservée en base"""
+    from database_manager import clear_web_logs
+    from web.state import vider_journal_web
     assistant_state["logs"].clear()
     assistant_state["errors"].clear()
+    # Ce qui est en attente est écrit, puis tout le journal est supprimé : rien ne doit réapparaître
+    vider_journal_web()
+    try:
+        clear_web_logs()
+    except Exception as e:
+        print(f"Erreur lors de la suppression du journal en base: {e}")
     return jsonify({"success": True})
 
 MOTEURS_STT = ("speechrecognition", "whisper", "vosk", "whisper_ct2", "whisper_french")
@@ -716,12 +759,8 @@ def set_api_key():
             
             success = set_openai_api_key(api_key)
             if success:
-                # Vérifier que la clé est bien définie comme variable d'environnement
-                env_key = os.environ.get("OPENAI_API_KEY", "")
-                if api_key and not env_key:
-                    add_log(f"Avertissement: La clé API OpenAI n'a pas été correctement définie comme variable d'environnement", "warning")
-                else:
-                    add_log(f"Clé API OpenAI configurée et définie comme variable d'environnement OPENAI_API_KEY", "info")
+                # La clé vit dans le stockage sécurisé, jamais dans l'environnement du processus
+                add_log("Clé API OpenAI configurée dans le stockage sécurisé", "info")
                 
                 # Vérifier si le moteur actuel est Whisper et redémarrer si nécessaire
                 if get_stt_engine() == 'whisper':
@@ -745,15 +784,8 @@ def set_api_key():
             
             success = set_mistral_api_key(api_key)
             if success:
-                # Vérifier que la clé est bien définie comme variable d'environnement
-                env_key = os.environ.get("MISTRAL_API_KEY", "")
-                if api_key and not env_key:
-                    add_log(f"Avertissement: La clé API Mistral n'a pas été correctement définie comme variable d'environnement", "warning")
-                    return jsonify({"success": False, "error": "La clé API Mistral n'a pas été correctement définie comme variable d'environnement"})
-                
-                add_log(f"Clé API Mistral configurée et définie comme variable d'environnement MISTRAL_API_KEY", "info")
-                
-                
+                # La clé vit dans le stockage sécurisé, jamais dans l'environnement du processus
+                add_log("Clé API Mistral configurée dans le stockage sécurisé", "info")
                 return jsonify({"success": True})
             else:
                 return jsonify({"success": False, "error": "Échec de la configuration de la clé API Mistral"})

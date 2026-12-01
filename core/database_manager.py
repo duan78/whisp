@@ -488,6 +488,15 @@ def save_web_logs(conn, entrees):
 
 
 @ensure_connection
+def clear_web_logs(conn):
+    """Supprime tout le journal conservé en base."""
+    cursor = conn.cursor()
+    cursor.execute("DELETE FROM web_logs")
+    conn.commit()
+    return True
+
+
+@ensure_connection
 def get_web_logs(conn, limit=50, type=None):
     """
     Récupère les logs de l'interface web depuis la base de données

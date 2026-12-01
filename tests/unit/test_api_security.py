@@ -1,0 +1,94 @@
+"""Clés API : chiffrées au repos, avec une clé de chiffrement jamais stockée en clair."""
+
+import sys
+
+import pytest
+from cryptography.fernet import Fernet
+
+from core.api_security import _MAGIE_CLAIRE, _MAGIE_SCELLEE, APIKeyManager
+
+CLE = "cle-api-de-test-0123456789abcdef"
+
+
+@pytest.fixture(autouse=True)
+def sans_cle_dans_l_environnement(monkeypatch):
+    monkeypatch.delenv("MISTRAL_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+
+
+def test_stockage_et_lecture(tmp_path):
+    gestionnaire = APIKeyManager(dossier=tmp_path)
+    gestionnaire.store_api_key("mistral", CLE)
+    assert gestionnaire.get_api_key("mistral") == CLE
+    assert gestionnaire.get_api_key("openai") == ""
+
+
+def test_la_cle_n_est_pas_lisible_dans_le_fichier_chiffre(tmp_path):
+    gestionnaire = APIKeyManager(dossier=tmp_path)
+    gestionnaire.store_api_key("mistral", CLE)
+    assert CLE.encode() not in (tmp_path / "api_keys.enc").read_bytes()
+
+
+def test_la_cle_de_chiffrement_n_est_jamais_en_clair(tmp_path):
+    """Sous Windows, .key ne contient que le scellement DPAPI de la clé : copié sur un autre
+    compte ou une autre machine, il est inutilisable."""
+    gestionnaire = APIKeyManager(dossier=tmp_path)
+    contenu = (tmp_path / ".key").read_bytes()
+    assert gestionnaire.master_key not in contenu
+    if sys.platform == "win32":
+        assert contenu.startswith(_MAGIE_SCELLEE)
+    else:
+        assert contenu.startswith(_MAGIE_CLAIRE)
+
+
+def test_une_ancienne_cle_en_clair_est_resscellee(tmp_path):
+    """Les installations existantes ont la clé en clair dans .key : elle est scellée au
+    premier démarrage, sans perdre les clés API déjà chiffrées."""
+    ancienne = Fernet.generate_key()
+    (tmp_path / ".key").write_bytes(ancienne)
+    (tmp_path / "api_keys.enc").write_bytes(Fernet(ancienne).encrypt(b'{"mistral": "' + CLE.encode() + b'"}'))
+
+    gestionnaire = APIKeyManager(dossier=tmp_path)
+    assert gestionnaire.get_api_key("mistral") == CLE
+    assert (tmp_path / ".key").read_bytes().startswith(_MAGIE_SCELLEE if sys.platform == "win32" else _MAGIE_CLAIRE)
+    assert (tmp_path / ".key").read_bytes()[len(_MAGIE_SCELLEE):] != ancienne or sys.platform != "win32"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="DPAPI n'existe que sous Windows")
+def test_dpapi_scelle_et_descelle():
+    from core.api_security import _dpapi
+    scelle = _dpapi(b"secret", proteger=True)
+    assert b"secret" not in scelle
+    assert _dpapi(scelle, proteger=False) == b"secret"
+
+
+def test_suppression(tmp_path):
+    gestionnaire = APIKeyManager(dossier=tmp_path)
+    gestionnaire.store_api_key("mistral", CLE)
+    gestionnaire.remove_api_key("mistral")
+    assert gestionnaire.get_api_key("mistral") == ""
+    assert not (tmp_path / "api_keys.enc").exists()
+
+
+def test_une_cle_illisible_est_remplacee(tmp_path, capsys):
+    """Un .key scellé sur un autre compte ne doit pas empêcher le démarrage."""
+    (tmp_path / ".key").write_bytes(_MAGIE_SCELLEE + b"pas-un-scellement-valide")
+    gestionnaire = APIKeyManager(dossier=tmp_path)
+    assert isinstance(gestionnaire.cipher, Fernet)
+    assert "saisies à nouveau" in capsys.readouterr().out
+
+
+def test_les_cles_ne_sont_pas_recopiees_dans_l_environnement(monkeypatch):
+    """Tout sous-processus (script de raccourci, pip, npm) hérite de l'environnement : une
+    clé API saisie dans l'interface n'y figure donc jamais."""
+    import os
+    from config import force_set_env_variables, get_mistral_api_key, set_mistral_api_key
+    cle = "cle-de-test-0123456789-abcdefghijklmn"
+    try:
+        assert set_mistral_api_key(cle) is True
+        assert os.environ.get("MISTRAL_API_KEY") is None
+        assert get_mistral_api_key() == cle          # lue dans le stockage chiffré
+        force_set_env_variables()
+        assert os.environ.get("MISTRAL_API_KEY") is None
+    finally:
+        set_mistral_api_key("")

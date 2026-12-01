@@ -89,10 +89,23 @@ REPONSES_SILENCIEUSES = (
     "Texte écrit :",             # texte saisi dans l'application active
     "Raccourci personnalisé",    # déjà annoncé par le handler
     "Traitement de la confirmation",
+    "Ajouté au texte à traduire",   # texte dicté pour la traduction : ni répété, ni montré
 )
 
 COMMANDE_NON_RECONNUE = ("Commande non reconnue. Dites « aide » pour voir les commandes, "
                          "ou « écris » pour dicter du texte.")
+
+
+def _compte_rendu_confidentiel(resultat):
+    """Version d'une réponse de dictée ou de traduction sans le texte dicté : ce texte est
+    personnel, il n'a pas à rester dans le journal de l'interface."""
+    if resultat.startswith("Mode dictée terminé"):
+        return "Mode dictée terminé."
+    if resultat.startswith("Ajouté au texte à traduire"):
+        return "Texte ajouté à la traduction."
+    if resultat.startswith("Traduit en "):
+        return "Traduction écrite dans l'application active."
+    return resultat
 
 # Les commandes sont exécutées une à la fois : deux commandes simultanées
 # (voix + web) taperaient leur texte en même temps dans la même fenêtre.
@@ -225,8 +238,10 @@ class CommandProcessor:
 
     def _executer(self, texte, source="voice"):
         """Chaîne de traitement d'une commande (appelée sous le verrou, une à la fois)."""
-        # Enregistrement de la commande dans l'interface web
-        _log_command_to_web(texte)
+        # Enregistrement de la commande dans l'interface web. Le texte dicté, ou dicté pour
+        # être traduit, est personnel : il n'entre pas dans le journal.
+        if not (get_dictation_mode() or get_translation_mode()):
+            _log_command_to_web(texte)
 
         try:
             # Un alias de la page Commandes vaut la phrase de référence de sa commande
@@ -254,7 +269,7 @@ class CommandProcessor:
                     resultat = executer_commande_traduction(texte)
                     # Enregistrer la réponse dans l'interface web si disponible
                     if web_interface_available:
-                        response_to_web(resultat)
+                        response_to_web(_compte_rendu_confidentiel(resultat))
                     return resultat
                 except Exception as e:
                     error_msg = f"Erreur lors de l'exécution de la commande de traduction: {str(e)}"
@@ -303,7 +318,7 @@ class CommandProcessor:
                     resultat = traiter_dictee(texte)
                     # Enregistrer la réponse dans l'interface web si disponible
                     if web_interface_available:
-                        response_to_web(resultat)
+                        response_to_web(_compte_rendu_confidentiel(resultat))
                     return resultat
                 except Exception as e:
                     error_msg = f"Erreur lors du traitement de la dictée: {str(e)}"

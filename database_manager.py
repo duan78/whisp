@@ -23,6 +23,7 @@ __all__ = [
     'save_web_log',
     'save_web_logs',
     'get_web_logs',
+    'clear_web_logs',
     'save_stt_metric',
     'save_stt_metrics',
     'get_stt_metrics',

@@ -24,34 +24,12 @@ def appeler_api_mistral(prompt):
     """
     Appelle l'API Mistral avec le prompt donné
     """
-    # Récupérer la clé API depuis la configuration
+    # Récupérer la clé API depuis la configuration (lue au moment de l'appel : elle peut
+    # venir d'être saisie dans l'interface)
     mistral_api_key = get_mistral_api_key()
-    
-    # Vérifier si la clé est définie
-    if not mistral_api_key:
-        # Essayer de forcer la définition des variables d'environnement
-        import importlib
-        config_module = importlib.import_module("config")
-        if hasattr(config_module, "force_set_env_variables"):
-            config_module.force_set_env_variables()
-            # Récupérer à nouveau la clé
-            mistral_api_key = get_mistral_api_key()
-    
-    # Vérifier à nouveau si la clé est définie
+
     if not mistral_api_key:
         return "Erreur: Clé API Mistral non configurée. Veuillez la configurer dans les paramètres de l'application."
-    
-    # Vérifier si la clé est dans l'environnement
-    import os
-    env_key = os.environ.get("MISTRAL_API_KEY", "")
-    if not env_key:
-        # Essayer de définir la variable d'environnement
-        try:
-            os.environ["MISTRAL_API_KEY"] = mistral_api_key
-            print(f"Variable d'environnement MISTRAL_API_KEY définie dans appeler_api_mistral")
-        except Exception as e:
-            print(f"Erreur lors de la définition de la variable d'environnement dans appeler_api_mistral: {e}")
-            return f"Erreur: Impossible de définir la variable d'environnement MISTRAL_API_KEY. {str(e)}"
     
     url = MISTRAL_API_URL
     
