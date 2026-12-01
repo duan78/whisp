@@ -26,6 +26,9 @@ def ensure_connection(func):
         try:
             conn = sqlite3.connect(DB_PATH)
             conn.row_factory = sqlite3.Row
+            # Une écriture concurrente (fil du journal, des rappels, interface web) attend
+            # jusqu'à 5 s plutôt que d'échouer sur « database is locked »
+            conn.execute("PRAGMA busy_timeout = 5000")
             return func(conn, *args, **kwargs)
         except sqlite3.Error as e:
             print(f"Erreur SQLite: {e}")
@@ -42,6 +45,12 @@ def initialize_database():
         os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
 
         conn = sqlite3.connect(DB_PATH)
+        # Journal en écriture différée : les lectures (interface web, chaîne de commandes) ne
+        # bloquent plus les écritures, et inversement
+        try:
+            conn.execute("PRAGMA journal_mode = WAL")
+        except sqlite3.Error:
+            pass       # système de fichiers qui ne le permet pas : mode par défaut
         cursor = conn.cursor()
 
         # Table pour les alias de commandes
@@ -1264,13 +1273,14 @@ def save_stt_settings(conn, settings_dict):
     try:
         cursor = conn.cursor()
 
-        # Convertir les valeurs en JSON si nécessaire
-        for key, value in settings_dict.items():
-            if not isinstance(value, str):
-                settings_dict[key] = json.dumps(value)
+        # Convertir les valeurs en JSON si nécessaire — sur une copie : le dictionnaire de
+        # l'appelant garde ses nombres et ses booléens (il continue de servir en mémoire ; en
+        # le modifiant, « record_samples » valait ensuite la chaîne « false », vraie)
+        a_ecrire = {key: (value if isinstance(value, str) else json.dumps(value))
+                    for key, value in settings_dict.items()}
 
         # Sauvegarder chaque paramètre
-        for key, value in settings_dict.items():
+        for key, value in a_ecrire.items():
             cursor.execute(
                 "INSERT OR REPLACE INTO user_preferences (key, value) VALUES (?, ?)",
                 (f"stt_setting_{key}", value)

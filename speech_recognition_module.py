@@ -17,7 +17,21 @@ import concurrent.futures
 from datetime import datetime
 from collections import OrderedDict
 from pathlib import Path
-from config import get_dictation_mode, get_running, get_stt_engine, set_stt_engine, get_openai_api_key, get_translation_mode
+from config import (get_dictation_mode, get_running, get_stt_engine, get_openai_api_key,
+                    get_translation_mode)
+from config import set_stt_engine as _set_stt_engine_config
+
+
+def set_stt_engine(moteur):
+    """Changement de moteur demandé par le code de reconnaissance (repli après un échec).
+
+    Un repli vers « speechrecognition » — l'audio part alors chez Google, en clair — n'est
+    jamais imposé : il ne s'applique que si l'utilisateur a choisi ce moteur. Le moteur
+    enregistré par l'utilisateur reste sinon intact.
+    """
+    if moteur == "speechrecognition" and not _choix_du_moteur_confirme():
+        return False
+    return _set_stt_engine_config(moteur)
 from error_handler import get_error_handler, ErrorCategory, ErrorSeverity, catch_errors
 
 # Imports depuis les modules extraits (refactor)
@@ -606,6 +620,21 @@ DEFAULT_STT_SETTINGS = {
     "record_samples": False,
 }
 
+# Bornes admises pour les réglages numériques (voir update_stt_setting)
+BORNES_REGLAGES_STT = {
+    "pause_threshold": (0.1, 10.0),
+    "energy_threshold": (0, 4000),
+    "non_speaking_duration": (0.1, 5.0),
+    "phrase_timeout": (1.0, 60.0),
+    "speechrecognition_silence_threshold": (0.0, 1.0),
+    "whisper_silence_threshold": (0.0, 1.0),
+    "whisper_silence_chunks": (1, 200),
+    "vosk_silence_threshold": (0.0, 1.0),
+    "vosk_silence_chunks": (1, 200),
+    "whisper_ct2_silence_threshold": (0.0, 1.0),
+    "whisper_ct2_silence_chunks": (1, 200),
+}
+
 # Variables globales pour les paramètres de reconnaissance vocale
 stt_settings = DEFAULT_STT_SETTINGS.copy()
 
@@ -620,10 +649,14 @@ def load_stt_settings():
         # Charger les paramètres depuis la base de données
         loaded_settings = load_stt_settings(DEFAULT_STT_SETTINGS)
         
-        # Convertir les valeurs chargées au type attendu
-        for key, value in loaded_settings.items():
-            if key in DEFAULT_STT_SETTINGS:
-                expected_type = type(DEFAULT_STT_SETTINGS[key])
+        # Convertir les valeurs chargées au type attendu. Une valeur illisible (préférence
+        # supprimée, corrompue) laisse le réglage par défaut en place : elle ne doit pas faire
+        # ignorer tous les autres réglages.
+        for key, value in list(loaded_settings.items()):
+            if key not in DEFAULT_STT_SETTINGS:
+                continue
+            expected_type = type(DEFAULT_STT_SETTINGS[key])
+            try:
                 if expected_type == float:
                     loaded_settings[key] = float(value)
                 elif expected_type == int:
@@ -633,6 +666,11 @@ def load_stt_settings():
                         loaded_settings[key] = value.lower() in ('true', 'yes', '1', 'oui')
                     else:
                         loaded_settings[key] = bool(value)
+                else:
+                    loaded_settings[key] = value
+            except (TypeError, ValueError):
+                print(f"Réglage STT {key} illisible ({value!r}) : valeur par défaut conservée")
+                loaded_settings.pop(key)
         
         # Mettre à jour les paramètres globaux
         stt_settings.update(loaded_settings)
@@ -691,6 +729,23 @@ def update_stt_setting(key, value):
                     value = value.lower() in ('true', 'yes', '1', 'oui')
                 else:
                     value = bool(value)
+        elif key not in BORNES_REGLAGES_STT and key in stt_settings:
+            pass      # réglage d'un autre moteur, connu : type laissé tel quel
+        else:
+            print(f"Réglage STT inconnu : {key}")
+            return False
+
+        if key in BORNES_REGLAGES_STT:
+            # Les valeurs viennent d'une requête HTTP : l'interface ne les vérifie que côté
+            # client, et un seuil négatif fait échouer la bibliothèque de reconnaissance
+            bas, haut = BORNES_REGLAGES_STT[key]
+            try:
+                hors_bornes = not (bas <= value <= haut)
+            except TypeError:
+                hors_bornes = True
+            if hors_bornes:
+                print(f"Réglage STT refusé : {key}={value!r} (attendu entre {bas} et {haut})")
+                return False
         
         # Mettre à jour le paramètre
         stt_settings[key] = value
@@ -839,7 +894,7 @@ def is_cuda_available():
         try:
             import subprocess
             process = subprocess.Popen(['nvidia-smi'], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            stdout, stderr = process.communicate()
+            stdout, stderr = process.communicate(timeout=10)
             if process.returncode == 0:
                 print("GPU NVIDIA détecté via nvidia-smi")
                 # Extraire les informations du GPU
@@ -999,11 +1054,10 @@ def setup_whisper_french_model():
                     # Importer huggingface_hub pour télécharger le modèle
                     try:
                         from huggingface_hub import snapshot_download
-                    except ImportError:
-                        print("Installation de huggingface_hub...")
-                        import subprocess
-                        subprocess.check_call([sys.executable, "-m", "pip", "install", "huggingface_hub"])
-                        from huggingface_hub import snapshot_download
+                    except ImportError as e:
+                        # L'environnement Python de l'utilisateur ne se modifie pas à son insu
+                        raise RuntimeError(
+                            "huggingface_hub n'est pas installé (pip install huggingface_hub)") from e
                     
                     # Télécharger le modèle. La révision est figée (commit) via la
                     # constante WHISPER_FRENCH_MODEL_REVISION : bandit n'y voit pas un littéral.
@@ -1364,9 +1418,17 @@ def setup_vosk_model():
             return False
         try:
             # Vérifier si le modèle est déjà téléchargé
+            if not os.path.exists(VOSK_MODEL_PATH) and os.environ.get("WHISP_TELECHARGER_MODELES") != "1":
+                # Un téléchargement de 1,2 Go ne part pas tout seul : il est demandé
+                # explicitement (python install_vosk_model.py) ou autorisé par la variable
+                print(f"Modèle Vosk non trouvé à {VOSK_MODEL_PATH}. Installez-le : python install_vosk_model.py")
+                if 'web_interface' in sys.modules:
+                    from web_interface import log_to_web
+                    log_to_web("Modèle Vosk absent : lancez « python install_vosk_model.py » pour l'installer.", "warning")
+                return False
             if not os.path.exists(VOSK_MODEL_PATH):
                 print(f"Modèle Vosk non trouvé à {VOSK_MODEL_PATH}")
-                print("Tentative de téléchargement automatique du modèle français...")
+                print("Téléchargement du modèle français (WHISP_TELECHARGER_MODELES=1)...")
                 
                 # Créer le répertoire si nécessaire
                 os.makedirs(os.path.dirname(VOSK_MODEL_PATH), exist_ok=True)
@@ -1393,8 +1455,9 @@ def setup_vosk_model():
                     if 'web_interface' in sys.modules:
                         log_to_web("Extraction du modèle Vosk...", "info")
                     
-                    with zipfile.ZipFile(zip_path, 'r') as zip_ref:
-                        zip_ref.extractall(os.path.dirname(VOSK_MODEL_PATH))
+                    # Aucune entrée de l'archive ne s'écrit hors du dossier des modèles
+                    from core.archives import extraire_archive
+                    extraire_archive(zip_path, os.path.dirname(VOSK_MODEL_PATH))
                     
                     print("Modèle téléchargé et extrait avec succès")
                     if 'web_interface' in sys.modules:
@@ -2334,6 +2397,18 @@ def setup_recognition_legacy():
 
 def setup_speechrecognition():
     """Configure et initialise le système de reconnaissance vocale avec SpeechRecognition et fallback intelligent"""
+    if not _choix_du_moteur_confirme():
+        # Une quarantaine de points de ce module basculent ici après un échec quelconque.
+        # L'audio n'est pas envoyé à Google sans que l'utilisateur ait choisi ce moteur :
+        # l'assistant reste utilisable depuis l'interface web.
+        print("Reconnaissance Google non démarrée : ce moteur envoie l'audio à Google, en clair. "
+              "Choisissez-le dans la configuration pour l'activer.")
+        if 'web_interface' in sys.modules:
+            from web_interface import log_to_web
+            log_to_web("Reconnaissance vocale indisponible avec le moteur demandé — mode web uniquement. "
+                       "Le moteur Google (en ligne) ne s'active que s'il est choisi dans la configuration.", "warning")
+        return None, None, None
+
     # Test de disponibilité des alternatives audio
     AUDIO_BACKEND_AVAILABLE = False
     SOUNDDEVICE_MICROPHONE = None
@@ -4396,23 +4471,17 @@ def redemarrer_reconnaissance_vocale(command_processor=None):
     if not _command_processor:
         # Tenter de récupérer le processeur de commandes
         try:
-            # Essayer d'abord de l'obtenir depuis main
+            # Celui que main.py a enregistré auprès de l'interface web (importer main.py ici
+            # réexécutait tout son code de démarrage)
             try:
-                import main
-                if hasattr(main, 'command_processor'):
-                    _command_processor = main.command_processor
-                    print("Processeur de commandes récupéré depuis main.py")
-                else:
-                    # Créer une nouvelle instance
-                    from command_processor import CommandProcessor
-                    _command_processor = CommandProcessor()
-                    print("Nouvelle instance du processeur de commandes créée")
-            except (ImportError, AttributeError) as e:
-                print(f"Impossible d'importer depuis main: {e}")
-                # Créer une nouvelle instance
+                from web_interface import get_command_processor
+                _command_processor = get_command_processor()
+            except Exception as e:
+                print(f"Processeur de commandes introuvable auprès de l'interface web: {e}")
+            if _command_processor is None:
                 from command_processor import CommandProcessor
                 _command_processor = CommandProcessor()
-                print("Nouvelle instance du processeur de commandes créée (fallback)")
+                print("Nouvelle instance du processeur de commandes créée")
         except Exception as e:
             error_msg = f"Impossible de récupérer ou créer un processeur de commandes: {str(e)}"
             print(error_msg)

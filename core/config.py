@@ -4,7 +4,7 @@ Configuration globale pour l'assistant vocal Whisp
 import os
 import json
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional
 
 # Import database functions using lazy import to avoid circular dependency
@@ -64,8 +64,9 @@ class WhispConfig:
     texte_a_traduire: str = ""
     langue_cible: str = ""
 
-    # Thread-safe lock
-    _lock: threading.Lock = threading.Lock()
+    # Verrou propre à chaque instance (un verrou de classe, créé une seule fois, était partagé
+    # par toutes les instances)
+    _lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False, compare=False)
 
     # Clés API (gérées de manière sécurisée)
     _api_keys: dict = None

@@ -77,8 +77,11 @@ def setup_logging(
     root_logger = logging.getLogger()
     root_logger.setLevel(log_level)
 
-    # Supprimer les handlers existants pour éviter les doublons
-    root_logger.handlers.clear()
+    # Supprimer les handlers existants pour éviter les doublons. Ils sont fermés : un
+    # descripteur de fichier resté ouvert bloque la rotation du journal sous Windows.
+    for ancien in list(root_logger.handlers):
+        root_logger.removeHandler(ancien)
+        ancien.close()
 
     # Handler console avec couleurs
     if log_to_console:
