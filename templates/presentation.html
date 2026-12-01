@@ -488,12 +488,12 @@
             <section class="presentation-hero" aria-labelledby="hero-heading">
                 <div class="hero-content">
                     <h2 id="hero-heading">Libérez-vous du clavier et de la souris</h2>
-                    <p class="hero-subtitle">Whisp est un assistant vocal intelligent qui transforme votre voix en actions, rendant l'informatique accessible à tous, quelles que soient vos capacités visuelles ou motrices.</p>
-                    <div class="hero-badges" aria-label="Avantages clés">
-                        <span class="badge"><i class="fas fa-universal-access" aria-hidden="true"></i> Accessible</span>
-                        <span class="badge"><i class="fas fa-bolt" aria-hidden="true"></i> Rapide</span>
-                        <span class="badge"><i class="fas fa-shield-alt" aria-hidden="true"></i> Sécurisé</span>
-                        <span class="badge"><i class="fas fa-brain" aria-hidden="true"></i> Intelligent</span>
+                    <p class="hero-subtitle">Whisp est un assistant vocal en Python qui transforme vos commandes vocales en actions sur votre ordinateur : ouvrir des applications, dicter du texte, piloter la souris et le clavier. Il a été conçu pour les personnes qui ont du mal à utiliser un clavier ou une souris, et pour celles qui préfèrent parler.</p>
+                    <div class="hero-badges" aria-label="Points clés">
+                        <span class="badge"><i class="fas fa-universal-access" aria-hidden="true"></i> Pensé pour l'accessibilité</span>
+                        <span class="badge"><i class="fas fa-plug" aria-hidden="true"></i> Hors ligne par défaut</span>
+                        <span class="badge"><i class="fas fa-code-branch" aria-hidden="true"></i> Logiciel libre (GPL v3)</span>
+                        <span class="badge"><i class="fab fa-windows" aria-hidden="true"></i> Développé et testé sous Windows</span>
                     </div>
                     <div class="hero-cta">
                         <a href="/" class="cta-button primary"><i class="fas fa-play" aria-hidden="true"></i> Essayer maintenant</a>
@@ -509,14 +509,14 @@
                 <h2 id="about-heading"><i class="fas fa-magic" aria-hidden="true"></i> Qu'est-ce que Whisp Assistant ?</h2>
                 <div class="section-content">
                     <div class="text-content">
-                        <p>Whisp Assistant est un outil de reconnaissance vocale avancé qui transforme vos commandes vocales en actions sur votre ordinateur. Conçu pour être à la fois puissant et facile à utiliser, il vous permet de contrôler votre système d'exploitation, vos applications et d'effectuer des tâches complexes simplement en parlant.</p>
-                        <p>Que vous soyez une personne malvoyante ou non-voyante cherchant une solution adaptée, une personne à mobilité réduite ayant besoin d'une interface accessible, un professionnel souhaitant optimiser votre productivité, ou simplement quelqu'un qui préfère l'interaction vocale, Whisp Assistant est conçu pour répondre à vos besoins spécifiques.</p>
-                        <p>Notre mission est de rendre l'informatique véritablement accessible à tous, sans compromis sur les fonctionnalités ou la performance.</p>
+                        <p>Whisp Assistant est un assistant vocal en Python qui transforme vos commandes vocales en actions sur votre ordinateur. Il tourne sur votre poste : la reconnaissance vocale (Vosk) et la voix de l'assistant (Piper) fonctionnent hors ligne, et l'interface web est locale à la machine.</p>
+                        <p>Il a été conçu pour les personnes malvoyantes ou non-voyantes, pour celles qui ont du mal à utiliser un clavier ou une souris, et pour toute personne qui préfère parler plutôt que taper : ouvrir des applications, dicter du texte, lire l'écran, créer des rappels — dans la limite des commandes qu'il reconnaît.</p>
+                        <p>Whisp est un logiciel libre (licence GPL v3), développé sur GitHub.</p>
                     </div>
                     <div class="video-container">
                         <div class="video-placeholder">
-                            <i class="fas fa-play-circle" aria-hidden="true"></i>
-                            <span>Voir Whisp en action</span>
+                            <i class="fas fa-book" aria-hidden="true"></i>
+                            <span>Pas de vidéo pour l'instant : le guide d'utilisation est dans l'interface</span>
                         </div>
                     </div>
                 </div>
@@ -528,33 +528,33 @@
                     <div class="feature-card" tabindex="0">
                         <div class="feature-icon"><i class="fas fa-ear-listen" aria-hidden="true"></i></div>
                         <h3>Écoute continue</h3>
-                        <p>Whisp écoute en permanence vos commandes vocales grâce à différents moteurs de reconnaissance vocale optimisés pour le français, avec une précision remarquable même dans des environnements bruyants.</p>
+                        <p>Whisp écoute en continu, mais ne traite que les phrases qui lui sont adressées par le mot déclencheur : « Whisp, ouvre le bloc-notes ». Dit seul, « Whisp » émet un bip et ouvre une écoute de dix secondes, pendant laquelle la prochaine commande passe sans le mot. La reconnaissance vocale n'a pas encore été validée avec un vrai microphone.</p>
                         <div class="feature-hover">
-                            <span class="feature-detail">Plusieurs moteurs disponibles : SpeechRecognition, Whisper, Whisper CT2, Vosk</span>
+                            <span class="feature-detail">Moteur de reconnaissance par défaut : Vosk, hors ligne, avec un modèle français</span>
                         </div>
                     </div>
                     <div class="feature-card" tabindex="0">
                         <div class="feature-icon"><i class="fas fa-brain" aria-hidden="true"></i></div>
-                        <h3>Traitement intelligent</h3>
-                        <p>L'assistant analyse vos demandes et détermine les actions à effectuer, qu'il s'agisse de commandes système, de recherches ou d'analyses, en s'adaptant à votre façon de parler.</p>
+                        <h3>Reconnaissance de la commande</h3>
+                        <p>La phrase est rapprochée des commandes reconnues, par leur énoncé exact ou par un motif ; les accents et la casse ne comptent pas. Une phrase qui n'est pas une commande reçoit « Commande non reconnue » et n'est jamais saisie dans la fenêtre active.</p>
                         <div class="feature-hover">
-                            <span class="feature-detail">Comprend le langage naturel et s'adapte à votre façon de parler</span>
+                            <span class="feature-detail">Questions ouvertes, traduction et description d'écran : IA facultative (clé Mistral)</span>
                         </div>
                     </div>
                     <div class="feature-card" tabindex="0">
                         <div class="feature-icon"><i class="fas fa-laptop-code" aria-hidden="true"></i></div>
-                        <h3>Exécution précise</h3>
-                        <p>Les commandes sont exécutées avec précision sur votre système, adaptées à votre environnement et à votre système d'exploitation, sans nécessiter de configuration complexe.</p>
+                        <h3>Exécution encadrée</h3>
+                        <p>La commande agit sur votre ordinateur : touches, clics, saisie, lancement d'une application. Supprimer un fichier, ouvrir un programme ou quitter l'assistant demandent d'abord une confirmation ; un clic sur un élément exige qu'il ait été trouvé à l'écran.</p>
                         <div class="feature-hover">
-                            <span class="feature-detail">Compatible avec Windows, macOS et Linux</span>
+                            <span class="feature-detail">Développé et testé sous Windows ; tests automatiques sous Windows et Linux ; macOS non vérifié</span>
                         </div>
                     </div>
                     <div class="feature-card" tabindex="0">
                         <div class="feature-icon"><i class="fas fa-comments" aria-hidden="true"></i></div>
                         <h3>Retour vocal</h3>
-                        <p>Whisp vous répond par la voix pour confirmer les actions et vous fournir les informations demandées, créant une expérience conversationnelle naturelle.</p>
+                        <p>Whisp confirme les actions et donne les informations demandées (heure, date, rappels) par la voix. Le moteur par défaut, Piper, est une voix neurale hors ligne ; « stop » interrompt la lecture en cours.</p>
                         <div class="feature-hover">
-                            <span class="feature-detail">Plusieurs voix et moteurs TTS disponibles</span>
+                            <span class="feature-detail">Moteurs : Piper et voix du système (hors ligne) ; Edge-TTS et Google TTS (en ligne, seulement si choisis)</span>
                         </div>
                     </div>
                 </div>
@@ -563,7 +563,7 @@
                         <div class="step-number">1</div>
                         <div class="step-content">
                             <h4>Vous parlez</h4>
-                            <p>Dites votre commande à voix haute</p>
+                            <p>Dites « Whisp, » puis votre commande</p>
                         </div>
                     </div>
                     <div class="workflow-arrow"><i class="fas fa-arrow-right" aria-hidden="true"></i></div>
@@ -571,15 +571,15 @@
                         <div class="step-number">2</div>
                         <div class="step-content">
                             <h4>Whisp écoute</h4>
-                            <p>Reconnaissance vocale précise</p>
+                            <p>Reconnaissance vocale (Vosk, hors ligne par défaut)</p>
                         </div>
                     </div>
                     <div class="workflow-arrow"><i class="fas fa-arrow-right" aria-hidden="true"></i></div>
                     <div class="workflow-step">
                         <div class="step-number">3</div>
                         <div class="step-content">
-                            <h4>Whisp comprend</h4>
-                            <p>Analyse intelligente de votre demande</p>
+                            <h4>Whisp reconnaît</h4>
+                            <p>Rapprochement avec une commande connue</p>
                         </div>
                     </div>
                     <div class="workflow-arrow"><i class="fas fa-arrow-right" aria-hidden="true"></i></div>
@@ -587,7 +587,7 @@
                         <div class="step-number">4</div>
                         <div class="step-content">
                             <h4>Whisp agit</h4>
-                            <p>Exécution de l'action demandée</p>
+                            <p>Exécution, confirmation si l'action est sensible</p>
                         </div>
                     </div>
                 </div>
@@ -614,94 +614,105 @@
                     <div id="panel-all" class="tab-panel active" role="tabpanel" aria-labelledby="tab-all">
                         <div class="features-grid">
                             <div class="feature-item" tabindex="0">
+                                <i class="fas fa-window-maximize" aria-hidden="true"></i>
+                                <h3>Applications et fenêtres</h3>
+                                <p>Ouvrez une application, passez de l'une à l'autre, maximisez, minimisez, fermez, ancrez une fenêtre à un bord ou rangez-les côte à côte (sous Windows).</p>
+                                <div class="feature-examples">
+                                    <span class="example-command">"Ouvre chrome"</span>
+                                    <span class="example-command">"Ferme la fenêtre"</span>
+                                    <span class="example-command">"Maximise la fenêtre"</span>
+                                </div>
+                            </div>
+                            <div class="feature-item" tabindex="0">
                                 <i class="fas fa-keyboard" aria-hidden="true"></i>
-                                <h3>Contrôle du système</h3>
-                                <p>Exécutez des raccourcis clavier, naviguez entre les applications, gérez les fenêtres et contrôlez votre système d'exploitation par la voix.</p>
+                                <h3>Clavier et souris</h3>
+                                <p>Raccourcis d'édition, touches et flèches, volume, clics et défilement. « clique sur X » cherche l'élément à l'écran et ne clique que s'il l'a trouvé.</p>
                                 <div class="feature-examples">
-                                    <span class="example-command">"Ouvre Chrome"</span>
-                                    <span class="example-command">"Ferme cette fenêtre"</span>
-                                </div>
-                            </div>
-                            <div class="feature-item" tabindex="0">
-                                <i class="fas fa-language" aria-hidden="true"></i>
-                                <h3>Traduction instantanée</h3>
-                                <p>Traduisez du texte à la volée dans de nombreuses langues et dictez directement dans la langue de votre choix.</p>
-                                <div class="feature-examples">
-                                    <span class="example-command">"Traduis en anglais"</span>
-                                    <span class="example-command">"Traduis ce texte en espagnol"</span>
-                                </div>
-                            </div>
-                            <div class="feature-item highlight" tabindex="0">
-                                <i class="fas fa-universal-access" aria-hidden="true"></i>
-                                <h3>Accessibilité avancée</h3>
-                                <p>Navigation par grille vocale, lecture d'écran intelligente et contrôle complet de l'interface par la voix pour une accessibilité maximale.</p>
-                                <div class="feature-examples">
-                                    <span class="example-command">"Active la grille vocale"</span>
-                                    <span class="example-command">"Lis l'écran"</span>
-                                </div>
-                            </div>
-                            <div class="feature-item" tabindex="0">
-                                <i class="fas fa-code" aria-hidden="true"></i>
-                                <h3>Outils pour développeurs</h3>
-                                <p>Commandes Git, gestion de projets, et outils de développement accessibles par commandes vocales pour coder plus efficacement.</p>
-                                <div class="feature-examples">
-                                    <span class="example-command">"Git commit"</span>
-                                    <span class="example-command">"Crée une nouvelle branche"</span>
-                                </div>
-                            </div>
-                            <div class="feature-item" tabindex="0">
-                                <i class="fas fa-globe" aria-hidden="true"></i>
-                                <h3>Navigation web</h3>
-                                <p>Contrôlez votre navigateur, ouvrez des sites, effectuez des recherches et naviguez sur le web sans toucher votre clavier.</p>
-                                <div class="feature-examples">
-                                    <span class="example-command">"Recherche sur Google"</span>
-                                    <span class="example-command">"Ouvre YouTube"</span>
+                                    <span class="example-command">"Copier"</span>
+                                    <span class="example-command">"Annuler"</span>
+                                    <span class="example-command">"Double clic"</span>
+                                    <span class="example-command">"Clique sur enregistrer"</span>
                                 </div>
                             </div>
                             <div class="feature-item" tabindex="0">
                                 <i class="fas fa-microphone-alt" aria-hidden="true"></i>
-                                <h3>Dictée intelligente</h3>
-                                <p>Dictez du texte avec une reconnaissance précise des accents et de la ponctuation pour une saisie rapide et naturelle.</p>
+                                <h3>Dictée continue</h3>
+                                <p>Tout ce que vous dites après « écris » est saisi dans la fenêtre active, jusqu'à « fin de dictée ». La ponctuation se dicte : les moteurs ne rendent ni ponctuation ni fin de phrase.</p>
                                 <div class="feature-examples">
-                                    <span class="example-command">"Active la dictée"</span>
-                                    <span class="example-command">"Termine la dictée"</span>
+                                    <span class="example-command">"Écris"</span>
+                                    <span class="example-command">"Point"</span>
+                                    <span class="example-command">"À la ligne"</span>
+                                    <span class="example-command">"Fin de dictée"</span>
+                                </div>
+                            </div>
+                            <div class="feature-item" tabindex="0">
+                                <i class="fas fa-language" aria-hidden="true"></i>
+                                <h3>Traduction</h3>
+                                <p>Traduisez un texte dicté dans une autre langue et saisissez le résultat. Nécessite une clé Mistral, saisie dans la page Configuration.</p>
+                                <div class="feature-examples">
+                                    <span class="example-command">"Traduis en anglais bonjour"</span>
+                                    <span class="example-command">"Traduis en anglais"</span>
+                                    <span class="example-command">"Fin de traduction"</span>
+                                </div>
+                            </div>
+                            <div class="feature-item highlight" tabindex="0">
+                                <i class="fas fa-universal-access" aria-hidden="true"></i>
+                                <h3>Grille vocale</h3>
+                                <p>L'écran est partagé en neuf zones : dites un numéro de 1 à 9, puis un second pour préciser, et le curseur est déplacé au centre de cette sous-zone. Aucune grille n'est dessinée à l'écran.</p>
+                                <div class="feature-examples">
+                                    <span class="example-command">"Active la grille vocale"</span>
+                                    <span class="example-command">"Zone 5"</span>
+                                    <span class="example-command">"Désactive la grille"</span>
                                 </div>
                             </div>
                             <div class="feature-item highlight" tabindex="0">
                                 <i class="fas fa-eye" aria-hidden="true"></i>
-                                <h3>Analyse d'écran intelligente</h3>
-                                <p>L'assistant analyse ce qui est affiché à l'écran pour décrire le contenu visuel, identifier les éléments interactifs et faciliter la navigation pour les personnes malvoyantes.</p>
+                                <h3>Lecture et description d'écran</h3>
+                                <p>« lis l'écran » lit le texte affiché (Tesseract OCR, avec le français, doit être installé sur la machine) ; « décris l'écran » en donne une description par l'IA (clé Mistral).</p>
                                 <div class="feature-examples">
-                                    <span class="example-command">"Décris cet écran"</span>
-                                    <span class="example-command">"Trouve le bouton Envoyer"</span>
-                                    <span class="example-command">"Lis le texte à l'écran"</span>
+                                    <span class="example-command">"Lis l'écran"</span>
+                                    <span class="example-command">"Lis l'écran à partir de Connexion"</span>
+                                    <span class="example-command">"Décris l'écran"</span>
                                 </div>
                             </div>
                             <div class="feature-item" tabindex="0">
                                 <i class="fas fa-tasks" aria-hidden="true"></i>
-                                <h3>Gestion de tâches</h3>
-                                <p>Créez et gérez des tâches et des rappels par commandes vocales pour rester organisé efficacement.</p>
+                                <h3>Rappels, minuteurs et tâches</h3>
+                                <p>Créez des rappels annoncés à voix haute à l'heure dite, des minuteurs, un pomodoro ou un chronomètre, et tenez une liste de tâches.</p>
                                 <div class="feature-examples">
-                                    <span class="example-command">"Ajoute une tâche"</span>
-                                    <span class="example-command">"Rappelle-moi de..."</span>
+                                    <span class="example-command">"Rappelle-moi à 15 h 30 d'appeler Paul"</span>
+                                    <span class="example-command">"Minuteur de 5 minutes"</span>
+                                    <span class="example-command">"Ajoute une tâche préparer la réunion"</span>
+                                </div>
+                            </div>
+                            <div class="feature-item" tabindex="0">
+                                <i class="fas fa-globe" aria-hidden="true"></i>
+                                <h3>Navigateur et recherche web</h3>
+                                <p>Ouvrez un site connu ou une adresse, lancez une recherche (Google, YouTube, Wikipédia…), gérez les onglets. Les touches du navigateur ne partent que si un navigateur est au premier plan.</p>
+                                <div class="feature-examples">
+                                    <span class="example-command">"Va sur youtube"</span>
+                                    <span class="example-command">"Cherche python tutorial"</span>
+                                    <span class="example-command">"Nouvel onglet"</span>
                                 </div>
                             </div>
                             <div class="feature-item highlight" tabindex="0">
                                 <i class="fas fa-bolt" aria-hidden="true"></i>
                                 <h3>Raccourcis personnalisés</h3>
-                                <p>Créez vos propres raccourcis vocaux pour automatiser des séquences de commandes fréquemment utilisées.</p>
+                                <p>Une phrase courte déclenche une commande plus longue, un texte, un site, des touches, une application ou un script. À créer à la voix ou depuis la page Configuration.</p>
                                 <div class="feature-examples">
-                                    <span class="example-command">"Crée raccourci mail pour ouvre gmail"</span>
-                                    <span class="example-command">"Exécute raccourci mail"</span>
+                                    <span class="example-command">"Crée un raccourci mail pour ouvre gmail"</span>
+                                    <span class="example-command">"Exécute le raccourci mail"</span>
+                                    <span class="example-command">"Liste les raccourcis"</span>
                                 </div>
                             </div>
-                            <div class="feature-item highlight" tabindex="0">
-                                <i class="fas fa-bolt" aria-hidden="true"></i>
-                                <h3>Raccourcis personnalisés</h3>
-                                <p>Créez vos propres raccourcis vocaux pour automatiser des séquences de commandes fréquemment utilisées.</p>
+                            <div class="feature-item" tabindex="0">
+                                <i class="fas fa-code" aria-hidden="true"></i>
+                                <h3>Commandes de développement</h3>
+                                <p>Git, pip, npm, docker, serveurs de développement… exécutés uniquement dans un projet courant que vous choisissez — jamais dans le dossier de Whisp ni dans un dossier système.</p>
                                 <div class="feature-examples">
-                                    <span class="example-command">"Crée raccourci mail pour ouvre gmail"</span>
-                                    <span class="example-command">"Exécute raccourci mail"</span>
+                                    <span class="example-command">"Ouvre le projet mon-site"</span>
+                                    <span class="example-command">"Git status"</span>
+                                    <span class="example-command">"Git commit avec message X"</span>
                                 </div>
                             </div>
                         </div>
@@ -711,29 +722,32 @@
                         <div class="features-grid">
                             <div class="feature-item highlight" tabindex="0">
                                 <i class="fas fa-universal-access" aria-hidden="true"></i>
-                                <h3>Accessibilité avancée</h3>
-                                <p>Navigation par grille vocale, lecture d'écran intelligente et contrôle complet de l'interface par la voix pour une accessibilité maximale.</p>
+                                <h3>Grille vocale</h3>
+                                <p>L'écran est partagé en neuf zones : dites un numéro de 1 à 9, puis un second pour préciser, et le curseur est déplacé au centre de cette sous-zone. Aucune grille n'est dessinée à l'écran ; le clic se dit ensuite (« clic »).</p>
                                 <div class="feature-examples">
                                     <span class="example-command">"Active la grille vocale"</span>
-                                    <span class="example-command">"Lis l'écran"</span>
+                                    <span class="example-command">"Zone 5"</span>
+                                    <span class="example-command">"Désactive la grille"</span>
                                 </div>
                             </div>
                             <div class="feature-item highlight" tabindex="0">
                                 <i class="fas fa-eye" aria-hidden="true"></i>
-                                <h3>Analyse d'écran</h3>
-                                <p>L'assistant peut analyser ce qui est affiché à l'écran pour décrire le contenu visuel et faciliter l'interaction avec les éléments affichés.</p>
+                                <h3>Lecture et description d'écran</h3>
+                                <p>« lis l'écran » lit le texte affiché, à condition que Tesseract OCR (avec le français) soit installé sur la machine ; « décris l'écran » en donne une description par l'IA (clé Mistral).</p>
                                 <div class="feature-examples">
-                                    <span class="example-command">"Décris cet écran"</span>
-                                    <span class="example-command">"Trouve le bouton Envoyer"</span>
+                                    <span class="example-command">"Lis l'écran"</span>
+                                    <span class="example-command">"Lis l'écran à partir de Connexion"</span>
+                                    <span class="example-command">"Décris l'écran"</span>
                                 </div>
                             </div>
                             <div class="feature-item" tabindex="0">
-                                <i class="fas fa-keyboard" aria-hidden="true"></i>
-                                <h3>Contrôle du système</h3>
-                                <p>Exécutez des raccourcis clavier, naviguez entre les applications, gérez les fenêtres et contrôlez votre système d'exploitation par la voix.</p>
+                                <i class="fas fa-window-maximize" aria-hidden="true"></i>
+                                <h3>Applications et fenêtres</h3>
+                                <p>Ouvrez une application, passez de l'une à l'autre, maximisez, minimisez, fermez, affichez le bureau — sous Windows, par la voix.</p>
                                 <div class="feature-examples">
-                                    <span class="example-command">"Ouvre Chrome"</span>
-                                    <span class="example-command">"Ferme cette fenêtre"</span>
+                                    <span class="example-command">"Ouvre le bloc-notes"</span>
+                                    <span class="example-command">"Liste les fenêtres"</span>
+                                    <span class="example-command">"Affiche le bureau"</span>
                                 </div>
                             </div>
                         </div>
@@ -743,29 +757,43 @@
                         <div class="features-grid">
                             <div class="feature-item" tabindex="0">
                                 <i class="fas fa-microphone-alt" aria-hidden="true"></i>
-                                <h3>Dictée intelligente</h3>
-                                <p>Dictez du texte avec une reconnaissance précise des accents et de la ponctuation pour une saisie rapide et naturelle.</p>
+                                <h3>Dictée continue</h3>
+                                <p>Tout ce que vous dites après « écris » est saisi dans la fenêtre active, jusqu'à « fin de dictée ». La ponctuation se dicte ; sous Windows, les accents sont saisis directement au clavier, sans utiliser le presse-papiers.</p>
                                 <div class="feature-examples">
-                                    <span class="example-command">"Active la dictée"</span>
-                                    <span class="example-command">"Termine la dictée"</span>
+                                    <span class="example-command">"Écris"</span>
+                                    <span class="example-command">"Point"</span>
+                                    <span class="example-command">"À la ligne"</span>
+                                    <span class="example-command">"Fin de dictée"</span>
                                 </div>
                             </div>
                             <div class="feature-item" tabindex="0">
                                 <i class="fas fa-language" aria-hidden="true"></i>
-                                <h3>Traduction instantanée</h3>
-                                <p>Traduisez du texte à la volée dans de nombreuses langues et dictez directement dans la langue de votre choix.</p>
+                                <h3>Traduction</h3>
+                                <p>« traduis en anglais bonjour » traduit et saisit le résultat ; « traduis en anglais » seul ouvre un mode où ce que vous dictez est traduit à « fin de traduction ». Clé Mistral nécessaire.</p>
                                 <div class="feature-examples">
+                                    <span class="example-command">"Traduis en anglais bonjour"</span>
                                     <span class="example-command">"Traduis en anglais"</span>
-                                    <span class="example-command">"Traduis ce texte en espagnol"</span>
+                                    <span class="example-command">"Fin de traduction"</span>
                                 </div>
                             </div>
                             <div class="feature-item" tabindex="0">
                                 <i class="fas fa-tasks" aria-hidden="true"></i>
-                                <h3>Gestion de tâches</h3>
-                                <p>Créez et gérez des tâches et des rappels par commandes vocales pour rester organisé efficacement.</p>
+                                <h3>Rappels, minuteurs et tâches</h3>
+                                <p>Les rappels sont annoncés à voix haute à l'heure dite, avec une sonnerie et une notification ; les minuteurs, pomodoros et le chronomètre vivent dans le processus et s'effacent à l'arrêt de Whisp.</p>
                                 <div class="feature-examples">
-                                    <span class="example-command">"Ajoute une tâche"</span>
-                                    <span class="example-command">"Rappelle-moi de..."</span>
+                                    <span class="example-command">"Rappelle-moi à 15 h 30 d'appeler Paul"</span>
+                                    <span class="example-command">"Minuteur de 5 minutes"</span>
+                                    <span class="example-command">"Liste les tâches"</span>
+                                </div>
+                            </div>
+                            <div class="feature-item highlight" tabindex="0">
+                                <i class="fas fa-bolt" aria-hidden="true"></i>
+                                <h3>Raccourcis personnalisés</h3>
+                                <p>Une phrase courte déclenche une commande plus longue, un texte, un site, des touches, une application ou un script. Dire le nom du raccourci suffit ensuite à l'exécuter.</p>
+                                <div class="feature-examples">
+                                    <span class="example-command">"Crée un raccourci mail pour ouvre gmail"</span>
+                                    <span class="example-command">"Exécute le raccourci mail"</span>
+                                    <span class="example-command">"Liste les raccourcis"</span>
                                 </div>
                             </div>
                         </div>
@@ -775,29 +803,34 @@
                         <div class="features-grid">
                             <div class="feature-item" tabindex="0">
                                 <i class="fas fa-code" aria-hidden="true"></i>
-                                <h3>Outils pour développeurs</h3>
-                                <p>Commandes Git, gestion de projets, et outils de développement accessibles par commandes vocales pour coder plus efficacement.</p>
+                                <h3>Git, dans un projet courant</h3>
+                                <p>Choisissez d'abord un projet courant (un dossier de ~/Projets ou un chemin complet) : git status, add, commit, push, pull, branch, checkout, merge, log… ne s'exécutent que là. « git reset hard » demande une confirmation.</p>
                                 <div class="feature-examples">
-                                    <span class="example-command">"Git commit"</span>
-                                    <span class="example-command">"Crée une nouvelle branche"</span>
+                                    <span class="example-command">"Ouvre le projet mon-site"</span>
+                                    <span class="example-command">"Git status"</span>
+                                    <span class="example-command">"Git commit avec message X"</span>
+                                    <span class="example-command">"Git branch crée X"</span>
                                 </div>
                             </div>
                             <div class="feature-item" tabindex="0">
-                                <i class="fas fa-database" aria-hidden="true"></i>
-                                <h3>Commandes de base de données</h3>
-                                <p>Exécutez des requêtes SQL et gérez vos bases de données par commandes vocales.</p>
+                                <i class="fas fa-boxes" aria-hidden="true"></i>
+                                <h3>Environnements, paquets et tests</h3>
+                                <p>Environnement virtuel, pip et npm, exécution d'un script Python, lancement des tests, formatage et vérification du code — dans le projet courant, chaque sous-processus étant borné dans le temps.</p>
                                 <div class="feature-examples">
-                                    <span class="example-command">"Exécute la requête"</span>
-                                    <span class="example-command">"Affiche les tables"</span>
+                                    <span class="example-command">"Crée environnement virtuel X"</span>
+                                    <span class="example-command">"Installe package X"</span>
+                                    <span class="example-command">"Exécute script python X"</span>
+                                    <span class="example-command">"Lance les tests"</span>
                                 </div>
                             </div>
                             <div class="feature-item highlight" tabindex="0">
                                 <i class="fas fa-terminal" aria-hidden="true"></i>
-                                <h3>Commandes système avancées</h3>
-                                <p>Contrôlez votre système d'exploitation avec des commandes vocales précises pour une productivité maximale.</p>
+                                <h3>Serveurs de développement</h3>
+                                <p>Lancez un serveur HTTP, Flask ou Django depuis le projet courant : il n'écoute que sur 127.0.0.1 et s'arrête avec Whisp ou sur « arrête les serveurs ». VS Code et PyCharm s'ouvrent aussi à la voix.</p>
                                 <div class="feature-examples">
-                                    <span class="example-command">"Ouvre le terminal"</span>
-                                    <span class="example-command">"Exécute la commande"</span>
+                                    <span class="example-command">"Lance serveur flask"</span>
+                                    <span class="example-command">"Arrête les serveurs"</span>
+                                    <span class="example-command">"Ouvre vs code"</span>
                                 </div>
                             </div>
                         </div>
@@ -812,28 +845,27 @@
                         <div class="tech-icon"><i class="fas fa-microphone" aria-hidden="true"></i></div>
                         <div class="tech-details">
                             <h3>Moteurs de reconnaissance vocale</h3>
-                            <p>Whisp intègre plusieurs moteurs de reconnaissance vocale pour s'adapter à vos besoins :</p>
+                            <p>Plusieurs moteurs sont proposés dans la page Configuration. Un seul est utilisé, et aucun échec ne bascule vers un moteur en ligne :</p>
                             <ul>
-                                <li><strong>SpeechRecognition</strong> - Reconnaissance par lot rapide et fiable</li>
-                                <li><strong>OpenAI Whisper</strong> - Haute précision avec support multilingue</li>
-                                <li><strong>Whisper CT2</strong> - Version optimisée de Whisper pour une utilisation locale</li>
-                                <li><strong>Vosk</strong> - Reconnaissance hors ligne pour la confidentialité</li>
+                                <li><strong>Vosk</strong> — moteur par défaut, hors ligne, avec un modèle français</li>
+                                <li><strong>Google Speech</strong> (bibliothèque SpeechRecognition) — en ligne : l'audio est envoyé à Google, en clair ; ne s'active que si vous le choisissez</li>
+                                <li><strong>Whisper CT2</strong> et <strong>Whisper French</strong> — hors ligne, installation facultative</li>
+                                <li><strong>Whisper</strong> (API OpenAI) — en ligne, clé OpenAI nécessaire</li>
                             </ul>
                         </div>
                     </div>
                     <div class="tech-item" tabindex="0">
                         <div class="tech-icon"><i class="fas fa-brain" aria-hidden="true"></i></div>
                         <div class="tech-details">
-                            <h3>Intelligence artificielle</h3>
-                            <p>L'assistant utilise des modèles d'IA avancés pour :</p>
+                            <h3>Intelligence artificielle (facultative)</h3>
+                            <p>Avec une clé Mistral, saisie dans la page Configuration, un modèle de langage sert à :</p>
                             <ul>
-                                <li>Comprendre le contexte de vos demandes</li>
-                                <li>Analyser le contenu de l'écran</li>
-                                <li>Générer des réponses pertinentes</li>
-                                <li>Traduire avec précision entre les langues</li>
+                                <li>Répondre aux questions ouvertes (« explique-moi X »)</li>
+                                <li>Traduire un texte dicté</li>
+                                <li>Décrire l'écran (« décris l'écran »)</li>
                             </ul>
+                            <p>Sans clé, l'heure, la date, les rappels et toutes les commandes sont traités localement : rien n'est envoyé à une IA.</p>
                             <div class="tech-partners">
-                                <span class="tech-partner">OpenAI</span>
                                 <span class="tech-partner">Mistral AI</span>
                             </div>
                         </div>
@@ -844,61 +876,55 @@
                             <h3>Architecture système</h3>
                             <p>Whisp est construit avec :</p>
                             <ul>
-                                <li>Python pour le traitement principal</li>
-                                <li>Flask pour l'interface web</li>
-                                <li>PyAutoGUI pour l'automatisation</li>
-                                <li>APIs d'IA (OpenAI, Mistral) pour l'analyse avancée</li>
+                                <li>Python (3.10 à 3.14) pour le traitement principal</li>
+                                <li>Flask pour l'interface web, servie localement</li>
+                                <li>PyAutoGUI pour le clavier et la souris</li>
+                                <li>SQLite pour les préférences, alias, raccourcis, rappels et tâches</li>
                             </ul>
                             <div class="compatibility-badges">
-                                <span class="compatibility-badge"><i class="fab fa-windows" aria-hidden="true"></i> Windows</span>
-                                <span class="compatibility-badge"><i class="fab fa-apple" aria-hidden="true"></i> macOS</span>
-                                <span class="compatibility-badge"><i class="fab fa-linux" aria-hidden="true"></i> Linux</span>
+                                <span class="compatibility-badge"><i class="fab fa-windows" aria-hidden="true"></i> Windows : développé et testé</span>
+                                <span class="compatibility-badge"><i class="fab fa-linux" aria-hidden="true"></i> Linux : tests automatiques seulement</span>
                             </div>
                         </div>
                     </div>
                 </div>
                 <div class="tech-comparison">
-                    <h3>Comparaison des moteurs de reconnaissance vocale</h3>
+                    <h3>Ce qui distingue les moteurs de reconnaissance vocale</h3>
                     <div class="comparison-table-wrapper">
                         <table class="comparison-table">
-                            <caption class="sr-only">Comparaison des performances des différents moteurs de reconnaissance vocale</caption>
+                            <caption class="sr-only">Pour chaque moteur de reconnaissance vocale : fonctionne-t-il hors ligne, est-il le moteur par défaut, et ce qu'il faut savoir avant de le choisir</caption>
                             <thead>
                                 <tr>
                                     <th scope="col">Moteur</th>
-                                    <th scope="col">Précision</th>
-                                    <th scope="col">Vitesse</th>
                                     <th scope="col">Hors ligne</th>
-                                    <th scope="col">Multilingue</th>
+                                    <th scope="col">Par défaut</th>
+                                    <th scope="col">Ce qu'il faut savoir</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 <tr>
-                                    <th scope="row">SpeechRecognition</th>
-                                    <td><span class="rating"><i class="fas fa-star" aria-hidden="true"></i><i class="fas fa-star" aria-hidden="true"></i><i class="fas fa-star" aria-hidden="true"></i></span></td>
-                                    <td><span class="rating"><i class="fas fa-star" aria-hidden="true"></i><i class="fas fa-star" aria-hidden="true"></i><i class="fas fa-star" aria-hidden="true"></i><i class="fas fa-star" aria-hidden="true"></i></span></td>
-                                    <td><span class="no"><i class="fas fa-times" aria-hidden="true"></i></span></td>
-                                    <td><span class="yes"><i class="fas fa-check" aria-hidden="true"></i></span></td>
-                                </tr>
-                                <tr>
-                                    <th scope="row">OpenAI Whisper</th>
-                                    <td><span class="rating"><i class="fas fa-star" aria-hidden="true"></i><i class="fas fa-star" aria-hidden="true"></i><i class="fas fa-star" aria-hidden="true"></i><i class="fas fa-star" aria-hidden="true"></i><i class="fas fa-star" aria-hidden="true"></i></span></td>
-                                    <td><span class="rating"><i class="fas fa-star" aria-hidden="true"></i><i class="fas fa-star" aria-hidden="true"></i></span></td>
-                                    <td><span class="no"><i class="fas fa-times" aria-hidden="true"></i></span></td>
-                                    <td><span class="yes"><i class="fas fa-check" aria-hidden="true"></i></span></td>
-                                </tr>
-                                <tr>
-                                    <th scope="row">Whisper CT2</th>
-                                    <td><span class="rating"><i class="fas fa-star" aria-hidden="true"></i><i class="fas fa-star" aria-hidden="true"></i><i class="fas fa-star" aria-hidden="true"></i><i class="fas fa-star" aria-hidden="true"></i></span></td>
-                                    <td><span class="rating"><i class="fas fa-star" aria-hidden="true"></i><i class="fas fa-star" aria-hidden="true"></i><i class="fas fa-star" aria-hidden="true"></i></span></td>
-                                    <td><span class="yes"><i class="fas fa-check" aria-hidden="true"></i></span></td>
-                                    <td><span class="yes"><i class="fas fa-check" aria-hidden="true"></i></span></td>
-                                </tr>
-                                <tr>
                                     <th scope="row">Vosk</th>
-                                    <td><span class="rating"><i class="fas fa-star" aria-hidden="true"></i><i class="fas fa-star" aria-hidden="true"></i><i class="fas fa-star" aria-hidden="true"></i></span></td>
-                                    <td><span class="rating"><i class="fas fa-star" aria-hidden="true"></i><i class="fas fa-star" aria-hidden="true"></i><i class="fas fa-star" aria-hidden="true"></i><i class="fas fa-star" aria-hidden="true"></i></span></td>
-                                    <td><span class="yes"><i class="fas fa-check" aria-hidden="true"></i></span></td>
-                                    <td><span class="yes"><i class="fas fa-check" aria-hidden="true"></i></span></td>
+                                    <td><span class="yes"><i class="fas fa-check" aria-hidden="true"></i><span class="sr-only">Oui</span></span></td>
+                                    <td><span class="yes"><i class="fas fa-check" aria-hidden="true"></i><span class="sr-only">Oui</span></span></td>
+                                    <td>Modèle français à installer une fois (<code>python install_vosk_model.py</code>)</td>
+                                </tr>
+                                <tr>
+                                    <th scope="row">Google Speech (SpeechRecognition)</th>
+                                    <td><span class="no"><i class="fas fa-times" aria-hidden="true"></i><span class="sr-only">Non</span></span></td>
+                                    <td><span class="no"><i class="fas fa-times" aria-hidden="true"></i><span class="sr-only">Non</span></span></td>
+                                    <td>En ligne : l'audio est envoyé à Google, en clair. Ne s'active que si vous le choisissez</td>
+                                </tr>
+                                <tr>
+                                    <th scope="row">Whisper CT2, Whisper French</th>
+                                    <td><span class="yes"><i class="fas fa-check" aria-hidden="true"></i><span class="sr-only">Oui</span></span></td>
+                                    <td><span class="no"><i class="fas fa-times" aria-hidden="true"></i><span class="sr-only">Non</span></span></td>
+                                    <td>Installation facultative (<code>pip install -e ".[whisper]"</code>)</td>
+                                </tr>
+                                <tr>
+                                    <th scope="row">Whisper (API OpenAI)</th>
+                                    <td><span class="no"><i class="fas fa-times" aria-hidden="true"></i><span class="sr-only">Non</span></span></td>
+                                    <td><span class="no"><i class="fas fa-times" aria-hidden="true"></i><span class="sr-only">Non</span></span></td>
+                                    <td>En ligne ; clé OpenAI nécessaire</td>
                                 </tr>
                             </tbody>
                         </table>
@@ -912,102 +938,141 @@
                     <div class="user-profile highlight" tabindex="0">
                         <div class="profile-icon"><i class="fas fa-eye-slash" aria-hidden="true"></i></div>
                         <h3>Personnes malvoyantes et non-voyantes</h3>
-                        <p>Naviguez sur votre ordinateur sans effort grâce à la lecture d'écran intelligente, la description de contenu visuel et le contrôle vocal complet de votre système.</p>
+                        <p>Faites lire à voix haute le texte affiché (« lis l'écran », avec Tesseract OCR), décrire l'écran par l'IA (« décris l'écran », clé Mistral), déplacez le curseur par la grille vocale — et recevez les réponses par la voix.</p>
                         <div class="profile-benefits">
-                            <span class="benefit"><i class="fas fa-check-circle" aria-hidden="true"></i> Lecture d'écran vocale</span>
-                            <span class="benefit"><i class="fas fa-check-circle" aria-hidden="true"></i> Navigation par grille</span>
-                            <span class="benefit"><i class="fas fa-check-circle" aria-hidden="true"></i> Description d'images</span>
+                            <span class="benefit"><i class="fas fa-check-circle" aria-hidden="true"></i> Lecture du texte de l'écran</span>
+                            <span class="benefit"><i class="fas fa-check-circle" aria-hidden="true"></i> Grille vocale en neuf zones</span>
+                            <span class="benefit"><i class="fas fa-check-circle" aria-hidden="true"></i> Réponses parlées</span>
                         </div>
                     </div>
                     <div class="user-profile highlight" tabindex="0">
                         <div class="profile-icon"><i class="fas fa-universal-access" aria-hidden="true"></i></div>
                         <h3>Personnes à mobilité réduite</h3>
-                        <p>Accédez à toutes les fonctionnalités de votre ordinateur grâce à une interface entièrement contrôlable par la voix, sans avoir besoin d'utiliser vos mains.</p>
+                        <p>Ouvrez des applications, dictez du texte et pilotez la souris et le clavier par la voix, sans avoir à les toucher — dans la limite des commandes reconnues.</p>
                         <div class="profile-benefits">
-                            <span class="benefit"><i class="fas fa-check-circle" aria-hidden="true"></i> Contrôle total par la voix</span>
+                            <span class="benefit"><i class="fas fa-check-circle" aria-hidden="true"></i> Applications et fenêtres à la voix</span>
                             <span class="benefit"><i class="fas fa-check-circle" aria-hidden="true"></i> Dictée de texte</span>
-                            <span class="benefit"><i class="fas fa-check-circle" aria-hidden="true"></i> Automatisation des tâches</span>
+                            <span class="benefit"><i class="fas fa-check-circle" aria-hidden="true"></i> Raccourcis personnalisés</span>
                         </div>
                     </div>
                     <div class="user-profile" tabindex="0">
                         <div class="profile-icon"><i class="fas fa-laptop" aria-hidden="true"></i></div>
                         <h3>Professionnels</h3>
-                        <p>Optimisez votre flux de travail en contrôlant vos applications et en exécutant des tâches complexes par la voix, augmentant votre productivité de façon significative.</p>
+                        <p>Passez d'une application à l'autre, rédigez par la dictée, pilotez le micro et la caméra en visioconférence, créez des rappels et des notes vocales.</p>
                         <div class="profile-benefits">
-                            <span class="benefit"><i class="fas fa-check-circle" aria-hidden="true"></i> Gain de temps</span>
-                            <span class="benefit"><i class="fas fa-check-circle" aria-hidden="true"></i> Multitâche facilité</span>
-                            <span class="benefit"><i class="fas fa-check-circle" aria-hidden="true"></i> Gestion des rappels</span>
+                            <span class="benefit"><i class="fas fa-check-circle" aria-hidden="true"></i> Rappels et minuteurs</span>
+                            <span class="benefit"><i class="fas fa-check-circle" aria-hidden="true"></i> Notes rapides</span>
+                            <span class="benefit"><i class="fas fa-check-circle" aria-hidden="true"></i> Visioconférences (micro, caméra)</span>
                         </div>
                     </div>
                     <div class="user-profile" tabindex="0">
                         <div class="profile-icon"><i class="fas fa-code" aria-hidden="true"></i></div>
                         <h3>Développeurs</h3>
-                        <p>Codez plus efficacement avec des commandes Git, la gestion de projets et le contrôle de l'environnement de développement par la voix.</p>
+                        <p>Git, pip, npm, docker, serveurs de développement… à la voix, dans un projet courant que vous choisissez — jamais dans un dossier système ni dans le dépôt de Whisp.</p>
                         <div class="profile-benefits">
                             <span class="benefit"><i class="fas fa-check-circle" aria-hidden="true"></i> Commandes Git vocales</span>
-                            <span class="benefit"><i class="fas fa-check-circle" aria-hidden="true"></i> Gestion de projets</span>
-                            <span class="benefit"><i class="fas fa-check-circle" aria-hidden="true"></i> Commandes de terminal</span>
-                            <span class="benefit"><i class="fas fa-check-circle" aria-hidden="true"></i> Prévention des TMS</span>
-                        </div>
-                    </div>
-                    <div class="user-profile" tabindex="0">
-                        <div class="profile-icon"><i class="fas fa-language" aria-hidden="true"></i></div>
-                        <h3>Multilingues</h3>
-                        <p>Traduisez et dictez dans différentes langues pour une communication internationale fluide, sans avoir à maîtriser les claviers spécifiques à chaque langue.</p>
-                        <div class="profile-benefits">
-                            <span class="benefit"><i class="fas fa-check-circle" aria-hidden="true"></i> Traduction instantanée</span>
-                            <span class="benefit"><i class="fas fa-check-circle" aria-hidden="true"></i> Dictée multilingue</span>
-                            <span class="benefit"><i class="fas fa-check-circle" aria-hidden="true"></i> Support de nombreuses langues</span>
-                        </div>
-                    </div>
-                    <div class="user-profile" tabindex="0">
-                        <div class="profile-icon"><i class="fas fa-hand-paper" aria-hidden="true"></i></div>
-                        <h3>Personnes souffrant de TMS</h3>
-                        <p>Réduisez la douleur et prévenez l'aggravation des troubles musculosquelettiques en limitant l'utilisation du clavier et de la souris.</p>
-                        <div class="profile-benefits">
-                            <span class="benefit"><i class="fas fa-check-circle" aria-hidden="true"></i> Réduction de la douleur</span>
-                            <span class="benefit"><i class="fas fa-check-circle" aria-hidden="true"></i> Prévention des TMS</span>
-                            <span class="benefit"><i class="fas fa-check-circle" aria-hidden="true"></i> Confort d'utilisation</span>
+                            <span class="benefit"><i class="fas fa-check-circle" aria-hidden="true"></i> Environnements et paquets</span>
+                            <span class="benefit"><i class="fas fa-check-circle" aria-hidden="true"></i> Serveurs de développement</span>
                         </div>
                     </div>
                     <div class="user-profile" tabindex="0">
                         <div class="profile-icon"><i class="fas fa-users" aria-hidden="true"></i></div>
-                        <h3>Utilisateurs multitâches</h3>
-                        <p>Accomplissez plusieurs tâches simultanément en contrôlant votre ordinateur par la voix pendant que vos mains sont occupées à d'autres activités.</p>
+                        <h3>Utilisateurs mains occupées</h3>
+                        <p>Les mains prises ailleurs ? Lancez un minuteur, créez un rappel, prenez une note ou ouvrez une application sans interrompre ce que vous faites.</p>
                         <div class="profile-benefits">
-                            <span class="benefit"><i class="fas fa-check-circle" aria-hidden="true"></i> Productivité améliorée</span>
-                            <span class="benefit"><i class="fas fa-check-circle" aria-hidden="true"></i> Contrôle mains libres</span>
-                            <span class="benefit"><i class="fas fa-check-circle" aria-hidden="true"></i> Gestion du temps optimisée</span>
+                            <span class="benefit"><i class="fas fa-check-circle" aria-hidden="true"></i> Minuteurs et pomodoro</span>
+                            <span class="benefit"><i class="fas fa-check-circle" aria-hidden="true"></i> Rappels annoncés à voix haute</span>
+                            <span class="benefit"><i class="fas fa-check-circle" aria-hidden="true"></i> Notes rapides</span>
                         </div>
                     </div>
                     <div class="user-profile" tabindex="0">
                         <div class="profile-icon"><i class="fas fa-graduation-cap" aria-hidden="true"></i></div>
                         <h3>Étudiants et chercheurs</h3>
-                        <p>Facilitez vos recherches, la prise de notes et la rédaction de documents académiques grâce aux commandes vocales et à la dictée intelligente.</p>
+                        <p>Dictez du texte, prenez des notes rapides, lancez des recherches web à la voix et posez des questions ouvertes (clé Mistral nécessaire pour ces dernières).</p>
                         <div class="profile-benefits">
-                            <span class="benefit"><i class="fas fa-check-circle" aria-hidden="true"></i> Prise de notes rapide</span>
-                            <span class="benefit"><i class="fas fa-check-circle" aria-hidden="true"></i> Recherche documentaire facilitée</span>
-                            <span class="benefit"><i class="fas fa-check-circle" aria-hidden="true"></i> Rédaction par dictée</span>
+                            <span class="benefit"><i class="fas fa-check-circle" aria-hidden="true"></i> Dictée continue</span>
+                            <span class="benefit"><i class="fas fa-check-circle" aria-hidden="true"></i> Notes rapides</span>
+                            <span class="benefit"><i class="fas fa-check-circle" aria-hidden="true"></i> Recherche web à la voix</span>
                         </div>
                     </div>
                 </div>
             </section>
 
             <section class="presentation-section future-features" aria-labelledby="future-heading">
-                <h2 id="future-heading"><i class="fas fa-rocket" aria-hidden="true"></i> Fonctionnalités à venir</h2>
-                <p class="section-intro">Whisp Assistant est en constante évolution. Voici un aperçu des fonctionnalités prévues dans notre roadmap :</p>
+                <h2 id="future-heading"><i class="fas fa-rocket" aria-hidden="true"></i> Où en est le projet ?</h2>
+                <p class="section-intro">Whisp Assistant est en développement : la version 2.4.0 n'est pas encore distribuée. Voici où en est le projet, d'après le README et le CHANGELOG — sans date ferme pour la suite.</p>
                 
                 <div class="roadmap-timeline">
+                    <div class="timeline-item highlight" tabindex="0">
+                        <div class="timeline-icon">
+                            <i class="fas fa-shield-alt" aria-hidden="true"></i>
+                        </div>
+                        <div class="timeline-content">
+                            <h3>2.4.0 — en cours, non distribuée</h3>
+                            <p>Correctifs après audit : Vosk (hors ligne) est le moteur de reconnaissance par défaut et la reconnaissance Google ne s'active que si vous la choisissez ; confirmations avant les actions sensibles ; instance unique, arrêt propre, sauvegardes de la base ; jeton d'accès à l'interface (<code>WEB_TOKEN</code>).</p>
+                            <div class="timeline-details">
+                                <span class="timeline-tag">Confidentialité</span>
+                                <span class="timeline-tag">Sûreté</span>
+                                <span class="timeline-tag">Robustesse</span>
+                                <span class="timeline-date">En cours</span>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="timeline-item" tabindex="0">
+                        <div class="timeline-icon">
+                            <i class="fas fa-microphone-alt" aria-hidden="true"></i>
+                        </div>
+                        <div class="timeline-content">
+                            <h3>Validation de la reconnaissance au microphone</h3>
+                            <p>Ce qui reste à faire dans la 2.4 : valider la reconnaissance vocale avec un vrai microphone. Les correctifs vocaux sont couverts par des tests qui simulent les moteurs ; la liste des phrases à essayer soi-même est dans <code>docs/recette-vocale.md</code>.</p>
+                            <div class="timeline-details">
+                                <span class="timeline-tag">2.4 — reste à faire</span>
+                                <span class="timeline-date">En cours</span>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="timeline-item highlight" tabindex="0">
+                        <div class="timeline-icon">
+                            <i class="fas fa-check-circle" aria-hidden="true"></i>
+                        </div>
+                        <div class="timeline-content">
+                            <h3>2.3 — terminée</h3>
+                            <p>Mot déclencheur « Whisp » : seules les phrases adressées à l'assistant sont traitées. Rappels et minuteurs réels, dictée, arrêt d'urgence (souris dans un coin de l'écran), raccourcis personnels, et une référence des commandes remise en accord avec le code.</p>
+                            <div class="timeline-details">
+                                <span class="timeline-tag">Mot déclencheur</span>
+                                <span class="timeline-tag">Rappels et minuteurs</span>
+                                <span class="timeline-date">Terminée le 30 novembre 2026</span>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="timeline-item highlight" tabindex="0">
+                        <div class="timeline-icon">
+                            <i class="fas fa-check-circle" aria-hidden="true"></i>
+                        </div>
+                        <div class="timeline-content">
+                            <h3>2.2 — terminée</h3>
+                            <p>Remise en état générale : synthèse vocale réécrite (Piper, voix neurale hors ligne, moteur par défaut), huit modules de commandes qui ne s'exécutaient jamais rendus fonctionnels, projet courant pour les commandes de développement, interface web utilisable (chat, journal), installation sur Python 3.10 à 3.14.</p>
+                            <div class="timeline-details">
+                                <span class="timeline-tag">Synthèse vocale</span>
+                                <span class="timeline-tag">Commandes</span>
+                                <span class="timeline-date">Terminée le 29 novembre 2026</span>
+                            </div>
+                        </div>
+                    </div>
+                    
                     <div class="timeline-item" tabindex="0">
                         <div class="timeline-icon">
                             <i class="fas fa-brain" aria-hidden="true"></i>
                         </div>
                         <div class="timeline-content">
-                            <h3>Amélioration de l'IA contextuelle</h3>
-                            <p>Intégration d'une IA plus avancée pour mieux comprendre le contexte de vos demandes et fournir des réponses plus pertinentes.</p>
+                            <h3>3.0 (idée) — IA conversationnelle avancée</h3>
+                            <p>Envisagée pour la version 3.0 ; rien de commencé.</p>
                             <div class="timeline-details">
-                                <span class="timeline-tag">Intelligence artificielle</span>
-                                <span class="timeline-date">Court terme</span>
+                                <span class="timeline-tag">Idée</span>
+                                <span class="timeline-date">Rien de commencé</span>
                             </div>
                         </div>
                     </div>
@@ -1017,40 +1082,11 @@
                             <i class="fas fa-language" aria-hidden="true"></i>
                         </div>
                         <div class="timeline-content">
-                            <h3>Support multilingue amélioré</h3>
-                            <p>Extension du support linguistique avec une meilleure reconnaissance et dictée dans plus de langues, y compris des dialectes régionaux.</p>
+                            <h3>3.0 (idée) — Support multilingue étendu</h3>
+                            <p>Envisagé pour la version 3.0 ; rien de commencé. Aujourd'hui, l'interface, les commandes et le modèle Vosk installé sont en français.</p>
                             <div class="timeline-details">
-                                <span class="timeline-tag">Accessibilité</span>
-                                <span class="timeline-date">Court terme</span>
-                            </div>
-                        </div>
-                    </div>
-                    
-                    <div class="timeline-item highlight" tabindex="0">
-                        <div class="timeline-icon">
-                            <i class="fas fa-eye" aria-hidden="true"></i>
-                        </div>
-                        <div class="timeline-content">
-                            <h3>Analyse d'écran avancée</h3>
-                            <p>Amélioration de la capacité à analyser et décrire le contenu visuel de l'écran, avec reconnaissance d'objets et d'interfaces plus précise.</p>
-                            <div class="timeline-details">
-                                <span class="timeline-tag">Accessibilité</span>
-                                <span class="timeline-tag">IA</span>
-                                <span class="timeline-date">Moyen terme</span>
-                            </div>
-                        </div>
-                    </div>
-                    
-                    <div class="timeline-item" tabindex="0">
-                        <div class="timeline-icon">
-                            <i class="fas fa-plug" aria-hidden="true"></i>
-                        </div>
-                        <div class="timeline-content">
-                            <h3>Système de plugins</h3>
-                            <p>Création d'un système d'extensions permettant aux développeurs d'ajouter facilement de nouvelles fonctionnalités et intégrations.</p>
-                            <div class="timeline-details">
-                                <span class="timeline-tag">Développement</span>
-                                <span class="timeline-date">Moyen terme</span>
+                                <span class="timeline-tag">Idée</span>
+                                <span class="timeline-date">Rien de commencé</span>
                             </div>
                         </div>
                     </div>
@@ -1060,38 +1096,11 @@
                             <i class="fas fa-mobile-alt" aria-hidden="true"></i>
                         </div>
                         <div class="timeline-content">
-                            <h3>Application mobile</h3>
-                            <p>Développement d'applications mobiles pour iOS et Android permettant de contrôler votre ordinateur à distance par la voix.</p>
+                            <h3>3.0 (idée) — Interface mobile</h3>
+                            <p>Envisagée pour la version 3.0 ; rien de commencé.</p>
                             <div class="timeline-details">
-                                <span class="timeline-tag">Mobilité</span>
-                                <span class="timeline-date">Long terme</span>
-                            </div>
-                        </div>
-                    </div>
-                    
-                    <div class="timeline-item highlight" tabindex="0">
-                        <div class="timeline-icon">
-                            <i class="fas fa-bolt" aria-hidden="true"></i>
-                        </div>
-                        <div class="timeline-content">
-                            <h3>Raccourcis personnalisés</h3>
-                            <p>✅ Implémenté : Création de raccourcis vocaux personnalisés pour automatiser des séquences de commandes fréquemment utilisées.</p>
-                            <div class="timeline-details">
-                                <span class="timeline-tag">Productivité</span>
-                                <span class="timeline-date">Terminé</span>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="timeline-item" tabindex="0">
-                        <div class="timeline-icon">
-                            <i class="fas fa-robot" aria-hidden="true"></i>
-                        </div>
-                        <div class="timeline-content">
-                            <h3>Automatisation avancée</h3>
-                            <p>Création de workflows complexes et personnalisables activés par commandes vocales pour automatiser des séquences d'actions.</p>
-                            <div class="timeline-details">
-                                <span class="timeline-tag">Productivité</span>
-                                <span class="timeline-date">Long terme</span>
+                                <span class="timeline-tag">Idée</span>
+                                <span class="timeline-date">Rien de commencé</span>
                             </div>
                         </div>
                     </div>
@@ -1103,65 +1112,39 @@
                 </div>
             </section>
 
-            <section class="presentation-section testimonials" aria-labelledby="testimonials-heading">
-                <h2 id="testimonials-heading"><i class="fas fa-quote-left" aria-hidden="true"></i> Ce que disent nos utilisateurs</h2>
-                <div class="testimonial-slider" role="region" aria-label="Témoignages d'utilisateurs">
-                    <div class="testimonial-track">
-                        <div class="testimonial" tabindex="0" id="testimonial-1" role="tabpanel" aria-labelledby="testimonial-tab-1">
-                            <div class="testimonial-content">
-                                <p class="quote">"En tant que personne non-voyante, Whisp a révolutionné ma façon d'utiliser l'ordinateur. Je peux enfin naviguer, lire et interagir avec le contenu de manière autonome et efficace."</p>
-                                <div class="testimonial-footer">
-                                    <div class="testimonial-avatar">
-                                        <i class="fas fa-user-circle" aria-hidden="true"></i>
-                                    </div>
-                                    <div class="testimonial-info">
-                                        <p class="author">Marie L.</p>
-                                        <p class="role">Utilisatrice non-voyante</p>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="testimonial" tabindex="0" id="testimonial-2" role="tabpanel" aria-labelledby="testimonial-tab-2">
-                            <div class="testimonial-content">
-                                <p class="quote">"Depuis mon accident, utiliser un clavier était douloureux. Whisp m'a permis de retrouver mon indépendance numérique et de continuer à travailler sans douleur."</p>
-                                <div class="testimonial-footer">
-                                    <div class="testimonial-avatar">
-                                        <i class="fas fa-user-circle" aria-hidden="true"></i>
-                                    </div>
-                                    <div class="testimonial-info">
-                                        <p class="author">Thomas D.</p>
-                                        <p class="role">Personne à mobilité réduite</p>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="testimonial" tabindex="0" id="testimonial-3" role="tabpanel" aria-labelledby="testimonial-tab-3">
-                            <div class="testimonial-content">
-                                <p class="quote">"En tant que développeur souffrant de syndrome du canal carpien, Whisp m'a permis de continuer à coder tout en soulageant mes poignets. Un outil indispensable !"</p>
-                                <div class="testimonial-footer">
-                                    <div class="testimonial-avatar">
-                                        <i class="fas fa-user-circle" aria-hidden="true"></i>
-                                    </div>
-                                    <div class="testimonial-info">
-                                        <p class="author">Julien M.</p>
-                                        <p class="role">Développeur web</p>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
+            <section class="presentation-section limits" aria-labelledby="limits-heading">
+                <h2 id="limits-heading"><i class="fas fa-exclamation-triangle" aria-hidden="true"></i> Limites connues</h2>
+                <p class="section-intro">Ce que Whisp ne fait pas, ou pas encore — pour choisir en connaissance de cause.</p>
+                <div class="features-grid">
+                    <div class="feature-item" tabindex="0">
+                        <i class="fas fa-microphone-alt-slash" aria-hidden="true"></i>
+                        <h3>Reconnaissance vocale non validée au microphone</h3>
+                        <p>Les versions récentes n'ont <strong>pas été validées avec un vrai microphone</strong> : les correctifs vocaux sont couverts par des tests qui simulent les moteurs. La liste des phrases à essayer, avec le résultat attendu, est dans <code>docs/recette-vocale.md</code> (dix minutes).</p>
                     </div>
-                    <div class="testimonial-controls">
-                        <button class="testimonial-prev" aria-label="Témoignage précédent">
-                            <i class="fas fa-chevron-left" aria-hidden="true"></i>
-                        </button>
-                        <div class="testimonial-indicators" role="tablist" aria-label="Sélection de témoignages">
-                            <button class="testimonial-indicator active" role="tab" aria-selected="true" aria-label="Témoignage 1" aria-controls="testimonial-1" id="testimonial-tab-1"></button>
-                            <button class="testimonial-indicator" role="tab" aria-selected="false" aria-label="Témoignage 2" aria-controls="testimonial-2" id="testimonial-tab-2"></button>
-                            <button class="testimonial-indicator" role="tab" aria-selected="false" aria-label="Témoignage 3" aria-controls="testimonial-3" id="testimonial-tab-3"></button>
-                        </div>
-                        <button class="testimonial-next" aria-label="Témoignage suivant">
-                            <i class="fas fa-chevron-right" aria-hidden="true"></i>
-                        </button>
+                    <div class="feature-item" tabindex="0">
+                        <i class="fab fa-windows" aria-hidden="true"></i>
+                        <h3>Plateformes et moteurs non vérifiés</h3>
+                        <p>Whisp est développé et testé sous <strong>Windows</strong>. Sous Linux, la suite de tests passe en CI, mais aucun usage réel au microphone n'en a été fait ; les adaptations <strong>macOS</strong> n'ont pas été vérifiées. Le moteur Coqui TTS n'a pas été testé dans cette version.</p>
+                    </div>
+                    <div class="feature-item" tabindex="0">
+                        <i class="fas fa-language" aria-hidden="true"></i>
+                        <h3>Français uniquement</h3>
+                        <p>L'interface, les commandes vocales, les réponses et le modèle Vosk installé sont en français. Les voix Piper et Edge-TTS existent dans d'autres langues ; la traduction vers une autre langue demande une clé Mistral.</p>
+                    </div>
+                    <div class="feature-item" tabindex="0">
+                        <i class="fas fa-eye" aria-hidden="true"></i>
+                        <h3>Lecture et description d'écran</h3>
+                        <p><code>lis l'écran</code> nécessite Tesseract OCR, avec le français, installé sur la machine ; <code>décris l'écran</code>, une clé Mistral. La grille vocale ne dessine rien à l'écran : seul le déplacement du curseur est annoncé.</p>
+                    </div>
+                    <div class="feature-item" tabindex="0">
+                        <i class="fas fa-ban" aria-hidden="true"></i>
+                        <h3>Ce que Whisp ne sait pas faire</h3>
+                        <p>Ni météo, ni musique, ni rédaction ou envoi d'e-mails (seule l'ouverture de Gmail ou d'Outlook), ni agenda, ni calcul, ni conversion d'unités ou de devises. Éteindre ou redémarrer l'ordinateur, déplacer ou redimensionner une fenêtre et glisser-déposer figurent parmi les alias « sans effet ».</p>
+                    </div>
+                    <div class="feature-item" tabindex="0">
+                        <i class="fas fa-hourglass-half" aria-hidden="true"></i>
+                        <h3>Minuteurs et scripts</h3>
+                        <p>Les minuteurs, pomodoros et le chronomètre ne survivent pas à un arrêt de Whisp. Les scripts de raccourcis (<code>.py</code> de <code>~/.whisp/scripts</code>, 30 s maximum) s'exécutent sans bac à sable : n'en installez que des sûrs.</p>
                     </div>
                 </div>
             </section>
@@ -1169,24 +1152,24 @@
             <section class="presentation-section cta-section" aria-labelledby="cta-heading">
                 <div class="cta-background"></div>
                 <h2 id="cta-heading">Prêt à libérer tout votre potentiel numérique ?</h2>
-                <p>Découvrez comment Whisp Assistant peut transformer votre expérience informatique, quelle que soit votre situation.</p>
+                <p>Découvrez ce que Whisp Assistant peut faire pour vous — et ses limites —, quelle que soit votre situation.</p>
                 <div class="cta-buttons">
                     <a href="/" class="cta-button primary" id="try-now-button"><i class="fas fa-play" aria-hidden="true"></i> Essayer gratuitement</a>
                     <a href="/#help" class="cta-button secondary"><i class="fas fa-book" aria-hidden="true"></i> Consulter le guide</a>
                 </div>
-                <p class="cta-note">Aucune configuration complexe requise. Commencez à utiliser Whisp en quelques minutes seulement.</p>
+                <p class="cta-note">Après l'installation (cloner le dépôt, installer les dépendances, télécharger le modèle vocal), tout se règle depuis l'interface web — aucune clé API n'est nécessaire pour l'usage de base.</p>
                 <div class="cta-features">
                     <div class="cta-feature">
                         <i class="fas fa-check-circle" aria-hidden="true"></i>
-                        <span>Installation facile</span>
+                        <span>Installation décrite pas à pas dans le README</span>
                     </div>
                     <div class="cta-feature">
                         <i class="fas fa-check-circle" aria-hidden="true"></i>
-                        <span>Gratuit et open source</span>
+                        <span>Gratuit et open source (GPL v3)</span>
                     </div>
                     <div class="cta-feature">
                         <i class="fas fa-check-circle" aria-hidden="true"></i>
-                        <span>Support multiplateforme</span>
+                        <span>Développé et testé sous Windows</span>
                     </div>
                 </div>
             </section>
@@ -1200,7 +1183,17 @@
                             <i class="fas fa-chevron-down" aria-hidden="true"></i>
                         </div>
                         <div class="faq-answer">
-                            <p>Oui, Whisp peut fonctionner hors ligne avec les moteurs de reconnaissance vocale Vosk ou Whisper CT2. Certaines fonctionnalités avancées comme l'analyse d'écran ou la traduction peuvent nécessiter une connexion Internet.</p>
+                            <p>Oui, pour l'usage de base : la reconnaissance vocale (Vosk) et la voix de l'assistant (Piper, ou la voix du système) fonctionnent hors ligne, et c'est le réglage par défaut. Le modèle Vosk s'installe une fois (<code>python install_vosk_model.py</code>) et la voix Piper (~60 Mo) est téléchargée au premier démarrage.</p>
+                            <p>Ont besoin d'une connexion ou d'une clé : les questions ouvertes, la traduction et la description d'écran par l'IA (clé Mistral) ; la reconnaissance Google ou l'API Whisper (seulement si vous les choisissez) ; les voix Edge-TTS et Google TTS (seulement si vous les choisissez).</p>
+                        </div>
+                    </div>
+                    <div class="faq-item" tabindex="0">
+                        <div class="faq-question" aria-expanded="false">
+                            <h3>La reconnaissance vocale a-t-elle été validée avec un vrai microphone ?</h3>
+                            <i class="fas fa-chevron-down" aria-hidden="true"></i>
+                        </div>
+                        <div class="faq-answer">
+                            <p>Non, pas dans les versions récentes. Les commandes sont couvertes par des tests qui simulent le clavier, la souris et les moteurs. La liste des phrases à essayer, avec le résultat attendu, se trouve dans <code>docs/recette-vocale.md</code> : si vous faites l'essai, c'est le moyen de vérifier les principaux et de signaler ce qui diffère.</p>
                         </div>
                     </div>
                     <div class="faq-item" tabindex="0">
@@ -1209,7 +1202,7 @@
                             <i class="fas fa-chevron-down" aria-hidden="true"></i>
                         </div>
                         <div class="faq-answer">
-                            <p>Whisp est optimisé pour le français, mais prend également en charge l'anglais, l'espagnol, l'allemand, l'italien et plusieurs autres langues selon le moteur de reconnaissance vocale utilisé.</p>
+                            <p>Le français. L'interface, les commandes vocales, les réponses et le modèle Vosk installé sont en français. Les voix Piper et Edge-TTS existent dans plusieurs langues, choisissables dans la page Configuration. Avec une clé Mistral, « traduis en &lt;langue&gt; &lt;texte&gt; » traduit un texte vers d'autres langues (allemand, anglais, espagnol, italien…) — mais les commandes, elles, restent en français.</p>
                         </div>
                     </div>
                     <div class="faq-item" tabindex="0">
@@ -1218,22 +1211,23 @@
                             <i class="fas fa-chevron-down" aria-hidden="true"></i>
                         </div>
                         <div class="faq-answer">
-                            <p>Cela dépend du moteur de reconnaissance vocale que vous choisissez. Les moteurs Vosk et Whisper CT2 fonctionnent entièrement en local. SpeechRecognition et Whisper API envoient les données audio à des serveurs externes pour le traitement.</p>
+                            <p>Pas par défaut. Vosk, Whisper CT2 et Whisper French fonctionnent entièrement en local. Le moteur Google Speech (bibliothèque SpeechRecognition) travaille en ligne : l'audio est envoyé à Google, en clair. Il ne s'active que si vous le choisissez dans la configuration, et aucun échec d'un autre moteur ne bascule vers lui.</p>
+                            <p>Même règle pour la voix : Edge-TTS et Google TTS envoient le texte à Microsoft et à Google, et ne servent que s'ils sont choisis. Le texte dicté et le texte à traduire n'entrent pas dans le journal de l'interface ; l'enregistrement des phrases entendues (fine-tuning) est désactivé par défaut.</p>
                         </div>
                     </div>
                     <div class="faq-item" tabindex="0">
                         <div class="faq-question" aria-expanded="false">
-                            <h3>Quelles sont les exigences système minimales ?</h3>
+                            <h3>Quelles sont les exigences système ?</h3>
                             <i class="fas fa-chevron-down" aria-hidden="true"></i>
                         </div>
                         <div class="faq-answer">
-                            <p>Whisp fonctionne sur la plupart des ordinateurs modernes. Pour une expérience optimale, nous recommandons :</p>
+                            <p>Whisp est développé et testé sous Windows 10 ou plus, avec :</p>
                             <ul>
-                                <li>Processeur : Intel Core i3 ou équivalent</li>
-                                <li>Mémoire : 4 Go de RAM (8 Go recommandés)</li>
-                                <li>Espace disque : 2 Go pour l'installation complète</li>
-                                <li>Microphone : De bonne qualité pour une reconnaissance précise</li>
+                                <li>Python 3.10 à 3.14 (3.12 ou 3.14 recommandé) ;</li>
+                                <li>un microphone et des haut-parleurs ou un casque ;</li>
+                                <li>environ 50 Mo pour le modèle Vosk français (1,2 Go pour le modèle complet, plus précis) et 60 Mo pour la voix Piper, téléchargée au premier démarrage.</li>
                             </ul>
+                            <p>Facultatifs : Tesseract OCR pour la lecture d'écran ; git, node/npm, docker… uniquement pour les commandes qui les appellent. Sous Linux, la bibliothèque PortAudio est nécessaire et l'usage réel n'a pas été vérifié ; macOS n'est pas vérifié.</p>
                         </div>
                     </div>
                     <div class="faq-item" tabindex="0">
@@ -1242,13 +1236,13 @@
                             <i class="fas fa-chevron-down" aria-hidden="true"></i>
                         </div>
                         <div class="faq-answer">
-                            <p>Whisp offre plusieurs façons de personnaliser les commandes :</p>
+                            <p>Tout se règle depuis l'interface web et s'enregistre dans la base locale (<code>whisp_data.db</code>) :</p>
                             <ul>
-                                <li>Ajout de commandes personnalisées via l'interface</li>
-                                <li>Modification des fichiers de configuration</li>
-                                <li>Création de scripts personnalisés pour des fonctionnalités avancées</li>
+                                <li>la page <strong>Commandes</strong> liste, pour chaque commande, les phrases qui la déclenchent, et permet d'ajouter ou de retirer des alias ;</li>
+                                <li>la page <strong>Raccourcis personnalisés</strong> associe une phrase courte à une commande, un texte, une adresse, une application (<code>.exe</code> ou <code>.lnk</code> locale) ou un script <code>.py</code> de <code>~/.whisp/scripts</code> ;</li>
+                                <li>le mot déclencheur se change ou se désactive dans Configuration → Mot déclencheur.</li>
                             </ul>
-                            <p>Consultez notre guide d'utilisation pour plus de détails.</p>
+                            <p>Les accents et la casse ne comptent pas, mais une formulation voisine peut ne pas être comprise : utilisez les formes de la référence des commandes (<code>docs/commands.md</code>). Il n'y a pas de fichier de configuration à modifier à la main ; seules quelques variables d'environnement facultatives existent (port, jeton d'accès, dossier des données…), décrites dans le README.</p>
                         </div>
                     </div>
                 </div>
@@ -1384,117 +1378,6 @@
                         button.click();
                     }
                 });
-            });
-            
-            // Gestion du slider de témoignages
-            const testimonialTrack = document.querySelector('.testimonial-track');
-            const testimonials = document.querySelectorAll('.testimonial');
-            const prevButton = document.querySelector('.testimonial-prev');
-            const nextButton = document.querySelector('.testimonial-next');
-            const indicators = document.querySelectorAll('.testimonial-indicator');
-            let currentIndex = 0;
-            
-            function updateSlider() {
-                if (!testimonialTrack) return;
-                
-                const slideWidth = testimonials[0].offsetWidth;
-                testimonialTrack.style.transform = `translateX(-${currentIndex * slideWidth}px)`;
-                
-                // Mettre à jour les indicateurs et l'accessibilité
-                indicators.forEach((indicator, index) => {
-                    const isActive = index === currentIndex;
-                    indicator.classList.toggle('active', isActive);
-                    indicator.setAttribute('aria-selected', isActive);
-                    
-                    // Mettre à jour l'accessibilité des témoignages
-                    testimonials[index].setAttribute('aria-hidden', !isActive);
-                    testimonials[index].setAttribute('tabindex', isActive ? 0 : -1);
-                });
-                
-                // Annoncer le changement pour les lecteurs d'écran
-                const liveRegion = document.querySelector('.testimonial-live-region');
-                if (liveRegion) {
-                    liveRegion.textContent = `Témoignage ${currentIndex + 1} sur ${testimonials.length} affiché`;
-                }
-                
-                // Mettre le focus sur le témoignage actif pour les utilisateurs de clavier
-                if (document.activeElement === prevButton || document.activeElement === nextButton || 
-                    Array.from(indicators).includes(document.activeElement)) {
-                    testimonials[currentIndex].focus();
-                }
-            }
-            
-            // Ajouter une région live pour annoncer les changements
-            const liveRegion = document.createElement('div');
-            liveRegion.className = 'testimonial-live-region sr-only';
-            liveRegion.setAttribute('aria-live', 'polite');
-            liveRegion.setAttribute('aria-atomic', 'true');
-            document.querySelector('.testimonial-slider').appendChild(liveRegion);
-            
-            if (prevButton && nextButton) {
-                prevButton.addEventListener('click', () => {
-                    if (currentIndex > 0) {
-                        currentIndex--;
-                        updateSlider();
-                    }
-                });
-                
-                nextButton.addEventListener('click', () => {
-                    if (currentIndex < testimonials.length - 1) {
-                        currentIndex++;
-                        updateSlider();
-                    }
-                });
-                
-                // Ajouter des attributs ARIA pour les boutons
-                prevButton.setAttribute('aria-label', 'Témoignage précédent');
-                nextButton.setAttribute('aria-label', 'Témoignage suivant');
-                
-                // Gestion du clavier pour les boutons
-                prevButton.addEventListener('keydown', (e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        prevButton.click();
-                    }
-                });
-                
-                nextButton.addEventListener('keydown', (e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        nextButton.click();
-                    }
-                });
-            }
-            
-            indicators.forEach((indicator, index) => {
-                indicator.addEventListener('click', () => {
-                    currentIndex = index;
-                    updateSlider();
-                });
-                
-                // Gestion du clavier pour les indicateurs
-                indicator.addEventListener('keydown', (e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        indicator.click();
-                    } else if (e.key === 'ArrowRight') {
-                        e.preventDefault();
-                        const nextIndex = (index + 1) % indicators.length;
-                        indicators[nextIndex].click();
-                        indicators[nextIndex].focus();
-                    } else if (e.key === 'ArrowLeft') {
-                        e.preventDefault();
-                        const prevIndex = (index - 1 + indicators.length) % indicators.length;
-                        indicators[prevIndex].click();
-                        indicators[prevIndex].focus();
-                    }
-                });
-            });
-            
-            // Initialiser l'état d'accessibilité
-            testimonials.forEach((testimonial, index) => {
-                testimonial.setAttribute('aria-hidden', index !== 0);
-                testimonial.setAttribute('tabindex', index === 0 ? 0 : -1);
             });
             
             // Gestion des FAQ
