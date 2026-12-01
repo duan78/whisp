@@ -30,6 +30,8 @@ def documents(tmp_path):
     ouverts = []
     with contextlib.ExitStack() as pile:
         pile.enter_context(patch.object(fichiers.validator, "allowed_directories", [str(dossier)]))
+        # Seul Documents est autorisé : sinon /tmp (dossier des essais sous Linux) l'est aussi
+        pile.enter_context(patch.object(fichiers.validator, "temp_directories", []))
         pile.enter_context(patch("input_validation.os.path.expanduser",
                                  side_effect=lambda p: str(dossier) if p.startswith("~") else p))
         pile.enter_context(patch.object(fichiers, "ouvrir_chemin", side_effect=lambda c: ouverts.append(c)))
@@ -249,6 +251,7 @@ class TestLienDansUnDossierAutorise:
         documents, lien = jonction_vers_l_exterieur
         validateur = InputValidator()
         validateur.allowed_directories = [str(documents)]
+        validateur.temp_directories = []      # /tmp est autorisé par défaut sous Linux
         assert os.path.isdir(lien)                      # le lien est bien traversable
         with pytest.raises(ValidationError):
             validateur.validate_file_path(str(lien / "secret.txt"))

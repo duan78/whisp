@@ -53,6 +53,11 @@ class InputValidator:
         """Initialize validator with default settings"""
         self.allowed_commands = ALLOWED_COMMANDS
         self.allowed_directories = [os.path.expanduser(d) for d in ALLOWED_DIRECTORIES]
+        self.temp_directories = [
+            '~/AppData/Local/Temp',
+            '/tmp',       # nosec B108  # dossier temporaire du système, pas un fichier créé par Whisp
+            '/var/tmp',   # nosec B108  # idem
+        ]
 
     @staticmethod
     def sanitize_string(value: str, max_length: int = 500) -> str:
@@ -171,13 +176,8 @@ class InputValidator:
             if _contained_in(allowed_dir, abs_path):
                 return True
 
-        # Autoriser aussi les fichiers temporaires
-        temp_dirs = [
-            os.path.expanduser('~/AppData/Local/Temp'),
-            '/tmp',  # nosec B108
-            '/var/tmp',  # nosec B108
-        ]
-        if any(_contained_in(t, abs_path) for t in temp_dirs):
+        # Autoriser aussi les fichiers temporaires (les dossiers des essais, en pratique)
+        if any(_contained_in(os.path.expanduser(d), abs_path) for d in self.temp_directories):
             return True
 
         return False

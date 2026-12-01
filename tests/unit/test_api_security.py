@@ -31,14 +31,16 @@ def test_la_cle_n_est_pas_lisible_dans_le_fichier_chiffre(tmp_path):
 
 def test_la_cle_de_chiffrement_n_est_jamais_en_clair(tmp_path):
     """Sous Windows, .key ne contient que le scellement DPAPI de la clé : copié sur un autre
-    compte ou une autre machine, il est inutilisable."""
+    compte ou une autre machine, il est inutilisable. Ailleurs, la clé reste claire mais le
+    fichier n'est lisible que par son propriétaire."""
     gestionnaire = APIKeyManager(dossier=tmp_path)
     contenu = (tmp_path / ".key").read_bytes()
-    assert gestionnaire.master_key not in contenu
     if sys.platform == "win32":
+        assert gestionnaire.master_key not in contenu
         assert contenu.startswith(_MAGIE_SCELLEE)
     else:
         assert contenu.startswith(_MAGIE_CLAIRE)
+        assert (tmp_path / ".key").stat().st_mode & 0o077 == 0
 
 
 def test_une_ancienne_cle_en_clair_est_resscellee(tmp_path):

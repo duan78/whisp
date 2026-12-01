@@ -28,7 +28,11 @@ def test_extraction_normale(tmp_path):
     assert (cible / "modele" / "lire.wav").read_bytes() == b"audio"
 
 
-@pytest.mark.parametrize("nom", ["../dehors.txt", "dossier/../../dehors.txt", "/absolu.txt", "C:/dehors.txt"])
+@pytest.mark.parametrize("nom", [
+    "../dehors.txt", "dossier/../../dehors.txt", "/absolu.txt",
+    # Un nom de lecteur (« C: ») n'est un chemin absolu que sous Windows
+    pytest.param("C:/dehors.txt", marks=pytest.mark.skipif(os.name != "nt", reason="lecteur Windows")),
+])
 def test_entee_hors_dossier_refusee(tmp_path, nom):
     archive = tmp_path / "piege.zip"
     cree_archive(archive, {nom: "piégé"})

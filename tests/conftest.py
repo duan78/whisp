@@ -269,6 +269,21 @@ def bureau_inactif():
         if plyer_notification is not None and hasattr(plyer_notification, "notify"):
             pile.enter_context(patch.object(plyer_notification, "notify", _interdire("notification")))
 
+        # L'application au premier plan ne doit dépendre ni du poste, ni de ce que
+        # l'utilisateur a ouvert, ni d'un appel système (xdotool sous Linux) : elle est
+        # simulée. Un test qui la vérifie pose son propre simulacre, qui remplace celui-ci.
+        application_active = _module("window.active_app")
+        if application_active is not None:
+            from unittest.mock import MagicMock
+            originale = application_active.get_active_application
+            simulacre = MagicMock(name="application_active", return_value=("unknown", "", ""))
+            for module in list(sys.modules.values()):
+                if getattr(module, "get_active_application", None) is originale:
+                    try:
+                        pile.enter_context(patch.object(module, "get_active_application", simulacre))
+                    except (AttributeError, TypeError):
+                        continue
+
         yield
 
     _garde_courante = None

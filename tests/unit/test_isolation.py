@@ -61,7 +61,10 @@ class TestEffetsBloques:
             self.verifie_blocage(garde_effets, "reseau", lambda: prise.connect(("127.0.0.1", 5000)))
 
     def test_son(self, garde_effets):
-        sounddevice = pytest.importorskip("sounddevice")
+        try:
+            sounddevice = pytest.importorskip("sounddevice")
+        except OSError:      # faux module du runner Linux : PortAudio sans serveur audio
+            pytest.skip("sounddevice sans serveur audio sur cette machine")
         numpy = pytest.importorskip("numpy")
         self.verifie_blocage(garde_effets, "son",
                              lambda: sounddevice.play(numpy.zeros(160, dtype=numpy.int16), 16000))
