@@ -295,10 +295,16 @@ def assistant_vocal():
         print("Whisp est déjà en cours d'exécution : une seule instance peut utiliser le micro et la base.")
         sys.exit(2)
 
-    # Avant de quitter, le journal est écrit (os._exit ne passe pas par atexit)
+    # Avant de quitter, le journal est écrit (os._exit ne passe pas par atexit) et les
+    # serveurs de développement lancés à la voix sont arrêtés
     from web.state import arreter_journal_web
     from exit_commands import definir_arret
     enregistrer_arret(arreter_journal_web)
+    try:
+        from web_dev_commands import arreter_serveurs
+        enregistrer_arret(arreter_serveurs)
+    except Exception as e:
+        print(f"Arrêt des serveurs de développement indisponible : {e}")
     definir_arret(_quitter)
 
     # Ctrl+C, arrêt demandé par le système, fermeture de la console : arrêt propre. Posés

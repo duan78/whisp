@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import pytest
 
+import command_processor as cp_module
 import main
 import web.state
 import web_interface
@@ -123,6 +124,19 @@ class TestRappels:
         rappels.marquer_rappels_termines([1])
         lignes = {r["id"]: r["completed"] for r in rappels.load_reminders()["reminders"]}
         assert lignes == {1: True, 2: False}
+
+
+class TestServeursDeDevelopment:
+    def test_arreter_les_serveurs_sans_projet_courant(self):
+        """« arrête les serveurs » ne ressemble pas à une commande de développement au sens
+        du routeur : sans projet courant, il tombait en « commande non reconnue »."""
+        import web_dev_commands
+        with patch.object(cp_module, "web_interface_available", False), \
+                patch.object(web_dev_commands, "arreter_serveurs", return_value=2) as arreter:
+            reponse = cp_module.CommandProcessor.__new__(cp_module.CommandProcessor)._executer(
+                "arrête les serveurs", "web")
+        arreter.assert_called_once_with()
+        assert "2 serveurs de développement arrêtés" in reponse
 
 
 class TestCheminsAbsolus:

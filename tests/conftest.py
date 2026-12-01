@@ -14,10 +14,12 @@ Deux garanties pour la machine où la suite est lancée :
 """
 
 import atexit
+import logging
 import os
 import shutil
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import pytest
@@ -36,7 +38,14 @@ os.environ["WHISP_DATA_DIR"] = _donnees
 
 @atexit.register
 def _supprimer_dossier_essai():
-    shutil.rmtree(DOSSIER_ESSAI, ignore_errors=True)
+    # Les journaux de l'application tiennent leurs fichiers ouverts : fermés d'abord, sinon
+    # le dossier ne peut pas être retiré sous Windows
+    logging.shutdown()
+    for _ in range(5):
+        shutil.rmtree(DOSSIER_ESSAI, ignore_errors=True)
+        if not os.path.exists(DOSSIER_ESSAI):
+            break
+        time.sleep(0.2)
 
 
 # Ajouter le parent au path pour importer les modules

@@ -107,6 +107,15 @@ def _compte_rendu_confidentiel(resultat):
         return "Traduction écrite dans l'application active."
     return resultat
 
+
+def _arreter_serveurs_developpement(texte):
+    """« arrête les serveurs » arrête les serveurs que Whisp a lancés : cela ne dépend
+    d'aucun projet courant."""
+    from web_dev_commands import arreter_les_serveurs, est_arret_des_serveurs
+    if not est_arret_des_serveurs(texte):
+        return None
+    return arreter_les_serveurs()
+
 # Les commandes sont exécutées une à la fois : deux commandes simultanées
 # (voix + web) taperaient leur texte en même temps dans la même fenêtre.
 _verrou_commandes = threading.RLock()
@@ -501,6 +510,8 @@ class CommandProcessor:
                 executer_commande_clavier,
                 executer_commande_systeme,
                 executer_commande_productivite,
+                # Serveurs que Whisp a lancés : sans condition de projet courant
+                _arreter_serveurs_developpement,
                 # Commandes de développement : uniquement dans le dossier du projet courant
                 self._dans_projet(executer_commande_git),
                 self._dans_projet(executer_commande_dev),

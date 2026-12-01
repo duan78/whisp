@@ -69,6 +69,25 @@ def arreter_serveurs():
         arretes += 1
     return arretes
 
+FORMULES_ARRET_SERVEURS = ("arrête les serveurs", "arrête le serveur",
+                           "stoppe les serveurs", "stoppe le serveur")
+
+
+def est_arret_des_serveurs(texte):
+    """Vrai si le texte demande d'arrêter les serveurs lancés par Whisp."""
+    texte = (texte or "").lower()
+    return any(formule in texte for formule in FORMULES_ARRET_SERVEURS)
+
+
+def arreter_les_serveurs():
+    """Les arrête tous et rend compte."""
+    arretes = arreter_serveurs()
+    if not arretes:
+        return "Aucun serveur de développement lancé par Whisp n'est en cours"
+    pluriel = "s" if arretes > 1 else ""
+    return f"{arretes} serveur{pluriel} de développement arrêté{pluriel}"
+
+
 atexit.register(arreter_serveurs)
 
 def executer_commande_web_dev(texte):
@@ -131,13 +150,8 @@ def executer_commande_web_dev(texte):
         return (f"Serveur Django démarré sur le port {port} à l'adresse {adresse}. "
                 f"Dites « arrête les serveurs » pour l'arrêter.")
     
-    elif any(formule in texte for formule in ("arrête les serveurs", "arrête le serveur",
-                                               "stoppe les serveurs", "stoppe le serveur")):
-        arretes = arreter_serveurs()
-        if not arretes:
-            return "Aucun serveur de développement lancé par Whisp n'est en cours"
-        pluriel = "s" if arretes > 1 else ""
-        return f"{arretes} serveur{pluriel} de développement arrêté{pluriel}"
+    elif est_arret_des_serveurs(texte):
+        return arreter_les_serveurs()
     
     # ===== COMMANDES FRONTEND =====
     elif "crée composant react" in texte or "nouveau composant react" in texte:
