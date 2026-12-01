@@ -193,7 +193,10 @@ def vider_journal_web():
         save_web_logs(entrees)
         return len(entrees)
     except Exception as e:
-        # Ne pas bloquer l'application si l'enregistrement en base échoue
+        # Ne pas bloquer l'application si l'enregistrement en base échoue. Les lignes sont
+        # remises en tête : elles seront écrites au lot suivant, rien n'est perdu.
+        with _journal_verrou:
+            _journal_entrees[:0] = entrees
         print(f"Erreur lors de l'enregistrement des logs en base de données: {e}")
         return 0
 

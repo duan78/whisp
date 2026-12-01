@@ -16,6 +16,7 @@ import ctypes
 from ctypes import wintypes
 from input_validation import InputValidator, ValidationError
 from error_handler import get_error_handler, ErrorCategory, ErrorSeverity
+from core.chemins import dossier_notes
 
 error_handler = get_error_handler()
 
@@ -316,10 +317,10 @@ def executer_commande_productivite(texte):
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
             
             # Créer le dossier notes s'il n'existe pas
-            os.makedirs("notes", exist_ok=True)
+            os.makedirs(dossier_notes(), exist_ok=True)
             
             # Déterminer le nom du fichier
-            nom_fichier = f"notes/note_{timestamp}.txt"
+            nom_fichier = os.path.join(dossier_notes(), f"note_{timestamp}.txt")
             
             try:
                 with open(nom_fichier, "w", encoding="utf-8") as f:
@@ -344,11 +345,11 @@ def executer_commande_productivite(texte):
         
         if contenu:
             # Créer le dossier notes s'il n'existe pas
-            os.makedirs("notes", exist_ok=True)
+            os.makedirs(dossier_notes(), exist_ok=True)
             
             # Utiliser un fichier de notes du jour
             today = datetime.now().strftime("%Y-%m-%d")
-            nom_fichier = f"notes/notes_{today}.txt"
+            nom_fichier = os.path.join(dossier_notes(), f"notes_{today}.txt")
             
             try:
                 # Ajouter au fichier existant ou le créer
@@ -363,12 +364,12 @@ def executer_commande_productivite(texte):
     
     elif "affiche mes notes" in texte or "montre mes notes" in texte:
         # Créer le dossier notes s'il n'existe pas
-        os.makedirs("notes", exist_ok=True)
+        os.makedirs(dossier_notes(), exist_ok=True)
         
         # Déterminer quelle note afficher
         if "aujourd'hui" in texte or "du jour" in texte:
             today = datetime.now().strftime("%Y-%m-%d")
-            nom_fichier = f"notes/notes_{today}.txt"
+            nom_fichier = os.path.join(dossier_notes(), f"notes_{today}.txt")
             
             if os.path.exists(nom_fichier):
                 try:
@@ -384,7 +385,7 @@ def executer_commande_productivite(texte):
             # Afficher toutes les notes
             try:
                 # Ouvrir le dossier de notes
-                os.startfile("notes")
+                os.startfile(dossier_notes())
                 return "Dossier de notes ouvert"
             except (subprocess.SubprocessError, FileNotFoundError, PermissionError, OSError) as e:
                 error_handler.log_error(ErrorCategory.PRODUCTIVITY, f"Subprocess error: {e}", ErrorSeverity.MEDIUM)

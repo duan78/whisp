@@ -9,6 +9,7 @@ import sys
 import logging
 from typing import Dict, Optional, List
 from pathlib import Path
+from core.chemins import RACINE_APPLICATION
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +76,8 @@ def get_vosk_model_path() -> Optional[str]:
         Chemin vers le modèle ou None
     """
     possible_paths = [
+        os.path.join(RACINE_APPLICATION, "models", "vosk-model-small-fr-0.22"),
+        os.path.join(RACINE_APPLICATION, "models", "vosk-model-fr-0.22"),
         "models/vosk-model-small-fr-0.22",
         "models/vosk-model-fr-0.22",
         os.path.expanduser("~/.vosk/vosk-model-small-fr-0.22"),

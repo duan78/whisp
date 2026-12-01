@@ -16,6 +16,15 @@ confirmation_en_cours = False
 confirmation_thread = None
 confirmation_reponse = None
 
+# Fonction d'arrêt fournie par main.py (elle écrit le journal et arrête les serveurs avant
+# la sortie) ; sans elle, la sortie reste directe
+_arret_propre = None
+
+
+def definir_arret(fonction):
+    global _arret_propre
+    _arret_propre = fonction
+
 def est_commande_sortie(texte):
     """Vérifie si le texte est une commande pour quitter l'application"""
     from command_aliases import is_command_alias
@@ -145,7 +154,10 @@ def traiter_reponse_confirmation(texte):
         set_running(False)
         # Ajouter un log pour le débogage
         print("Confirmation positive reçue - Arrêt de l'application demandé")
-        # Forcer l'arrêt immédiat pour éviter tout problème
+        # Arrêt par main.py (journal écrit, serveurs arrêtés) ; sortie directe sinon
+        if _arret_propre is not None:
+            _arret_propre()
+            return True
         import os
         os._exit(0)
         return True

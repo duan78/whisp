@@ -162,10 +162,11 @@ class TestAnnonce:
         """Un rappel n'était qu'une notification de bureau : il est maintenant dit à voix haute."""
         base, sauver = self.ajouter()
         with patch.object(rappels, "load_reminders", return_value=base), \
-                patch.object(rappels, "save_reminders", side_effect=sauver):
+                patch.object(rappels, "marquer_rappels_termines") as marquer:
             annonces = rappels.verifier_rappels()
         assert [r["description"] for r in annonces] == ["sortir les poubelles"]
         assert base["reminders"][0]["completed"] is True
+        marquer.assert_called_once_with([1])
         canaux["voix"].assert_called_once_with("Rappel : sortir les poubelles")
         canaux["journal"].assert_called_once()
         assert canaux["bureau"].call_args.kwargs["message"] == "sortir les poubelles"
@@ -173,9 +174,10 @@ class TestAnnonce:
     def test_rappel_non_du_n_est_pas_touche(self, horloge, canaux):
         base, sauver = self.ajouter(minutes=30)
         with patch.object(rappels, "load_reminders", return_value=base), \
-                patch.object(rappels, "save_reminders", side_effect=sauver):
+                patch.object(rappels, "marquer_rappels_termines") as marquer:
             assert rappels.verifier_rappels() == []
         assert base["reminders"][0]["completed"] is False
+        marquer.assert_not_called()
         canaux["voix"].assert_not_called()
 
     def test_aucun_canneau_ne_fonctionne(self, horloge):
@@ -183,13 +185,14 @@ class TestAnnonce:
         avoir été annoncé."""
         base, sauver = self.ajouter()
         with patch.object(rappels, "load_reminders", return_value=base), \
-                patch.object(rappels, "save_reminders", side_effect=sauver), \
+                patch.object(rappels, "marquer_rappels_termines") as marquer, \
                 patch("tts_module.ajouter_texte_a_lire", side_effect=RuntimeError("aucune voix")), \
                 patch("tts_module.jouer_bip", side_effect=RuntimeError("pas de son")), \
                 patch("web_interface.log_to_web", side_effect=RuntimeError("pas de web")), \
                 patch("plyer.notification.notify", side_effect=RuntimeError("pas de bureau")):
             assert rappels.verifier_rappels() == []
         assert base["reminders"][0]["completed"] is False
+        marquer.assert_not_called()
 
     def test_boucle_et_garde_fou(self, horloge, canaux):
         """Une seule boucle de vérification, même si l'écoute vocale redémarre (le

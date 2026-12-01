@@ -286,9 +286,33 @@ def _instructions(url, ecoute_ok):
 def assistant_vocal():
     """Fonction principale de l'assistant vocal"""
     global command_processor
-    
+
     start_time = time.time()
     set_running(True)
+
+    verrou = _verrou_instance_unique()
+    if verrou is None:
+        print("Whisp est déjà en cours d'exécution : une seule instance peut utiliser le micro et la base.")
+        sys.exit(2)
+
+    # Avant de quitter, le journal est écrit (os._exit ne passe pas par atexit)
+    from web.state import arreter_journal_web
+    from exit_commands import definir_arret
+    enregistrer_arret(arreter_journal_web)
+    definir_arret(_quitter)
+
+    # Ctrl+C, arrêt demandé par le système, fermeture de la console : arrêt propre. Posés
+    # avant tout le reste — le chargement du modèle ou un téléchargement peut être long.
+    def signal_handler(sig, frame):
+        print("\nInterruption par l'utilisateur - Arrêt immédiat...")
+        set_running(False)
+        _arreter_tout()
+        _quitter()
+
+    signal.signal(signal.SIGINT, signal_handler)
+    signal.signal(signal.SIGTERM, signal_handler)
+    if hasattr(signal, "SIGBREAK"):       # fermeture de la console sous Windows
+        signal.signal(signal.SIGBREAK, signal_handler)
     
     # Démarrer l'interface web en premier pour montrer rapidement quelque chose à l'utilisateur
     print("Démarrage de l'interface web...")
@@ -356,15 +380,6 @@ def assistant_vocal():
     print(f"Assistant vocal démarré en {startup_time:.2f} secondes")
     log_to_web(f"Assistant vocal démarré en {startup_time:.2f} secondes", "info")
 
-    # Gestionnaire de signal pour CTRL+C : arrêt immédiat
-    def signal_handler(sig, frame):
-        print("\nInterruption par l'utilisateur - Arrêt immédiat...")
-        set_running(False)
-        _arreter_tout()
-        os._exit(0)
-
-    signal.signal(signal.SIGINT, signal_handler)
-    
     # Boucle principale : applique la pause demandée depuis l'interface web et
     # réessaie le micro s'il manquait au démarrage.
     pause_appliquee = False
@@ -391,8 +406,7 @@ def assistant_vocal():
     print("Arrêt demandé")
     _arreter_tout()
     print("Assistant vocal arrêté.")
-    # Sortie immédiate et fiable : les threads d'écoute et de synthèse sont des threads daemon
-    os._exit(0)
+    _quitter()
 
 
 def _arreter_tout():
@@ -408,6 +422,47 @@ def _arreter_tout():
         arreter_tts_immediatement()
     except Exception as e:
         print(f"Erreur lors de l'arrêt du TTS : {e}")
+
+
+def _quitter(code=0):
+    """Quitte réellement. Les threads d'écoute et de synthèse sont démon : on n'attend pas
+    leur fin, mais le journal est écrit et les serveurs lancés à la voix sont arrêtés —
+    `os._exit` saute `atexit`, il faut donc le faire ici."""
+    for arret in _ARRETS_AVANT_SORTIE:
+        try:
+            arret()
+        except Exception as e:
+            print(f"Erreur à l'arrêt ({arret.__name__}): {e}")
+    os._exit(code)
+
+
+# Appelés juste avant de quitter, quoi que soit la raison (Ctrl+C, sortie vocale, arrêt)
+_ARRETS_AVANT_SORTIE = []
+
+
+def enregistrer_arret(fonction):
+    _ARRETS_AVANT_SORTIE.append(fonction)
+
+
+def _verrou_instance_unique():
+    """Refuse une seconde instance : deux assistants partageraient le micro et la base.
+    Retourne le fichier à garder ouvert jusqu'à l'arrêt, ou None si Whisp tourne déjà."""
+    from core.chemins import chemin_donnees
+    chemin = chemin_donnees("whisp.lock")
+    os.makedirs(os.path.dirname(chemin), exist_ok=True)
+    fichier = open(chemin, "a+")
+    try:
+        if os.name == "nt":
+            import msvcrt
+            fichier.seek(0)
+            msvcrt.locking(fichier.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fichier, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        fichier.close()
+        return None
+    return fichier
 
 
 if __name__ == "__main__":

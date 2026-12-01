@@ -14,6 +14,8 @@ import time
 import traceback
 import zipfile
 
+from core.chemins import chemin_donnees, dossier_enregistrements
+
 from flask import Blueprint, Response, jsonify, request
 
 bp = Blueprint('finetune', __name__)
@@ -23,7 +25,7 @@ MAX_LOT = 5000   # échantillons par requête de lot
 
 
 def _dossier_records():
-    return os.path.realpath(os.path.join(os.getcwd(), "records"))
+    return os.path.realpath(dossier_enregistrements())
 
 
 def _resolve_in_records(rel_path):
@@ -33,7 +35,7 @@ def _resolve_in_records(rel_path):
     Retourne le chemin absolu résolu, ou None si le chemin sort de records/.
     """
     records_dir = _dossier_records()
-    abs_path = os.path.realpath(os.path.join(os.getcwd(), rel_path))
+    abs_path = os.path.realpath(os.path.join(chemin_donnees(), rel_path))
     records_norm = os.path.normcase(records_dir)
     try:
         if os.path.commonpath((records_norm, os.path.normcase(abs_path))) == records_norm:
@@ -155,8 +157,8 @@ def _regenerer_dataset():
 def _relatifs(chemins):
     """Chemins relatifs au dossier de l'application, avec des « / » (ce qu'attend la page)."""
     if isinstance(chemins, dict):
-        return {cle: os.path.relpath(chemin, os.getcwd()).replace("\\", "/") for cle, chemin in chemins.items()}
-    return [os.path.relpath(chemin, os.getcwd()).replace("\\", "/") for chemin in chemins]
+        return {cle: os.path.relpath(chemin, chemin_donnees()).replace("\\", "/") for cle, chemin in chemins.items()}
+    return [os.path.relpath(chemin, chemin_donnees()).replace("\\", "/") for chemin in chemins]
 
 
 # ---------------------------------------------------------------- routes
@@ -213,7 +215,7 @@ def _traiter(elements, operation):
 def get_finetune_samples():
     """Récupère tous les échantillons pour le fine-tuning"""
     try:
-        records_dir = os.path.join(os.getcwd(), "records")
+        records_dir = dossier_enregistrements()
         if not os.path.exists(records_dir):
             return jsonify({"success": False, "error": "Dossier records non trouvé", "samples": []})
 
@@ -262,9 +264,9 @@ def get_finetune_samples():
                         split = split_dir if split_dir in SPLITS else "unknown"
 
                         # Déterminer les chemins relatifs pour le frontend
-                        rel_audio_path = os.path.relpath(audio_path, os.getcwd())
-                        rel_json_path = os.path.relpath(json_path, os.getcwd())
-                        rel_text_path = os.path.relpath(text_path, os.getcwd())
+                        rel_audio_path = os.path.relpath(audio_path, chemin_donnees())
+                        rel_json_path = os.path.relpath(json_path, chemin_donnees())
+                        rel_text_path = os.path.relpath(text_path, chemin_donnees())
 
                         # Ajouter l'échantillon à la liste
                         sample = {

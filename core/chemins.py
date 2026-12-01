@@ -15,3 +15,18 @@ def chemin_donnees(*elements):
     """Chemin d'une donnée de l'application, sous le dossier des données."""
     dossier = os.environ.get("WHISP_DATA_DIR") or RACINE_APPLICATION
     return os.path.join(os.path.abspath(os.path.expanduser(dossier)), *elements)
+
+
+def dossier_enregistrements():
+    """Échantillons enregistrés pour la fine-tuning (``records/``)."""
+    return chemin_donnees("records")
+
+
+def dossier_notes():
+    """Notes vocales de l'utilisateur (``notes/``)."""
+    return chemin_donnees("notes")
+
+
+def dossier_modeles():
+    """Modèles livrés avec l'application (``models/``), à sa racine."""
+    return os.path.join(RACINE_APPLICATION, "models")

@@ -39,6 +39,7 @@ from config import (
     get_mistral_api_key, set_mistral_api_key
 )
 from tts_module import obtenir_moteur_tts, definir_moteur_tts
+from core.chemins import chemin_donnees, dossier_enregistrements
 # Les métriques de la reconnaissance viennent de speech_recognition_module, lourd à importer
 # (PortAudio, Vosk, scan CUDA) : il est chargé à la demande, dans les routes qui en ont besoin.
 
@@ -360,7 +361,7 @@ def finetune():
     """Page de gestion des données pour le fine-tuning des modèles de reconnaissance vocale.
     Cette page n'est pas référencée dans le menu et est accessible uniquement via l'URL."""
     try:
-        records_dir = os.path.join(os.getcwd(), "records")
+        records_dir = os.path.join(chemin_donnees(), "records")
         if not os.path.exists(records_dir):
             return render_template('finetune.html', error="Dossier records non trouvé", samples=[])
         
@@ -410,9 +411,9 @@ def finetune():
                         split = split_dir if split_dir in ["train", "validation", "test"] else "unknown"
                         
                         # Déterminer les chemins relatifs pour le frontend
-                        rel_audio_path = os.path.relpath(audio_path, os.getcwd())
-                        rel_json_path = os.path.relpath(json_path, os.getcwd())
-                        rel_text_path = os.path.relpath(text_path, os.getcwd())
+                        rel_audio_path = os.path.relpath(audio_path, chemin_donnees())
+                        rel_json_path = os.path.relpath(json_path, chemin_donnees())
+                        rel_text_path = os.path.relpath(text_path, chemin_donnees())
                         
                         # Ajouter l'échantillon à la liste
                         sample = {
@@ -455,7 +456,7 @@ def serve_records(filename):
     Sécurisé contre le path traversal : le chemin résolu doit rester dans le
     dossier ``records/`` (comparaison par realpath).
     """
-    records_dir = os.path.realpath(os.path.join(os.getcwd(), "records"))
+    records_dir = os.path.realpath(os.path.join(chemin_donnees(), "records"))
     file_path = os.path.realpath(os.path.join(records_dir, filename))
 
     # Empêcher la sortie du dossier records (path traversal type ../).
@@ -624,6 +625,7 @@ def clear_logs():
     return jsonify({"success": True})
 
 MOTEURS_STT = ("speechrecognition", "whisper", "vosk", "whisper_ct2", "whisper_french")
+SAUVEGARDES_GARDEES = 10
 NOMS_MOTEURS_STT = {
     "speechrecognition": "Google Speech (en ligne, par lot)",
     "whisper": "OpenAI Whisper API (en ligne)",
@@ -1609,9 +1611,20 @@ def optimize_database_route():
         )
         return jsonify({"success": False, "error": str(e)})
 
+def _purger_anciennes_sauvegardes(dossier, a_garder=SAUVEGARDES_GARDEES):
+    """Les sauvegardes contiennent le journal : elles ne s'accumulent pas sans limite.
+    Seules les `a_garder` plus récentes sont gardées. Retourne le nombre supprimé."""
+    from pathlib import Path
+    anciennes = sorted(Path(dossier).glob("whisp_data_backup_*.db"),
+                       key=lambda chemin: chemin.stat().st_mtime, reverse=True)[a_garder:]
+    for ancienne in anciennes:
+        ancienne.unlink(missing_ok=True)
+    return len(anciennes)
+
+
 @app.post('/backup_database')
 def backup_database_route():
-    """Crée une sauvegarde de la base de données"""
+    """Crée une sauvegarde de la base de données (les 10 plus récentes sont conservées)"""
     try:
         import os
         import shutil
@@ -1630,8 +1643,17 @@ def backup_database_route():
         backup_filename = f"whisp_data_backup_{timestamp}.db"
         backup_path = os.path.join(backup_dir, backup_filename)
         
-        # Copier le fichier de base de données
-        shutil.copy2(DB_PATH, backup_path)
+        # Copie par l'API de sauvegarde de SQLite : un fichier copié en pleine écriture donne
+        # une sauvegarde incohérente (et ignorerait le journal WAL)
+        import sqlite3
+        from pathlib import Path
+        source = sqlite3.connect(DB_PATH)
+        try:
+            with sqlite3.connect(backup_path) as destination:
+                source.backup(destination)
+        finally:
+            source.close()
+        _purger_anciennes_sauvegardes(backup_dir)
         
         add_log(f"Base de données sauvegardée dans {backup_path}", "info")
         return jsonify({

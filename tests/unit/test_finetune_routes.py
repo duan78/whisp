@@ -24,6 +24,9 @@ AUDIO = b"RIFF faux audio WAVE"
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     app.config["TESTING"] = True
+    # Les échantillons vivent sous le dossier des données (indépendant du dossier courant,
+    # qu'une commande de développement peut changer) : on le pointe ici
+    monkeypatch.setenv("WHISP_DATA_DIR", str(tmp_path))
     monkeypatch.chdir(tmp_path)
     (tmp_path / "hors_records.txt").write_text("secret", encoding="utf-8")
     with app.test_client() as c:

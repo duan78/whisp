@@ -5,6 +5,7 @@ de datasets au format Hugging Face.
 import os
 import json
 import wave
+from core.chemins import dossier_enregistrements
 import time
 
 try:
@@ -44,7 +45,7 @@ def save_audio_for_fine_tuning(audio_data, recognized_text, stt_engine, audio_fo
 
     try:
         # Créer le dossier records s'il n'existe pas
-        records_dir = os.path.join(os.getcwd(), "records")
+        records_dir = dossier_enregistrements()
         os.makedirs(records_dir, exist_ok=True)
 
         # Créer un sous-dossier pour chaque moteur
@@ -219,7 +220,7 @@ def generate_huggingface_dataset():
         bool: True si le dataset a été généré avec succès
     """
     try:
-        records_dir = os.path.join(os.getcwd(), "records")
+        records_dir = dossier_enregistrements()
         if not os.path.exists(records_dir):
             print(f"Dossier records non trouvé: {records_dir}")
             return False
@@ -346,7 +347,7 @@ def split_dataset(train_ratio=0.8, validation_ratio=0.1, test_ratio=0.1):
             print(f"La somme des ratios doit être égale à 1, reçu: {train_ratio + validation_ratio + test_ratio}")
             return False
 
-        records_dir = os.path.join(os.getcwd(), "records")
+        records_dir = dossier_enregistrements()
         if not os.path.exists(records_dir):
             print(f"Dossier records non trouvé: {records_dir}")
             return False

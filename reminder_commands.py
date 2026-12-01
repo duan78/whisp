@@ -38,13 +38,7 @@ _RE_LIAISON_DEBUT = re.compile(r"^(?:(?:de|des|du|pour|à|que|au|et|donc)\s+|(?:
 _RE_LIAISON_FIN = re.compile(r"\s+(?:de|d'|à|pour|le|la|les)$", re.IGNORECASE)
 
 
-@ensure_connection
-def load_reminders(conn):
-    """Charge les rappels depuis la base de données"""
-    cursor = conn.cursor()
-
-    # Créer la table si elle n'existe pas
-    cursor.execute('''
+CREATE_REMINDERS = '''
     CREATE TABLE IF NOT EXISTS reminders (
         id INTEGER PRIMARY KEY,
         description TEXT NOT NULL,
@@ -52,8 +46,20 @@ def load_reminders(conn):
         created_at TEXT NOT NULL,
         completed INTEGER NOT NULL
     )
-    ''')
-    conn.commit()
+    '''
+
+
+@ensure_connection
+def load_reminders(conn):
+    """Charge les rappels depuis la base de données (sans rien y écrire : cette lecture
+    revient toutes les vingt secondes)."""
+    cursor = conn.cursor()
+
+    # Créer la table à la première utilisation
+    cursor.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'reminders'")
+    if cursor.fetchone() is None:
+        cursor.execute(CREATE_REMINDERS)
+        conn.commit()
 
     # Charger les rappels
     cursor.execute("SELECT * FROM reminders")
@@ -78,15 +84,7 @@ def save_reminders(conn, reminders_data):
     cursor = conn.cursor()
 
     # Créer la table si elle n'existe pas
-    cursor.execute('''
-    CREATE TABLE IF NOT EXISTS reminders (
-        id INTEGER PRIMARY KEY,
-        description TEXT NOT NULL,
-        time TEXT NOT NULL,
-        created_at TEXT NOT NULL,
-        completed INTEGER NOT NULL
-    )
-    ''')
+    cursor.execute(CREATE_REMINDERS)
 
     # Supprimer tous les rappels existants
     cursor.execute("DELETE FROM reminders")
@@ -104,6 +102,16 @@ def save_reminders(conn, reminders_data):
             )
         )
 
+    conn.commit()
+
+
+@ensure_connection
+def marquer_rappels_termines(conn, identifiants):
+    """Marque des rappels comme annoncés, sans toucher aux autres : la réécriture complète
+    effaçait un rappel ajouté pendant l'annonce."""
+    cursor = conn.cursor()
+    cursor.executemany("UPDATE reminders SET completed = 1 WHERE id = ?",
+                       [(identifiant,) for identifiant in identifiants])
     conn.commit()
 
 
@@ -153,7 +161,7 @@ def verifier_rappels():
             rappel["completed"] = True
             annonces.append(rappel)
     if annonces:
-        save_reminders(rappels_data)
+        marquer_rappels_termines([rappel["id"] for rappel in annonces])
     return annonces
 
 
