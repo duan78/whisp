@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+import tests.conftest as conftest
 from tests.conftest import EffetExterieurInterdit
 
 
@@ -61,10 +62,11 @@ class TestEffetsBloques:
             self.verifie_blocage(garde_effets, "reseau", lambda: prise.connect(("127.0.0.1", 5000)))
 
     def test_son(self, garde_effets):
-        try:
-            sounddevice = pytest.importorskip("sounddevice")
-        except OSError:      # faux module du runner Linux : PortAudio sans serveur audio
-            pytest.skip("sounddevice sans serveur audio sur cette machine")
+        # Même recherche que le filet : retenter l'import ici le repasserait, sous Linux sans
+        # serveur audio, par « ldconfig -p » — un sous-processus, donc bloqué
+        sounddevice = conftest._module("sounddevice")
+        if sounddevice is None:
+            pytest.skip("sounddevice indisponible sur cette machine (pas de serveur audio)")
         numpy = pytest.importorskip("numpy")
         self.verifie_blocage(garde_effets, "son",
                              lambda: sounddevice.play(numpy.zeros(160, dtype=numpy.int16), 16000))

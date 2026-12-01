@@ -131,12 +131,21 @@ def temp_log_dir(tmp_path):
     return log_dir
 
 
+# Modules dont l'import a échoué pendant la session : il n'est pas retenté à chaque test.
+# Un import en échec n'est pas mis en cache par Python, et celui de sounddevice, sous Linux
+# sans serveur audio, cherche PortAudio avec « ldconfig -p » avant d'échouer.
+_MODULES_ABSENTS = set()
+
+
 def _module(nom):
     """Module importable, ou None s'il manque de cette installation."""
     import importlib
+    if nom in _MODULES_ABSENTS:
+        return None
     try:
         return importlib.import_module(nom)
     except Exception:
+        _MODULES_ABSENTS.add(nom)
         return None
 
 
@@ -158,6 +167,20 @@ def bureau_inactif():
 
     import pyautogui
     import webbrowser
+
+    # Les modules facultatifs sont cherchés AVANT d'armer le filet : charger une
+    # bibliothèque peut interroger le système (sounddevice cherche PortAudio avec
+    # « ldconfig -p » sous Linux) — c'est l'interpréteur qui charge, pas le test qui agit.
+    sounddevice = _module("sounddevice")
+    pyttsx3 = _module("pyttsx3")
+    winsound = _module("winsound")
+    plyer_notification = _module("plyer.notification")
+    application_active = _module("window.active_app")
+    if sounddevice is None and "sounddevice" not in sys.modules:
+        # L'application sonde sounddevice par des imports paresseux (à chaque lecture) :
+        # une fois l'échec constaté, ces imports échouent aussitôt au lieu de recharger.
+        # Une entrée None dans sys.modules est le mécanisme prévu pour cela.
+        sys.modules["sounddevice"] = None
 
     global _garde_courante
     garde = _GardeEffets()
@@ -238,7 +261,6 @@ def bureau_inactif():
         pile.enter_context(patch.object(socket.socket, "connect_ex", _connect_ex_garde))
 
         # Son : flux et lecteurs sounddevice, voix système, haut-parleur Windows
-        sounddevice = _module("sounddevice")
         if sounddevice is not None:
             def classe_garde(nom):
                 classe = getattr(sounddevice, nom)
@@ -255,24 +277,20 @@ def bureau_inactif():
             for nom in ("play", "rec", "playrec"):
                 if hasattr(sounddevice, nom):
                     pile.enter_context(patch.object(sounddevice, nom, _interdire("son")))
-        pyttsx3 = _module("pyttsx3")
         if pyttsx3 is not None:
             pile.enter_context(patch.object(pyttsx3, "init", _interdire("son")))
-        winsound = _module("winsound")
         if winsound is not None:
             for nom in ("PlaySound", "Beep"):
                 if hasattr(winsound, nom):
                     pile.enter_context(patch.object(winsound, nom, _interdire("son")))
 
         # Notifications de bureau
-        plyer_notification = _module("plyer.notification")
         if plyer_notification is not None and hasattr(plyer_notification, "notify"):
             pile.enter_context(patch.object(plyer_notification, "notify", _interdire("notification")))
 
         # L'application au premier plan ne doit dépendre ni du poste, ni de ce que
         # l'utilisateur a ouvert, ni d'un appel système (xdotool sous Linux) : elle est
         # simulée. Un test qui la vérifie pose son propre simulacre, qui remplace celui-ci.
-        application_active = _module("window.active_app")
         if application_active is not None:
             from unittest.mock import MagicMock
             originale = application_active.get_active_application
