@@ -6,6 +6,7 @@ import os
 import datetime
 import json
 import re
+import stat
 import subprocess
 from text_processing import ecrire_texte_avec_accents
 from input_validation import InputValidator, ValidationError
@@ -27,10 +28,79 @@ from config import get_preference, save_preference
 MESSAGE_PAS_DE_PROJET = ("Aucun projet de travail défini. Dites « ouvre le projet <nom> » "
                          "pour choisir le dossier dans lequel travailler.")
 
+# Délai accordé aux outils qui installent ou génèrent un projet (django-admin,
+# sphinx-quickstart) : un outil qui ne répond pas ne bloque pas l'assistant
+TIMEOUT_OUTILS_PROJET_S = 120
+
+
+class ProjetRefuse(ValueError):
+    """Le dossier existe, mais ne peut pas être le projet courant (système, caché, assistant…)."""
+
 
 def dossier_projets_par_defaut():
     """Dossier où sont cherchés les projets désignés par leur simple nom."""
     return os.path.join(os.path.expanduser("~"), "Projets")
+
+
+def dossier_assistant():
+    """Dossier qui abrite cet assistant : celui de main.py, cherché en remontant depuis
+    ce fichier (et non depuis le dossier courant, qui change avec les commandes)."""
+    depart = os.path.realpath(os.path.dirname(__file__))
+    dossier = depart
+    while not os.path.isfile(os.path.join(dossier, "main.py")) and os.path.dirname(dossier) != dossier:
+        dossier = os.path.dirname(dossier)
+    return dossier if os.path.isfile(os.path.join(dossier, "main.py")) else depart
+
+
+def _contient(dossier, chemin):
+    """Vrai si `chemin` est `dossier` lui-même ou se trouve à l'intérieur."""
+    dossier, chemin = os.path.normcase(dossier), os.path.normcase(chemin)
+    return chemin == dossier or chemin.startswith(dossier.rstrip(os.sep) + os.sep)
+
+
+def _dossiers_systeme():
+    """Dossiers du système d'exploitation et des logiciels installés (et leur contenu)."""
+    if os.name == "nt":
+        return [os.environ[nom] for nom in ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432",
+                                            "ProgramData") if os.environ.get(nom)]
+    return ["/bin", "/boot", "/dev", "/etc", "/lib", "/opt", "/proc", "/root", "/sbin", "/srv", "/sys", "/usr", "/var"]
+
+
+def _est_dossier_cache(chemin):
+    """Dossier caché du profil : nom commençant par un point (« .ssh ») ou, sous Windows,
+    dossier marqué caché (« AppData »). Un dossier illisible n'en est pas un de projet."""
+    if os.path.basename(chemin).startswith("."):
+        return True
+    try:
+        attributs = getattr(os.stat(chemin, follow_symlinks=False), "st_file_attributes", 0)
+    except OSError:
+        return True
+    return bool(attributs & stat.FILE_ATTRIBUTE_HIDDEN)
+
+
+def raison_refus_projet(chemin):
+    """Pourquoi un dossier ne peut pas être le projet courant, ou None s'il le peut.
+    Les commandes de développement y écrivent : jamais dans un dossier système, un
+    disque ou un dossier de premier niveau, un dossier caché du profil, ni le dossier
+    de l'assistant."""
+    reel = os.path.realpath(chemin)
+    if _contient(dossier_assistant(), reel):
+        return f"« {chemin} » est le dossier de l'assistant : il ne peut pas être le projet courant"
+    if any(_contient(racine, reel) for racine in _dossiers_systeme()):
+        return f"« {chemin} » est un dossier système : il ne peut pas être le projet courant"
+    parent = os.path.dirname(reel)
+    if os.path.dirname(parent) == parent:
+        return f"« {chemin} » est un disque ou un dossier de premier niveau : choisissez un dossier de projet"
+    accueil = os.path.realpath(os.path.expanduser("~"))
+    if reel == accueil:
+        return f"« {chemin} » est votre dossier personnel : choisissez un dossier de projet à l'intérieur"
+    if _contient(accueil, reel):
+        dossier = accueil
+        for morceau in os.path.relpath(reel, accueil).split(os.sep):
+            dossier = os.path.join(dossier, morceau)
+            if _est_dossier_cache(dossier):
+                return f"« {chemin} » est un dossier caché de votre profil : il ne peut pas être le projet courant"
+    return None
 
 
 def dossier_projet():
@@ -39,7 +109,10 @@ def dossier_projet():
     if not isinstance(chemin, str) or not chemin.strip():
         return None
     chemin = os.path.abspath(os.path.expanduser(chemin))
-    return chemin if os.path.isdir(chemin) else None
+    if not os.path.isdir(chemin):
+        return None
+    # Mémorisé avant ce contrôle, ou devenu interdit entre-temps : plus un projet
+    return None if raison_refus_projet(chemin) else chemin
 
 
 def resoudre_chemin_projet(nom):
@@ -53,7 +126,11 @@ def resoudre_chemin_projet(nom):
         candidat = os.path.join(dossier_projets_par_defaut(), nom)
     if not os.path.isdir(candidat):
         raise ValueError(f"Le dossier « {nom} » est introuvable")
-    return os.path.abspath(candidat)
+    candidat = os.path.abspath(candidat)
+    raison = raison_refus_projet(candidat)
+    if raison:
+        raise ProjetRefuse(raison)
+    return candidat
 
 
 def definir_projet_courant(chemin):
@@ -116,6 +193,8 @@ def executer_commande_projet_courant(texte):
     if match:
         try:
             return f"Projet courant : {definir_projet_courant(match.group(1))}"
+        except ProjetRefuse as e:
+            return str(e)
         except ValueError as e:
             return f"{e}. Dites par exemple « ouvre le projet mon-site » ou donnez un chemin complet."
     return None
@@ -188,6 +267,29 @@ def save_tasks(conn, tasks_data):
     
     conn.commit()
 
+# Nom d'un nouveau projet : lettres, chiffres, espaces, points, tirets et tirets bas.
+# Le nom devient un sous-dossier du dossier courant : ni séparateur de chemin, ni
+# « . » ou « .. », ni nom caché.
+NOM_DE_PROJET = re.compile(r"[\w .-]+")
+
+
+def valider_nom_projet(nom):
+    """Valide le nom d'un nouveau projet, ou lève ValueError. Le dossier « nom » du dossier
+    courant doit pouvoir recevoir les fichiers générés sans rien écraser : il n'existe
+    pas encore, ou il est vide."""
+    nom = (nom or "").strip()
+    if not NOM_DE_PROJET.fullmatch(nom) or nom.startswith("."):
+        raise ValueError(f"« {nom} » n'est pas un nom de projet valide : utilisez des lettres, des chiffres, "
+                         f"des espaces, des points ou des tirets, sans séparateur de chemin")
+    try:
+        occupe = os.path.exists(nom) and (not os.path.isdir(nom) or os.listdir(nom))
+    except OSError:
+        occupe = True
+    if occupe:
+        raise ValueError(f"« {nom} » existe déjà : rien n'a été modifié. Choisissez un autre nom de projet")
+    return nom
+
+
 def executer_commande_projet(texte):
     """Exécute des commandes de gestion de projet en fonction du texte transcrit"""
     try:
@@ -210,9 +312,11 @@ def executer_commande_projet(texte):
             # Charger les tâches existantes
             tasks_data = load_tasks()
             
-            # Créer une nouvelle tâche
+            # Créer une nouvelle tâche. Son numéro est libre : le plus grand identifiant
+            # existant + 1 (le nombre de tâches pouvait être celui d'une tâche restée
+            # après une suppression, et l'insertion échouait)
             new_task = {
-                "id": len(tasks_data["tasks"]) + 1,
+                "id": max((task["id"] for task in tasks_data["tasks"]), default=0) + 1,
                 "description": task_desc,
                 "status": "à faire",
                 "created_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
@@ -325,6 +429,13 @@ def executer_commande_projet(texte):
         project_name = "nouveau_projet"
         if match:
             project_name = match.group(1).strip()
+
+        # Le nom vient de la phrase : il ne désigne ni un chemin, ni un dossier déjà
+        # rempli, dont les fichiers générés écraseraient les fichiers existants
+        try:
+            project_name = valider_nom_projet(project_name)
+        except ValueError as e:
+            return str(e)
         
         # Créer la structure de dossiers selon le type de projet
         try:
@@ -462,8 +573,12 @@ document.addEventListener('DOMContentLoaded', function() {
             elif project_type == "django":
                 # Utiliser django-admin pour créer le projet
                 try:
-                    subprocess.run(["django-admin", "startproject", project_name])
+                    subprocess.run(["django-admin", "startproject", project_name], timeout=TIMEOUT_OUTILS_PROJET_S)
                     return f"Projet Django créé : {project_name}"
+                except subprocess.TimeoutExpired:
+                    error_handler.log_error(ErrorCategory.COMMAND, "django-admin : délai dépassé", ErrorSeverity.MEDIUM)
+                    return (f"La création du projet Django a dépassé {TIMEOUT_OUTILS_PROJET_S} secondes "
+                            f"et a été abandonnée")
                 except (subprocess.SubprocessError, FileNotFoundError, PermissionError, OSError) as e:
                     error_handler.log_error(ErrorCategory.COMMAND, f"Subprocess error: {e}", ErrorSeverity.MEDIUM)
                     return "Erreur lors de la création du projet Django. Django est-il installé ?"
@@ -530,18 +645,24 @@ if __name__ == '__main__':
                 os.makedirs(os.path.join(project_path, "docs"), exist_ok=True)
                 
                 # Initialiser Sphinx
-                subprocess.run(["sphinx-quickstart", "--quiet", "--sep", 
-                               "--project=" + os.path.basename(project_path),
-                               "--author=Auteur", os.path.join(project_path, "docs")])
+                subprocess.run(["sphinx-quickstart", "--quiet", "--sep",
+                                "--project=" + os.path.basename(project_path),
+                                "--author=Auteur", os.path.join(project_path, "docs")],
+                               timeout=TIMEOUT_OUTILS_PROJET_S)
                 
                 return f"Documentation Sphinx initialisée dans {project_path}/docs"
+            except subprocess.TimeoutExpired:
+                error_handler.log_error(ErrorCategory.COMMAND, "sphinx-quickstart : délai dépassé", ErrorSeverity.MEDIUM)
+                return (f"L'initialisation de Sphinx a dépassé {TIMEOUT_OUTILS_PROJET_S} secondes "
+                        f"et a été abandonnée")
             except (subprocess.SubprocessError, FileNotFoundError, PermissionError, OSError) as e:
                 error_handler.log_error(ErrorCategory.COMMAND, f"Subprocess error: {e}", ErrorSeverity.MEDIUM)
                 return "Erreur lors de l'initialisation de Sphinx. Sphinx est-il installé ?"
         else:
-            # Par défaut, créer un fichier README.md
+            # Par défaut, créer un fichier README.md. Mode « x » : un README existant
+            # n'est pas tronqué.
             try:
-                with open("README.md", 'w', encoding='utf-8') as f:
+                with open("README.md", 'x', encoding='utf-8') as f:
                     f.write(f"""# Projet
 
 ## Description
@@ -557,6 +678,8 @@ Instructions d'utilisation
 Licence du projet
 """)
                 return "Fichier README.md créé"
+            except FileExistsError:
+                return "Le fichier README.md existe déjà : il n'a pas été modifié"
             except (OSError, RuntimeError, ValueError) as e:
                 error_handler.log_error(ErrorCategory.GENERAL, f"Error: {e}", ErrorSeverity.MEDIUM)
                 return "Erreur lors de la création du fichier README.md"

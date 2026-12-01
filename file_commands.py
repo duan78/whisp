@@ -14,6 +14,7 @@ import pyautogui
 import pyperclip
 import subprocess
 from input_validation import InputValidator, ValidationError
+from core.archives import ArchiveRefusee, extraire_archive
 
 validator = InputValidator()
 
@@ -23,6 +24,13 @@ DOSSIERS_PERSONNELS = {
     "telechargements": "~/Downloads", "downloads": "~/Downloads",
     "images": "~/Pictures", "photos": "~/Pictures", "musique": "~/Music",
     "videos": "~/Videos", "onedrive": "~/OneDrive",
+}
+
+# Types de fichier dont l'ouverture lance un programme ou exécute un script : ils
+# demandent à être confirmés, comme la suppression d'un dossier plein
+EXTENSIONS_A_CONFIRMER = {
+    ".exe", ".bat", ".cmd", ".msi", ".com", ".scr", ".vbs", ".vbe", ".js", ".jse", ".wsf",
+    ".ps1", ".lnk", ".url", ".hta", ".reg", ".msix", ".appx", ".jar", ".py",
 }
 
 
@@ -42,6 +50,17 @@ def _est_dossier_racine(chemin, racines):
     """Vrai si le chemin est un des dossiers autorisés lui-même (Documents, Bureau…)."""
     chemin = os.path.normcase(os.path.realpath(chemin))
     return any(chemin == os.path.normcase(os.path.realpath(racine)) for racine in racines)
+
+
+def _est_confirmation(texte, action):
+    """Vrai si la phrase est la confirmation demandée (« confirme la suppression de X »,
+    « confirme l'ouverture de X ») : « confirme » précède l'action. Le mot « confirme »
+    dans un nom (« supprime le fichier à confirmer.txt ») ne confirme rien."""
+    return re.search(rf"confirm\w*\s+(?:l[ae]?\s+|l['’])?{action}\b", texte) is not None
+
+
+# « confirme l'ouverture de X » (confirme, confirmé…), apostrophe droite ou typographique
+_CONFIRMATION_OUVERTURE = re.compile(r"confirm\w*\s+l['’]ouverture")
 
 def executer_commande_fichier(texte):
     """Exécute des commandes de gestion de fichiers"""
@@ -84,12 +103,16 @@ def executer_commande_fichier(texte):
             try:
                 # Valider et sécuriser le chemin
                 safe_path = validator.validate_file_path(file_name)
-                # Créer le fichier dans un répertoire autorisé
-                with open(safe_path, 'w', encoding='utf-8') as f:
+                # Créer le fichier dans un répertoire autorisé. Le mode « x » refuse un
+                # fichier existant, que le mode « w » tronquait sans rien dire.
+                with open(safe_path, 'x', encoding='utf-8') as f:
                     f.write("")
                 return f"Fichier texte '{safe_path}' créé"
             except ValidationError as e:
                 return f"Chemin non autorisé: {str(e)}"
+            except FileExistsError:
+                return (f"Le fichier « {safe_path} » existe déjà et n'a pas été modifié. "
+                        f"Dites « ouvre le fichier {file_name} » pour l'ouvrir")
             except PermissionError:
                 return f"Permission refusée pour cette opération"
             except OSError as e:
@@ -178,7 +201,7 @@ def executer_commande_fichier(texte):
         else:
             return "Source ou nouveau nom non spécifié"
     
-    elif "supprime le fichier" in texte:
+    elif "supprime le fichier" in texte or "suppression du fichier" in texte:
         # Extraire le nom du fichier
         match = re.search(r"fichier\s+(?:nommé|appelé)?\s*[:\"]?(.+?)[\"]?$", texte)
         if match:
@@ -188,7 +211,15 @@ def executer_commande_fichier(texte):
                 # Valider et sécuriser le chemin
                 safe_path = validator.validate_file_path(file_name)
 
-                # Supprimer le fichier avec le chemin sécurisé
+                # Supprimer le fichier avec le chemin sécurisé. La suppression est
+                # définitive : comme celle d'un dossier plein, elle demande à être confirmée.
+                if not os.path.exists(safe_path):
+                    return f"Le fichier « {safe_path} » n'existe pas"
+                if os.path.isdir(safe_path):
+                    return f"« {safe_path} » est un dossier : dites « supprime le dossier {file_name} »"
+                if not _est_confirmation(texte, "suppression"):
+                    return (f"Le fichier « {safe_path} » va être supprimé définitivement. "
+                            f"Dites « confirme la suppression du fichier {file_name} » pour le supprimer.")
                 os.remove(safe_path)
                 return f"Fichier '{safe_path}' supprimé"
             except ValidationError as e:
@@ -218,7 +249,7 @@ def executer_commande_fichier(texte):
                 if _est_dossier_racine(safe_path, validator.allowed_directories):
                     return f"« {safe_path} » est un de vos dossiers principaux : il ne peut pas être supprimé par la voix"
                 contenu = os.listdir(safe_path)
-                if contenu and "confirme" not in texte:
+                if contenu and not _est_confirmation(texte, "suppression"):
                     return (f"Le dossier « {safe_path} » contient {len(contenu)} élément{'s' if len(contenu) > 1 else ''}. "
                             f"Dites « confirme la suppression du dossier {folder_name} » pour le supprimer.")
                 shutil.rmtree(safe_path)
@@ -277,13 +308,15 @@ def executer_commande_fichier(texte):
                 safe_file = validator.validate_file_path(file_name)
                 safe_extract_dir = validator.validate_file_path(extract_dir)
 
-                # Décompresser le fichier avec les chemins sécurisés
-                with zipfile.ZipFile(safe_file, 'r') as zipf:
-                    zipf.extractall(safe_extract_dir)
+                # Décompresser le fichier avec les chemins sécurisés. Toute entrée de
+                # l'archive qui s'écrirait hors du dossier cible est refusée.
+                extraire_archive(safe_file, safe_extract_dir)
 
                 return f"Fichier '{safe_file}' décompressé dans '{safe_extract_dir}'"
             except ValidationError as e:
                 return f"Chemin non autorisé: {str(e)}"
+            except ArchiveRefusee as e:
+                return f"Archive non extraite : {e}"
             except PermissionError:
                 return f"Permission refusée pour cette opération"
             except OSError as e:
@@ -319,15 +352,23 @@ def executer_commande_fichier(texte):
             return "Nom de dossier non spécifié"
 
     # ===== OUVERTURE DE FICHIERS =====
-    elif "ouvre le fichier" in texte:
-        # Extraire le nom du fichier
-        match = re.search(r"fichier\s+(?:nommé|appelé)?\s*[:\"]?(.+?)[\"]?$", texte)
+    elif "ouvre le fichier" in texte or _CONFIRMATION_OUVERTURE.search(texte):
+        # Extraire le nom du fichier (« ouvre le fichier X », « confirme l'ouverture de X »)
+        match = re.search(r"(?:fichier\s+(?:nommé|appelé)?|ouverture\s+de\s+(?:(?:le|du)\s+)?(?:fichier\s+)?"
+                          r"(?:nommé|appelé)?)\s*[:\"]?(.+?)[\"]?$", texte)
         if match:
             file_name = match.group(1).strip()
 
             try:
                 # Valider et sécuriser le chemin
                 safe_path = validator.validate_file_path(file_name)
+
+                # Un programme ou un script lance du code dès qu'il s'ouvre : comme la
+                # suppression d'un dossier plein, cette ouverture demande à être confirmée.
+                if (os.path.splitext(safe_path)[1].lower() in EXTENSIONS_A_CONFIRMER
+                        and not _est_confirmation(texte, "ouverture")):
+                    return (f"« {file_name} » est un programme ou un script : son ouverture demande une "
+                            f"confirmation. Dites « confirme l'ouverture de {file_name} » pour l'ouvrir.")
 
                 # Ouvrir le fichier avec le chemin sécurisé
                 ouvrir_chemin(safe_path)

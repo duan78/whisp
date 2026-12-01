@@ -93,24 +93,22 @@ class InputValidator:
         """Valide une commande vocale"""
         command = InputValidator.sanitize_string(command, max_length=1000)
 
-        # Supprimer les commandes potentiellement dangereuses
+        # Supprimer les commandes potentiellement dangereuses. Les commandes ne passent
+        # jamais par un shell (les processus reçoivent une liste d'arguments) : ces motifs
+        # sont une défense de plus. Un « & » ou un « | » seul entre deux mots est du texte
+        # courant (« R & Émilie », « x | y ») et n'est pas refusé.
         dangerous_patterns = [
-            r';\s*rm\s+-rf',
-            r';\s*del\s+/s',
+            r';\s*\S',          # « ; » suivi d'un mot : deux commandes enchaînées
             r'>\s*/dev/null',
-            r'&&\s*curl',
+            r'&&',              # « && » et « || » : deux commandes enchaînées
+            r'\|\|',
             r'wget\s+.*\|',
             r'\$\(',
             r'`.*`',
-            r'&&\s*rm\s+',      # Ajout: détecte "&& rm -rf /"
-            r'&&\s*del\s+',     # Ajout: détecte "&& del /s"
-            r'&\s*rm\s+',       # Ajout: détecte "& rm -rf /" (single &)
-            r'&\s*del\s+',      # Ajout: détecte "& del /s"
-            r'\|\s*rm\s+',      # Ajout: détecte "| rm"
-            r'\|\s*del\s+',     # Ajout: détecte "| del"
-            r'&&\s*[^a-zA-Z]',  # Ajout: détecte "&&" suivi de commandes
-            r'\|\s*[^a-zA-Z]',  # Ajout: détecte "|" suivi de commandes
-            r'&\s*[^a-zA-Z]',   # Ajout: détecte "&" suivi de commandes
+            r'&\s*rm\s+',       # « & rm », « | del »… : un connecteur suivi d'une commande
+            r'&\s*del\s+',
+            r'\|\s*rm\s+',
+            r'\|\s*del\s+',
         ]
 
         for pattern in dangerous_patterns:
@@ -154,13 +152,15 @@ class InputValidator:
 
     def is_path_allowed(self, path: str) -> bool:
         """Vérifie si un chemin est dans les répertoires autorisés"""
-        abs_path = os.path.abspath(path)
+        # realpath, pas abspath : un lien symbolique ou une jonction posé dans un dossier
+        # autorisé est comparé par sa cible, qui peut être hors de la zone
+        abs_path = os.path.realpath(path)
 
         def _contained_in(base, candidate):
             # commonpath + normcase : confinement réel, insensible à la casse
             # sous Windows (un simple startswith laisserait passer
             # ~/Documents-secret pour ~/Documents)
-            base_norm = os.path.normcase(os.path.abspath(base))
+            base_norm = os.path.normcase(os.path.realpath(base))
             cand_norm = os.path.normcase(candidate)
             try:
                 return os.path.commonpath((base_norm, cand_norm)) == base_norm

