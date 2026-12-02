@@ -52,7 +52,9 @@ def validate_git_path(path):
     """Valide un chemin d'indexation (« git add … ») : relatif au projet, sans option."""
     if not path or len(path) > 4096 or path.startswith("-"):
         return False
-    if re.search(r"[\x00-\x1f]", path) or ntpath.isabs(path) or posixpath.isabs(path):
+    # Sous Python 3.13+ Windows, ntpath.isabs("\\x") et ntpath.isabs("C:x") valent False
+    if (re.search(r"[\x00-\x1f]", path) or path.startswith(("/", "\\"))
+            or ntpath.splitdrive(path)[0] or ntpath.isabs(path) or posixpath.isabs(path)):
         return False
     # Ni remontée hors du projet, ni composante « .. »
     if any(morceau == ".." for morceau in re.split(r"[\\/]", path)):

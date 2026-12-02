@@ -30,7 +30,10 @@ def test_ajout(phrase, arguments):
     assert "ajouté" in reponse or "ajoutés" in reponse
 
 
-@pytest.mark.parametrize("phrase", ["git add ../x", "git add C:/x", "git add /etc/x", "git add -A"])
+@pytest.mark.parametrize("phrase", [
+    "git add ../x", "git add C:/x", "git add /etc/x", "git add -A",
+    "git add \\Users\\x", "git add C:fichier.py",
+])
 def test_ajout_refuse_hors_projet_ou_option(phrase):
     reponse, appel = lance(phrase)
     appel.assert_not_called()

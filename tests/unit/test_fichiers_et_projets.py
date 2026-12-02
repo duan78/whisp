@@ -72,13 +72,18 @@ def cree_archive(chemin, entrees):
 def cree_lien(cible, lien):
     """Un lien traversable vers `cible` : jonction sous Windows (sans privilège),
     lien symbolique ailleurs."""
-    if os.name != "nt":
-        os.symlink(cible, lien, target_is_directory=True)
-        return
-    import _winapi
-    if not hasattr(_winapi, "CreateJunction"):
-        pytest.skip("cette installation de Python ne sait pas créer de jonction")
-    _winapi.CreateJunction(str(cible), str(lien))
+    try:
+        if os.name != "nt":
+            os.symlink(cible, lien, target_is_directory=True)
+            return
+        import _winapi
+        if not hasattr(_winapi, "CreateJunction"):
+            pytest.skip("cette installation de Python ne sait pas créer de jonction")
+        _winapi.CreateJunction(str(cible), str(lien))
+    except OSError as e:
+        # Un bac à sable ou une stratégie de machine peuvent interdire les points
+        # d'analyse : le contrôle du confinement par lien ne peut pas être fait
+        pytest.skip(f"la création d'un lien n'est pas permise ici ({e})")
 
 
 # ==============================================================================
@@ -404,6 +409,40 @@ class TestDocumentation:
     def test_readme_cree(self, projet):
         assert projets.executer_commande_projet("crée documentation") == "Fichier README.md créé"
         assert (projet / "README.md").read_text(encoding="utf-8").startswith("# Projet")
+
+    @pytest.mark.parametrize("chemin", ["../ailleurs", "/etc", "C:\\x", "\\x", "C:x", "--option"])
+    def test_sphinx_hors_du_projet_est_refuse(self, projet, chemin):
+        with patch.object(projets.subprocess, "run") as run:
+            reponse = projets.executer_commande_projet(f"génère documentation sphinx dossier {chemin}")
+        run.assert_not_called()
+        assert "non autorisé" in reponse
+        assert list(projet.iterdir()) == []
+
+    def test_sphinx_dans_un_sous_dossier_du_projet(self, projet):
+        with patch.object(projets.subprocess, "run") as run:
+            reponse = projets.executer_commande_projet("génère documentation sphinx dossier manuel")
+        run.assert_called_once()
+        assert "manuel/docs" in reponse
+        assert (projet / "manuel" / "docs").is_dir()
+
+
+class TestPlanificationSprint:
+    @pytest.mark.parametrize("nom", ["../ailleurs", "a/b", "a\\b", ".cache", "C:\\x", "é" * 70])
+    def test_nom_de_sprint_invalide_refuse(self, projet, nom):
+        reponse = projets.executer_commande_projet(f"planifie sprint {nom}")
+        assert "n'est pas un nom de sprint valide" in reponse
+        assert list(projet.iterdir()) == []
+
+    def test_un_sprint_existant_n_est_pas_tronque(self, projet):
+        (projet / "sprint 1.md").write_text("# Notes\n", encoding="utf-8")
+        reponse = projets.executer_commande_projet("planifie sprint sprint 1")
+        assert "existe déjà" in reponse and "n'a pas été modifié" in reponse
+        assert (projet / "sprint 1.md").read_text(encoding="utf-8") == "# Notes\n"
+
+    def test_sprint_cree_sans_doubler_extension(self, projet):
+        reponse = projets.executer_commande_projet("crée sprint livraison 2.md")
+        assert reponse == "Planification de sprint créée : livraison 2.md"
+        assert (projet / "livraison 2.md").read_text(encoding="utf-8").startswith("# livraison 2")
 
 
 class TestDelaisDesOutils:

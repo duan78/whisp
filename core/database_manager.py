@@ -817,27 +817,31 @@ def get_custom_shortcuts(conn, action_type=None):
     # Convertir les résultats en liste de dictionnaires
     shortcuts = []
     for row in rows:
-        # Convertir action_data en dictionnaire uniquement si c'est du JSON
-        # (les raccourcis de type url/app/text contiennent du texte simple)
-        action_data = row[4]
-        if isinstance(action_data, str) and action_data.strip().startswith(('{', '[')):
-            try:
-                action_data = json.loads(action_data)
-            except (json.JSONDecodeError, TypeError):
-                pass  # Garder la chaîne brute si le JSON est invalide
-
         shortcuts.append({
             "id": row[0],
             "name": row[1],
             "voice_command": row[2],
             "action_type": row[3],
-            "action_data": action_data,
+            "action_data": _decoder_action_data(row[4]),
             "created_at": row[5],
             "last_used": row[6],
             "usage_count": row[7] or 0
         })
 
     return shortcuts
+
+
+def _decoder_action_data(action_data):
+    """Les données d'action telles que les handlers les attendent. Les raccourcis à
+    structure (touches…) gardent du JSON ; les autres (url, app, texte, commande) du
+    texte simple, qui n'est pas décodé — « 123 » restait sinon un nombre. Un texte qui
+    ressemble à du JSON sans en être est rendu tel quel."""
+    if isinstance(action_data, str) and action_data.strip().startswith(('{', '[')):
+        try:
+            return json.loads(action_data)
+        except (json.JSONDecodeError, TypeError):
+            pass
+    return action_data
 
 @ensure_connection
 def get_custom_shortcut_by_command(conn, voice_command):
@@ -875,24 +879,15 @@ def get_custom_shortcut_by_command(conn, voice_command):
     if not row:
         return None
 
-    # Convertir action_data en dictionnaire si c'est du JSON
-    action_data = row[4]
-    try:
-        action_data = json.loads(action_data)
-    except Exception as e:
-        try:
-            from .error_handler import error_handler, ErrorCategory, ErrorSeverity
-            error_handler.log_error(ErrorCategory.DATABASE, f"Database error: {e}", ErrorSeverity.MEDIUM)
-        except ImportError:
-            print(f"Database error: {e}")
-        pass
-
+    # Même décodage que get_custom_shortcuts : la liste seule décodait correctement,
+    # et chaque exécution d'un raccourci url, app, text ou command inscrivait une
+    # erreur DATABASE (le texte simple n'est pas du JSON)
     return {
         "id": row[0],
         "name": row[1],
         "voice_command": row[2],
         "action_type": row[3],
-        "action_data": action_data,
+        "action_data": _decoder_action_data(row[4]),
         "created_at": row[5],
         "last_used": row[6],
         "usage_count": row[7] or 0

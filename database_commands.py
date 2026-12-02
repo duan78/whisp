@@ -9,6 +9,7 @@ import time
 import sqlite3
 import contextlib
 from input_validation import InputValidator, ValidationError
+from project_management_commands import est_chemin_du_projet
 
 validator = InputValidator()
 
@@ -19,6 +20,14 @@ TIMEOUT_CLIENT_S = 300         # mysql, psql, mysqldump, pg_dump, mongodump
 
 # Phrase qui autorise l'exécution d'un script qui écrit dans la base
 CONFIRMATION_SCRIPT = "confirme l'exécution du script"
+
+# Un client lancé par Whisp ne demande jamais de mot de passe : « -p » sans valeur
+# (mysql, mysqldump), l'absence de « -w » (psql, pg_dump) ou l'absence de « -n » (sudo)
+# le faisait lire le terminal — CONIN$ sous Windows, /dev/tty ailleurs — et non
+# l'entrée standard, fermée. La commande restait suspendue jusqu'à son délai. Le mot
+# de passe se donne au client lui-même, dans son fichier de configuration.
+_MOTIF_MOT_DE_PASSE = re.compile(
+    r"access denied|accès refusé|password authentication failed|no password supplied", re.IGNORECASE)
 
 
 def validate_table_name(name: str) -> bool:
@@ -166,8 +175,21 @@ def _run(args, timeout, entree=None):
     except (OSError, subprocess.SubprocessError) as e:
         return None, f"Erreur système : {e}"
     if resultat.returncode != 0:
-        return None, (resultat.stderr or resultat.stdout or f"code de sortie {resultat.returncode}").strip()[:300]
+        message = (resultat.stderr or resultat.stdout or f"code de sortie {resultat.returncode}").strip()[:300]
+        return None, message + _aide_mot_de_passe(args[0], message)
     return resultat, None
+
+
+def _aide_mot_de_passe(client, message):
+    """Fin du message d'échec quand un client MySQL ou PostgreSQL réclame un mot de
+    passe : Whisp ne le demandera pas à la console, il faut le configurer côté client."""
+    if not _MOTIF_MOT_DE_PASSE.search(message or ""):
+        return ""
+    if client in ("psql", "pg_dump"):
+        return (" — Whisp ne demande jamais le mot de passe à la console : inscrivez-le dans "
+                "%APPDATA%\\postgresql\\pgpass.conf sous Windows, ~/.pgpass ailleurs")
+    return (" — Whisp ne demande jamais le mot de passe à la console : enregistrez-le avec "
+            "« mysql_config_editor set --login-path=client --user=<nom> --password »")
 
 def _utilisateur(texte, defaut):
     """Le nom d'utilisateur dit dans la commande (« utilisateur root »), ou None s'il est invalide."""
@@ -300,14 +322,14 @@ def executer_commande_database(texte):
     
     # ===== COMMANDES MYSQL =====
     elif "lance mysql" in texte or "démarre mysql" in texte:
-        args = ["net", "start", "MySQL"] if os.name == 'nt' else ["sudo", "service", "mysql", "start"]
+        args = ["net", "start", "MySQL"] if os.name == 'nt' else ["sudo", "-n", "service", "mysql", "start"]
         _, erreur = _run(args, TIMEOUT_SERVICE_S)
         if erreur:
             return f"Erreur lors du démarrage du service MySQL : {erreur}"
         return "Service MySQL démarré"
     
     elif "arrête mysql" in texte or "stoppe mysql" in texte:
-        args = ["net", "stop", "MySQL"] if os.name == 'nt' else ["sudo", "service", "mysql", "stop"]
+        args = ["net", "stop", "MySQL"] if os.name == 'nt' else ["sudo", "-n", "service", "mysql", "stop"]
         _, erreur = _run(args, TIMEOUT_SERVICE_S)
         if erreur:
             return f"Erreur lors de l'arrêt du service MySQL : {erreur}"
@@ -331,8 +353,10 @@ def executer_commande_database(texte):
             elif "postgresql" in texte or "postgres" in texte:
                 db_type = "postgresql"
 
-            # Valider le chemin du fichier SQL pour tous les SGBD (anti-traversal)
-            if '..' in sql_file or sql_file.startswith('/') or os.path.isabs(sql_file):
+            # Valider le chemin du fichier SQL pour tous les SGBD (anti-traversal) : un
+            # chemin du projet courant. Sous Python 3.13+, « \fichier » et « C:fichier »
+            # ne sont plus « absolus » pour os.path.isabs et passaient le contrôle
+            if not est_chemin_du_projet(sql_file):
                 return "Chemin de fichier SQL non autorisé"
 
             # Lire le script. Sans confirmation, seules les consultations y sont exécutées :
@@ -385,8 +409,9 @@ def executer_commande_database(texte):
                         return "Nom d'utilisateur invalide"
 
                     # Le script est transmis sur l'entrée standard : sans lui, mysql
-                    # attendait indéfiniment, et le succès était annoncé quand même
-                    _, erreur = _run(["mysql", "-u", user, "-p"], TIMEOUT_CLIENT_S, entree=sql_script)
+                    # attendait indéfiniment, et le succès était annoncé quand même.
+                    # Sans « -p » : il demanderait le mot de passe dans le terminal
+                    _, erreur = _run(["mysql", "-u", user], TIMEOUT_CLIENT_S, entree=sql_script)
                     if erreur:
                         return f"Erreur lors de l'exécution du script MySQL : {erreur}"
                     return f"Script SQL '{sql_file}' exécuté sur MySQL"
@@ -396,7 +421,8 @@ def executer_commande_database(texte):
                     if user is None:
                         return "Nom d'utilisateur invalide"
 
-                    _, erreur = _run(["psql", "-U", user, "-f", sql_file], TIMEOUT_CLIENT_S)
+                    # « -w » : jamais de demande de mot de passe dans le terminal
+                    _, erreur = _run(["psql", "-w", "-U", user, "-f", sql_file], TIMEOUT_CLIENT_S)
                     if erreur:
                         return f"Erreur lors de l'exécution du script PostgreSQL : {erreur}"
                     return f"Script SQL '{sql_file}' exécuté sur PostgreSQL"
@@ -407,14 +433,14 @@ def executer_commande_database(texte):
     
     # ===== COMMANDES MONGODB =====
     elif "lance mongodb" in texte or "démarre mongodb" in texte:
-        args = ["net", "start", "MongoDB"] if os.name == 'nt' else ["sudo", "service", "mongod", "start"]
+        args = ["net", "start", "MongoDB"] if os.name == 'nt' else ["sudo", "-n", "service", "mongod", "start"]
         _, erreur = _run(args, TIMEOUT_SERVICE_S)
         if erreur:
             return f"Erreur lors du démarrage du service MongoDB : {erreur}"
         return "Service MongoDB démarré"
     
     elif "arrête mongodb" in texte or "stoppe mongodb" in texte:
-        args = ["net", "stop", "MongoDB"] if os.name == 'nt' else ["sudo", "service", "mongod", "stop"]
+        args = ["net", "stop", "MongoDB"] if os.name == 'nt' else ["sudo", "-n", "service", "mongod", "stop"]
         _, erreur = _run(args, TIMEOUT_SERVICE_S)
         if erreur:
             return f"Erreur lors de l'arrêt du service MongoDB : {erreur}"
@@ -472,8 +498,9 @@ def executer_commande_database(texte):
                     if user is None:
                         return "Nom d'utilisateur invalide"
 
-                    # Exécuter la sauvegarde avec mysqldump (shell=False : args en liste)
-                    resultat, erreur = _run(["mysqldump", "-u", user, "-p", db_name], TIMEOUT_CLIENT_S)
+                    # Exécuter la sauvegarde avec mysqldump (shell=False : args en liste).
+                    # Sans « -p » : il demanderait le mot de passe dans le terminal
+                    resultat, erreur = _run(["mysqldump", "-u", user, db_name], TIMEOUT_CLIENT_S)
                     if erreur:
                         return f"Erreur lors de la sauvegarde MySQL : {erreur}"
 
@@ -490,7 +517,8 @@ def executer_commande_database(texte):
                     if user is None:
                         return "Nom d'utilisateur invalide"
 
-                    _, erreur = _run(["pg_dump", "-U", user, "-d", db_name, "-f", backup_file], TIMEOUT_CLIENT_S)
+                    _, erreur = _run(["pg_dump", "-w", "-U", user, "-d", db_name, "-f", backup_file],
+                                     TIMEOUT_CLIENT_S)
                     if erreur:
                         return f"Erreur lors de la sauvegarde PostgreSQL : {erreur}"
                     return f"Base de données PostgreSQL '{db_name}' sauvegardée dans '{backup_file}'"

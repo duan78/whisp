@@ -182,6 +182,34 @@ class TestCheminsDuProjet:
         assert run.call_args.kwargs["timeout"] == dev.TIMEOUT_COMMANDE_S
         assert "Erreur" not in reponse and "non autorisé" not in reponse
 
+    @pytest.mark.parametrize("formule", [
+        "vérifie le code flake8 fichier ../x", "vérifie le code flake8 dossier /etc",
+        "vérifie le code flake8 fichier --config=/etc/x",
+        "lint le code pylint fichier --init-hook=import_os",
+        "vérifie le code pylint fichier ../x.py", "vérifie le code pylint dossier C:/x",
+    ])
+    def test_flake8_et_pylint_hors_projet_ou_option_refuses(self, formule):
+        """Une option en lieu et place du chemin (« --init-hook=… ») fait exécuter du code par pylint."""
+        with patch("dev_environment_commands.subprocess.run") as run:
+            reponse = dev.executer_commande_dev(formule)
+        run.assert_not_called()
+        assert "non autorisé" in reponse
+
+    def test_un_lien_hors_du_projet_est_refuse(self, tmp_path, monkeypatch):
+        from tests.unit.test_fichiers_et_projets import cree_lien
+        projet = tmp_path / "projet"
+        ailleurs = tmp_path / "ailleurs"
+        projet.mkdir()
+        ailleurs.mkdir()
+        cree_lien(ailleurs, projet / "evasion")
+        monkeypatch.chdir(projet)
+        assert dev._safe_path("evasion") is False
+        assert dev._safe_path("evasion/app.py") is False
+        with patch("dev_environment_commands.subprocess.run") as run:
+            reponse = dev.executer_commande_dev("formate le code black dossier evasion")
+        run.assert_not_called()
+        assert "non autorisé" in reponse
+
     def test_nom_d_environnement_virtuel_invalide(self):
         with patch("dev_environment_commands.subprocess.run") as run:
             reponse = dev.executer_commande_dev("crée venv ../x")
@@ -307,6 +335,28 @@ class TestUrlDesRaccourcis:
             "action_data": "https://example.com/page"})
         assert reponse.get_json()["success"] is True
         assert database_manager.delete_custom_shortcut(reponse.get_json()["id"]) is True
+
+    def test_sans_fausse_erreur_a_l_execution_d_un_raccourci_texte_simple(self):
+        """get_custom_shortcut_by_command décodait tout en JSON : chaque raccourci url,
+        text, app ou command inscrivait une erreur DATABASE, et « 123 » devenait un entier."""
+        import core.error_handler as gestion_erreurs
+        ids = []
+        try:
+            ids.append(database_manager.save_custom_shortcut("t1", "mon lien", "url", "https://example.com"))
+            ids.append(database_manager.save_custom_shortcut("t2", "mon code", "text", "123"))
+            ids.append(database_manager.save_custom_shortcut("t3", "mon json", "keyboard", {"keys": ["ctrl", "c"]}))
+            with patch.object(gestion_erreurs.error_handler, "log_error") as journal:
+                assert database_manager.get_custom_shortcut_by_command("mon lien")["action_data"] == \
+                    "https://example.com"
+                code = database_manager.get_custom_shortcut_by_command("mon code")["action_data"]
+                assert code == "123" and isinstance(code, str)
+                assert database_manager.get_custom_shortcut_by_command("mon json")["action_data"] == \
+                    {"keys": ["ctrl", "c"]}
+            journal.assert_not_called()
+        finally:
+            for identifiant in ids:
+                if identifiant:
+                    database_manager.delete_custom_shortcut(identifiant)
 
     def test_refusee_par_la_route_de_mise_a_jour(self, client):
         identifiant = database_manager.save_custom_shortcut("test", "route url", "url", "https://example.com")
@@ -486,10 +536,37 @@ class TestScriptSql:
         (dossier_sql / "lecture.sql").write_text("SELECT 1;", encoding="utf-8")
         with patch("database_commands.subprocess.run", return_value=resultat("")) as run:
             reponse = bdd.executer_commande_database("exécute script sql lecture.sql")
-        assert run.call_args.args[0] == ["mysql", "-u", "root", "-p"]
+        assert run.call_args.args[0] == ["mysql", "-u", "root"]
         assert run.call_args.kwargs["input"] == "SELECT 1;"
         assert run.call_args.kwargs["timeout"] == bdd.TIMEOUT_CLIENT_S
         assert reponse == "Script SQL 'lecture.sql' exécuté sur MySQL"
+
+    def test_mysql_ne_demande_jamais_le_mot_de_passe_a_la_console(self, dossier_sql):
+        """« -p » sans valeur faisait lire au client le terminal (CONIN$, /dev/tty) :
+        la commande restait suspendue jusqu'à son délai. Le mot de passe se donne au
+        client lui-même, et l'échec le rappelle."""
+        (dossier_sql / "lecture.sql").write_text("SELECT 1;", encoding="utf-8")
+        for stderr, aide_attendue in [
+                ("ERROR 1045 (28000): Access denied for user 'root'@'localhost' (using password: NO)", True),
+                ("ERROR 1698 (28000): Access denied for user 'root'@'localhost'", True),
+                ("ERROR 1045 (28000): Accès refusé pour l'utilisateur: 'root'@'localhost'", True),
+                ("ERROR 1064 (42000): You have an error in your SQL syntax", False),
+        ]:
+            echec = MagicMock(returncode=1, stdout="", stderr=stderr)
+            with patch("database_commands.subprocess.run", return_value=echec):
+                reponse = bdd.executer_commande_database("exécute script sql lecture.sql")
+            assert stderr in reponse                      # la cause reste celle du client
+            assert ("mysql_config_editor" in reponse) is aide_attendue, stderr
+            assert "exécuté sur MySQL" not in reponse
+
+    def test_postgres_ne_demande_jamais_le_mot_de_passe_a_la_console(self, dossier_sql):
+        (dossier_sql / "lecture.sql").write_text("SELECT 1;", encoding="utf-8")
+        refus = 'psql: error: FATAL:  password authentication failed for user "postgres"'
+        with patch("database_commands.subprocess.run", return_value=MagicMock(
+                returncode=2, stdout="", stderr=refus)) as run:
+            reponse = bdd.executer_commande_database("exécute script sql lecture.sql postgresql")
+        assert run.call_args.args[0] == ["psql", "-w", "-U", "postgres", "-f", "lecture.sql"]
+        assert "pgpass" in reponse and "exécuté sur PostgreSQL" not in reponse
 
     def test_mysql_en_echec_n_annonce_pas_le_succes(self, dossier_sql):
         (dossier_sql / "lecture.sql").write_text("SELECT 1;", encoding="utf-8")
@@ -515,9 +592,32 @@ class TestScriptSql:
         (dossier_sql / "lecture.sql").write_text("SELECT 1;", encoding="utf-8")
         with patch("database_commands.subprocess.run", return_value=resultat("")) as run:
             bdd.executer_commande_database("exécute script sql lecture.sql postgresql")
-        assert run.call_args.args[0] == ["psql", "-U", "postgres", "-f", "lecture.sql"]
+        assert run.call_args.args[0] == ["psql", "-w", "-U", "postgres", "-f", "lecture.sql"]
         assert run.call_args.kwargs["stdin"] == subprocess.DEVNULL
         assert run.call_args.kwargs["timeout"] == bdd.TIMEOUT_CLIENT_S
+
+    @pytest.mark.parametrize("formule", [
+        "exécute script sql ../lecture.sql", "exécute script sql ../../lecture.sql",
+        "exécute script sql /etc/lecture.sql", "exécute script sql C:\\lecture.sql",
+        "exécute script sql \\lecture.sql", "exécute script sql C:lecture.sql",
+        "exécute script sql -lecture.sql",
+    ])
+    def test_script_sql_hors_du_projet_refuse(self, dossier_sql, formule):
+        """Sous Python 3.13+, « \\lecture.sql » et « C:lecture.sql » ne sont plus
+        « absolus » pour os.path.isabs : ils passaient le contrôle et se lisaient à la
+        racine du lecteur."""
+        with patch("database_commands.subprocess.run") as run:
+            reponse = bdd.executer_commande_database(formule)
+        run.assert_not_called()
+        assert reponse == "Chemin de fichier SQL non autorisé"
+
+    def test_script_sql_dans_un_sous_dossier_du_projet(self, dossier_sql):
+        (dossier_sql / "scripts").mkdir()
+        (dossier_sql / "scripts" / "lecture.sql").write_text("SELECT 1;", encoding="utf-8")
+        with patch("database_commands.subprocess.run", return_value=resultat("")) as run:
+            reponse = bdd.executer_commande_database("exécute script sql scripts/lecture.sql")
+        assert reponse == "Script SQL 'scripts/lecture.sql' exécuté sur MySQL"
+        assert run.call_args.kwargs["input"] == "SELECT 1;"
 
     @pytest.mark.parametrize("formule, service, verbe, args_windows", [
         ("lance mysql", "mysql", "start", ["net", "start", "MySQL"]),
@@ -526,7 +626,8 @@ class TestScriptSql:
         ("stoppe mongodb", "mongod", "stop", ["net", "stop", "MongoDB"]),
     ])
     def test_services_avec_delai_et_sans_entree(self, formule, service, verbe, args_windows):
-        attendus = args_windows if os.name == "nt" else ["sudo", "service", service, verbe]
+        # « sudo -n » : jamais de demande de mot de passe dans le terminal
+        attendus = args_windows if os.name == "nt" else ["sudo", "-n", "service", service, verbe]
         with patch("database_commands.subprocess.run", return_value=resultat("")) as run:
             assert bdd.executer_commande_database(formule) is not None
         assert run.call_args.args[0] == attendus
@@ -575,11 +676,23 @@ class TestSauvegarde:
         with patch("database_commands.subprocess.run",
                    return_value=resultat("CREATE TABLE clients (nom TEXT);")) as run:
             reponse = bdd.executer_commande_database("sauvegarde base de données clients")
-        assert run.call_args.args[0] == ["mysqldump", "-u", "root", "-p", "clients"]
+        assert run.call_args.args[0] == ["mysqldump", "-u", "root", "clients"]
         assert run.call_args.kwargs["timeout"] == bdd.TIMEOUT_CLIENT_S
         (sauvegarde,) = dossier_sql.glob("clients_backup_*.sql")
         assert sauvegarde.read_text(encoding="utf-8").startswith("CREATE TABLE")
         assert "sauvegardée" in reponse
+
+    def test_pg_dump_sans_demande_de_mot_de_passe(self, dossier_sql):
+        with patch("database_commands.subprocess.run", return_value=resultat("")) as run:
+            bdd.executer_commande_database("sauvegarde base de données clients postgresql")
+        assert run.call_args.args[0][:5] == ["pg_dump", "-w", "-U", "postgres", "-d"]
+
+    def test_dump_mysql_sans_demande_de_mot_de_passe(self, dossier_sql):
+        refus = 'mysqldump: Got error: 1045: "Access denied for user \'root\'@\'localhost\' (using password: NO)"'
+        with patch("database_commands.subprocess.run", return_value=MagicMock(
+                returncode=2, stdout="", stderr=refus)):
+            reponse = bdd.executer_commande_database("sauvegarde base de données clients")
+        assert "mysql_config_editor" in reponse and "sauvegardée" not in reponse
 
     def test_nom_d_utilisateur_invalide(self, dossier_sql):
         with patch("database_commands.subprocess.run") as run:
@@ -654,6 +767,112 @@ class TestServeursDeDeveloppement:
         (dossier,) = [p for p in tmp_path.iterdir() if p.is_dir()]
         assert "cors" not in (dossier / "server.js").read_text(encoding="utf-8").lower()
         assert "cors" not in (dossier / "package.json").read_text(encoding="utf-8").lower()
+
+
+# ---------------------------------------------------------------- génération de fichiers
+class TestGenerateursDeFichiers:
+    """Composant React, page HTML, style, script, API : le nom vient de la voix, il
+    devenait un chemin du projet sans contrôle (« ../../x » sortait du projet) et les
+    fichiers étaient écrits par-dessus les existants."""
+
+    @pytest.fixture
+    def projet(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        return tmp_path
+
+    @pytest.mark.parametrize("formule, cles", [
+        ("crée composant react nommé bouton", ["components/Bouton.js", "components/Bouton.css"]),
+        ("nouveau composant react bouton", ["components/Bouton.js"]),
+        ("crée page html contact", ["contact.html"]),
+        ("nouvelle page html nommée page contact", ["page_contact.html"]),
+        ("crée style css principal", ["css/principal.css"]),
+        ("nouveau fichier css nommé style principal", ["css/style_principal.css"]),
+        ("crée script javascript main", ["js/main.js"]),
+        ("nouveau fichier javascript nommé app", ["js/app.js"]),
+        ("crée api rest tâches", ["tâches_api/server.js", "tâches_api/routes/api.js",
+                                  "tâches_api/models/Item.js", "tâches_api/controllers/itemController.js",
+                                  "tâches_api/package.json"]),
+    ])
+    def test_un_nom_valide_genere_les_fichiers(self, projet, formule, cles):
+        reponse = webdev.executer_commande_web_dev(formule)
+        assert reponse and "Erreur" not in reponse and "existe déjà" not in reponse and "valide" not in reponse
+        for cle in cles:
+            assert (projet / cle).is_file(), cle
+        if "bouton" in formule:
+            assert "function Bouton()" in (projet / "components/Bouton.js").read_text(encoding="utf-8")
+        if "api rest" in formule:
+            assert "cors" not in (projet / "tâches_api/server.js").read_text(encoding="utf-8").lower()
+
+    @pytest.mark.parametrize("formule", [
+        "crée composant react nommé bouton", "crée page html contact", "crée style css principal",
+        "crée script javascript main", "crée api rest tâches",
+    ])
+    def test_un_nom_qui_est_un_chemin_est_refuse(self, projet, formule):
+        reponse = webdev.executer_commande_web_dev(formule + " ../../ailleurs")
+        assert "n'est pas un nom de" in reponse and "sans séparateur de chemin" in reponse
+        assert list(projet.iterdir()) == []
+        assert not (projet.parent / "ailleurs").exists()
+
+    @pytest.mark.parametrize("nom", ['""', "a/b", "..", ".cache", "c:\\x", "a&calc", "x;y", "a|b",
+                                     "é" * 70])
+    def test_un_nom_invalide_est_refuse(self, projet, nom):
+        for formule in (f"crée page html nommé {nom}", f"crée composant react nommé {nom}",
+                        f"crée style css nommé {nom}", f"crée script javascript nommé {nom}",
+                        f"crée api rest nommé {nom}"):
+            reponse = webdev.executer_commande_web_dev(formule)
+            assert any(mot in reponse for mot in ("valide", "non spécifié", "validation")), (formule, reponse)
+        assert list(projet.iterdir()) == []
+
+    def test_un_sous_dossier_qui_est_un_lien_hors_projet_est_refuse(self, tmp_path, monkeypatch):
+        from tests.unit.test_fichiers_et_projets import cree_lien
+        projet = tmp_path / "projet"
+        ailleurs = tmp_path / "ailleurs"
+        projet.mkdir()
+        ailleurs.mkdir()
+        cree_lien(ailleurs, projet / "css")
+        monkeypatch.chdir(projet)
+        reponse = webdev.executer_commande_web_dev("crée style css principal")
+        assert "hors du projet" in reponse
+        assert list(ailleurs.iterdir()) == []
+
+    def test_un_composant_est_un_identifiant(self, projet):
+        """Un nom à espace ou à tiret ne ferait pas un identifiant JavaScript."""
+        reponse = webdev.executer_commande_web_dev("crée composant react mon bouton")
+        assert "n'est pas un nom de composant React valide" in reponse
+        assert list(projet.iterdir()) == []
+
+    @pytest.mark.parametrize("formule", ["crée composant react", "crée page html", "crée style css",
+                                         "crée script javascript", "crée api rest", "crée page html nommé \" \""])
+    def test_sans_nom(self, projet, formule):
+        assert "non spécifié" in webdev.executer_commande_web_dev(formule)
+        assert list(projet.iterdir()) == []
+
+    def test_rien_n_est_ecrase(self, projet):
+        (projet / "contact.html").write_text("à moi", encoding="utf-8")
+        reponse = webdev.executer_commande_web_dev("crée page html contact")
+        assert reponse == "« contact.html » existe déjà : rien n'a été modifié. Choisissez un autre nom"
+        assert (projet / "contact.html").read_text(encoding="utf-8") == "à moi"
+
+    def test_un_composant_dont_le_css_existe_n_est_pas_cree_a_moitie(self, projet):
+        (projet / "components").mkdir()
+        (projet / "components" / "Bouton.css").write_text("à moi", encoding="utf-8")
+        reponse = webdev.executer_commande_web_dev("crée composant react bouton")
+        assert "existe déjà" in reponse
+        assert sorted(p.name for p in (projet / "components").iterdir()) == ["Bouton.css"]
+        assert (projet / "components" / "Bouton.css").read_text(encoding="utf-8") == "à moi"
+
+    def test_une_api_dont_un_fichier_existe_n_est_pas_creee_a_moitie(self, projet):
+        (projet / "tâches_api" / "routes").mkdir(parents=True)
+        (projet / "tâches_api" / "routes" / "api.js").write_text("à moi", encoding="utf-8")
+        reponse = webdev.executer_commande_web_dev("crée api rest tâches")
+        assert "existe déjà" in reponse
+        assert [p.relative_to(projet).as_posix() for p in (projet / "tâches_api").rglob("*")
+                if p.is_file()] == ["tâches_api/routes/api.js"]
+
+    def test_les_dossiers_existants_sont_reutilisables(self, projet):
+        (projet / "css").mkdir()
+        assert "créé" in webdev.executer_commande_web_dev("crée style css principal")
+        assert (projet / "css" / "principal.css").is_file()
 
 
 # ---------------------------------------------------------------- scripts d'installation

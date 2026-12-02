@@ -8,6 +8,7 @@ import shutil
 import pyautogui
 import re
 from input_validation import InputValidator, ValidationError
+from project_management_commands import est_chemin_du_projet
 
 validator = InputValidator()
 
@@ -34,7 +35,11 @@ def _safe_path(path: str) -> bool:
     """Valide un chemin de fichier ou de dossier du projet, passé en argument de subprocess."""
     if not path or '..' in path or path.startswith(('-', '/', '\\')) or os.path.isabs(path):
         return False
-    return bool(_PATH_RE.match(path))
+    if not _PATH_RE.match(path):
+        return False
+    # C'est la cible réelle qui compte : un lien symbolique (ou une jonction) posé dans
+    # le projet peut désigner l'extérieur, que l'outil réécrirait alors (black, autopep8)
+    return est_chemin_du_projet(path)
 
 def _resoudre(nom: str) -> str:
     """Chemin de l'exécutable, ou le nom seul s'il n'est pas trouvé. Sous Windows,
@@ -358,6 +363,10 @@ def executer_commande_dev(texte):
             match = re.search(r"(?:fichier|dossier)\s+(?:nommé|appelé)?\s*[:\"]?(.+?)[\"]?(?:\s|$)", texte)
             if match:
                 path = match.group(1).strip()
+                # Chemin du projet seulement : comme black, flake8 lit ce qu'on lui donne
+                # et exécute les réglages et greffons trouvés sur place
+                if not _safe_path(path):
+                    return f"Chemin non autorisé pour flake8 : {path} (chemin relatif du projet, sans « .. »)"
                 result, erreur = _run(["flake8", path], capture=True)
                 if erreur:
                     return f"Erreur lors de la vérification avec flake8 : {path} : {erreur}"
@@ -379,6 +388,10 @@ def executer_commande_dev(texte):
             match = re.search(r"(?:fichier|dossier)\s+(?:nommé|appelé)?\s*[:\"]?(.+?)[\"]?(?:\s|$)", texte)
             if match:
                 path = match.group(1).strip()
+                # Chemin du projet seulement : une option en lieu et place du chemin
+                # (« --init-hook=… ») fait exécuter du code par pylint
+                if not _safe_path(path):
+                    return f"Chemin non autorisé pour pylint : {path} (chemin relatif du projet, sans « .. »)"
                 result, erreur = _run(["pylint", path], capture=True)
                 if erreur:
                     return f"Erreur lors de la vérification avec pylint : {path} : {erreur}"

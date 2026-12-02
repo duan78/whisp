@@ -13,9 +13,42 @@ import webbrowser
 import datetime
 from input_validation import InputValidator, ValidationError
 from error_handler import get_error_handler, ErrorCategory, ErrorSeverity
+from project_management_commands import NOM_DE_FICHIER, est_chemin_du_projet, valider_nom_de_fichier
 
 validator = InputValidator()
 error_handler = get_error_handler()
+
+# Nom donné à la voix à un composant React : un identifiant JavaScript (lettres,
+# chiffres, tiret bas), qui donne aussi les noms des fichiers .js et .css.
+NOM_COMPOSANT = re.compile(r"[^\W\d_]\w*", re.UNICODE)
+
+
+def _nom_du_texte(texte, apres, qualite, motif=NOM_DE_FICHIER):
+    """(nom, None) : le nom demandé après les mots « apres » (« composant react »,
+    « page html »…), qui est le reste de la phrase ; (None, None) s'il n'est pas
+    donné ; (None, message) s'il ne convient pas comme nom de fichier."""
+    correspondance = re.search(apres + r"\s+(?:nomm[ée]e?|appel[ée]e?)?\s*[:\"']?(.+)$", texte)
+    dit = correspondance.group(1).strip() if correspondance else ""
+    if not dit.strip("\"'").strip():
+        return None, None
+    try:
+        return valider_nom_de_fichier(dit, qualite, motif), None
+    except ValueError as e:
+        return None, str(e)
+
+
+def _preparer_creation(fichiers, dossiers=()):
+    """À appeler avant d'écrire des fichiers dans le projet (chemins relatifs).
+    Retourne un message de refus, ou None : aucun fichier ne doit exister déjà — rien
+    n'est écrasé — et rien ne doit se trouver hors du projet, un sous-dossier du
+    projet pouvant être un lien vers l'extérieur. Les dossiers peuvent exister."""
+    for chemin in (*dossiers, *fichiers):
+        if not est_chemin_du_projet(chemin):
+            return f"« {chemin} » se trouverait hors du projet : rien n'a été créé"
+    for chemin in fichiers:
+        if os.path.lexists(chemin):
+            return f"« {chemin} » existe déjà : rien n'a été modifié. Choisissez un autre nom"
+    return None
 
 # Serveurs de développement lancés par Whisp (http.server, Flask, Django). Ils sont
 # gardés ici et arrêtés à la sortie : sans cela, un http.server servant le dossier du
@@ -153,19 +186,25 @@ def executer_commande_web_dev(texte):
     # ===== COMMANDES FRONTEND =====
     elif "crée composant react" in texte or "nouveau composant react" in texte:
         # Extraire le nom du composant
-        match = re.search(r"composant\s+(?:nommé|appelé)?\s*[:\"]?(.+?)[\"]?(?:\s|$)", texte)
-        if match:
-            component_name = match.group(1).strip()
-            # Capitaliser la première lettre pour suivre la convention React
-            component_name = component_name[0].upper() + component_name[1:]
-            
-            try:
-                # Créer le dossier components s'il n'existe pas
-                os.makedirs("components", exist_ok=True)
-                
-                # Créer le fichier du composant
-                with open(f"components/{component_name}.js", 'w', encoding='utf-8') as f:
-                    f.write(f"""import React from 'react';
+        component_name, refus = _nom_du_texte(texte, r"composant\s+react", "composant React", NOM_COMPOSANT)
+        if refus:
+            return refus
+        if component_name is None:
+            return "Nom de composant non spécifié"
+        # Capitaliser la première lettre pour suivre la convention React
+        component_name = component_name[0].upper() + component_name[1:]
+        fichiers = [f"components/{component_name}.js", f"components/{component_name}.css"]
+
+        refus = _preparer_creation(fichiers, dossiers=["components"])
+        if refus:
+            return refus
+        try:
+            # Créer le dossier components s'il n'existe pas
+            os.makedirs("components", exist_ok=True)
+
+            # Créer le fichier du composant (mode « x » : jamais par-dessus un existant)
+            with open(fichiers[0], 'x', encoding='utf-8') as f:
+                f.write(f"""import React from 'react';
 
 function {component_name}() {{
   return (
@@ -179,7 +218,7 @@ export default {component_name};
 """)
                 
                 # Créer le fichier CSS associé
-                with open(f"components/{component_name}.css", 'w', encoding='utf-8') as f:
+                with open(fichiers[1], 'x', encoding='utf-8') as f:
                     f.write(f""".{component_name.lower()}-container {{
   padding: 20px;
   margin: 10px;
@@ -187,24 +226,27 @@ export default {component_name};
   border-radius: 5px;
 }}
 """)
-                
-                return f"Composant React '{component_name}' créé"
-            except (OSError, RuntimeError, ValueError) as e:
-                error_handler.log_error(ErrorCategory.GENERAL, f"Error: {e}", ErrorSeverity.MEDIUM)
-                return f"Erreur lors de la création du composant React"
-        else:
-            return "Nom de composant non spécifié"
-    
+
+            return f"Composant React '{component_name}' créé"
+        except (OSError, RuntimeError, ValueError) as e:
+            error_handler.log_error(ErrorCategory.GENERAL, f"Error: {e}", ErrorSeverity.MEDIUM)
+            return f"Erreur lors de la création du composant React"
+
     elif "crée page html" in texte or "nouvelle page html" in texte:
         # Extraire le nom de la page
-        match = re.search(r"page\s+(?:nommée|appelée)?\s*[:\"]?(.+?)[\"]?(?:\s|$)", texte)
-        if match:
-            page_name = match.group(1).strip()
-            file_name = f"{page_name.lower().replace(' ', '_')}.html"
-            
-            try:
-                with open(file_name, 'w', encoding='utf-8') as f:
-                    f.write(f"""<!DOCTYPE html>
+        page_name, refus = _nom_du_texte(texte, r"page\s+html", "page")
+        if refus:
+            return refus
+        if page_name is None:
+            return "Nom de page non spécifié"
+        file_name = f"{page_name.lower().replace(' ', '_')}.html"
+
+        refus = _preparer_creation([file_name])
+        if refus:
+            return refus
+        try:
+            with open(file_name, 'x', encoding='utf-8') as f:
+                f.write(f"""<!DOCTYPE html>
 <html lang="fr">
 <head>
     <meta charset="UTF-8">
@@ -240,27 +282,30 @@ export default {component_name};
 </html>
 """)
                 
-                return f"Page HTML '{page_name}' créée : {file_name}"
-            except (OSError, RuntimeError, ValueError) as e:
-                error_handler.log_error(ErrorCategory.GENERAL, f"Error: {e}", ErrorSeverity.MEDIUM)
-                return f"Erreur lors de la création de la page HTML"
-        else:
-            return "Nom de page non spécifié"
-    
+            return f"Page HTML '{page_name}' créée : {file_name}"
+        except (OSError, RuntimeError, ValueError) as e:
+            error_handler.log_error(ErrorCategory.GENERAL, f"Error: {e}", ErrorSeverity.MEDIUM)
+            return f"Erreur lors de la création de la page HTML"
+
     # ===== COMMANDES CSS =====
     elif "crée style css" in texte or "nouveau fichier css" in texte:
         # Extraire le nom du fichier
-        match = re.search(r"(?:style|fichier)\s+(?:nommé|appelé)?\s*[:\"]?(.+?)[\"]?(?:\s|$)", texte)
-        if match:
-            style_name = match.group(1).strip()
-            file_name = f"{style_name.lower().replace(' ', '_')}.css"
-            
-            try:
-                # Créer le dossier css s'il n'existe pas
-                os.makedirs("css", exist_ok=True)
-                
-                with open(f"css/{file_name}", 'w', encoding='utf-8') as f:
-                    f.write("""/* Réinitialisation des styles */
+        style_name, refus = _nom_du_texte(texte, r"(?:style|fichier)\s+css", "fichier CSS")
+        if refus:
+            return refus
+        if style_name is None:
+            return "Nom de fichier CSS non spécifié"
+        file_name = f"{style_name.lower().replace(' ', '_')}.css"
+
+        refus = _preparer_creation([f"css/{file_name}"], dossiers=["css"])
+        if refus:
+            return refus
+        try:
+            # Créer le dossier css s'il n'existe pas
+            os.makedirs("css", exist_ok=True)
+
+            with open(f"css/{file_name}", 'x', encoding='utf-8') as f:
+                f.write("""/* Réinitialisation des styles */
 * {
     margin: 0;
     padding: 0;
@@ -340,27 +385,30 @@ footer {
 }
 """)
                 
-                return f"Fichier CSS '{style_name}' créé : css/{file_name}"
-            except (OSError, RuntimeError, ValueError) as e:
-                error_handler.log_error(ErrorCategory.GENERAL, f"Error: {e}", ErrorSeverity.MEDIUM)
-                return f"Erreur lors de la création du fichier CSS"
-        else:
-            return "Nom de fichier CSS non spécifié"
-    
+            return f"Fichier CSS '{style_name}' créé : css/{file_name}"
+        except (OSError, RuntimeError, ValueError) as e:
+            error_handler.log_error(ErrorCategory.GENERAL, f"Error: {e}", ErrorSeverity.MEDIUM)
+            return f"Erreur lors de la création du fichier CSS"
+
     # ===== COMMANDES JAVASCRIPT =====
     elif "crée script javascript" in texte or "nouveau fichier javascript" in texte:
         # Extraire le nom du fichier
-        match = re.search(r"(?:script|fichier)\s+(?:nommé|appelé)?\s*[:\"]?(.+?)[\"]?(?:\s|$)", texte)
-        if match:
-            script_name = match.group(1).strip()
-            file_name = f"{script_name.lower().replace(' ', '_')}.js"
-            
-            try:
-                # Créer le dossier js s'il n'existe pas
-                os.makedirs("js", exist_ok=True)
-                
-                with open(f"js/{file_name}", 'w', encoding='utf-8') as f:
-                    f.write("""// Attendre que le DOM soit chargé
+        script_name, refus = _nom_du_texte(texte, r"(?:script|fichier)\s+javascript", "fichier JavaScript")
+        if refus:
+            return refus
+        if script_name is None:
+            return "Nom de fichier JavaScript non spécifié"
+        file_name = f"{script_name.lower().replace(' ', '_')}.js"
+
+        refus = _preparer_creation([f"js/{file_name}"], dossiers=["js"])
+        if refus:
+            return refus
+        try:
+            # Créer le dossier js s'il n'existe pas
+            os.makedirs("js", exist_ok=True)
+
+            with open(f"js/{file_name}", 'x', encoding='utf-8') as f:
+                f.write("""// Attendre que le DOM soit chargé
 document.addEventListener('DOMContentLoaded', function() {
     console.log('Script chargé');
     
@@ -420,31 +468,40 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 """)
                 
-                return f"Fichier JavaScript '{script_name}' créé : js/{file_name}"
-            except (OSError, RuntimeError, ValueError) as e:
-                error_handler.log_error(ErrorCategory.GENERAL, f"Error: {e}", ErrorSeverity.MEDIUM)
-                return f"Erreur lors de la création du fichier JavaScript"
-        else:
-            return "Nom de fichier JavaScript non spécifié"
-    
+            return f"Fichier JavaScript '{script_name}' créé : js/{file_name}"
+        except (OSError, RuntimeError, ValueError) as e:
+            error_handler.log_error(ErrorCategory.GENERAL, f"Error: {e}", ErrorSeverity.MEDIUM)
+            return f"Erreur lors de la création du fichier JavaScript"
+
     # ===== COMMANDES API =====
     elif "crée api rest" in texte or "nouvelle api rest" in texte:
         # Extraire le nom de l'API
-        match = re.search(r"api\s+(?:nommée|appelée)?\s*[:\"]?(.+?)[\"]?(?:\s|$)", texte)
-        if match:
-            api_name = match.group(1).strip()
-            folder_name = f"{api_name.lower().replace(' ', '_')}_api"
-            
-            try:
-                # Créer la structure de dossiers
-                os.makedirs(folder_name, exist_ok=True)
-                os.makedirs(os.path.join(folder_name, "routes"), exist_ok=True)
-                os.makedirs(os.path.join(folder_name, "models"), exist_ok=True)
-                os.makedirs(os.path.join(folder_name, "controllers"), exist_ok=True)
-                
-                # Créer le fichier principal
-                with open(os.path.join(folder_name, "server.js"), 'w', encoding='utf-8') as f:
-                    f.write("""const express = require('express');
+        api_name, refus = _nom_du_texte(texte, r"api\s+rest", "API")
+        if refus:
+            return refus
+        if api_name is None:
+            return "Nom d'API non spécifié"
+        folder_name = f"{api_name.lower().replace(' ', '_')}_api"
+        # Tout ce que la commande crée : aucun fichier ne doit exister déjà, ni aucun
+        # sous-dossier pointer hors du projet par un lien
+        dossiers = [folder_name, os.path.join(folder_name, "routes"),
+                    os.path.join(folder_name, "models"), os.path.join(folder_name, "controllers")]
+        fichiers = [os.path.join(folder_name, *morceaux) for morceaux in (
+            ("server.js",), ("package.json",), ("routes", "api.js"),
+            ("models", "Item.js"), ("controllers", "itemController.js"))]
+
+        refus = _preparer_creation(fichiers, dossiers=dossiers)
+        if refus:
+            return refus
+        try:
+            # Créer la structure de dossiers
+            os.makedirs(os.path.join(folder_name, "routes"), exist_ok=True)
+            os.makedirs(os.path.join(folder_name, "models"), exist_ok=True)
+            os.makedirs(os.path.join(folder_name, "controllers"), exist_ok=True)
+
+            # Créer le fichier principal
+            with open(os.path.join(folder_name, "server.js"), 'x', encoding='utf-8') as f:
+                f.write("""const express = require('express');
 const bodyParser = require('body-parser');
 
 const app = express();
@@ -469,9 +526,9 @@ app.listen(PORT, () => {
 });
 """)
                 
-                # Créer le fichier de routes
-                with open(os.path.join(folder_name, "routes", "api.js"), 'w', encoding='utf-8') as f:
-                    f.write("""const express = require('express');
+            # Créer le fichier de routes
+            with open(os.path.join(folder_name, "routes", "api.js"), 'x', encoding='utf-8') as f:
+                f.write("""const express = require('express');
 const router = express.Router();
 const itemController = require('../controllers/itemController');
 
@@ -485,9 +542,9 @@ router.delete('/items/:id', itemController.deleteItem);
 module.exports = router;
 """)
                 
-                # Créer le fichier de modèle
-                with open(os.path.join(folder_name, "models", "Item.js"), 'w', encoding='utf-8') as f:
-                    f.write("""// Exemple de modèle (à adapter selon votre base de données)
+            # Créer le fichier de modèle
+            with open(os.path.join(folder_name, "models", "Item.js"), 'x', encoding='utf-8') as f:
+                f.write("""// Exemple de modèle (à adapter selon votre base de données)
 class Item {
     constructor(id, name, description) {
         this.id = id;
@@ -537,9 +594,9 @@ class Item {
 module.exports = Item;
 """)
                 
-                # Créer le fichier de contrôleur
-                with open(os.path.join(folder_name, "controllers", "itemController.js"), 'w', encoding='utf-8') as f:
-                    f.write("""const Item = require('../models/Item');
+            # Créer le fichier de contrôleur
+            with open(os.path.join(folder_name, "controllers", "itemController.js"), 'x', encoding='utf-8') as f:
+                f.write("""const Item = require('../models/Item');
 
 // Contrôleur pour les items
 exports.getAllItems = (req, res) => {
@@ -612,9 +669,9 @@ exports.deleteItem = (req, res) => {
 };
 """)
                 
-                # Créer le package.json
-                with open(os.path.join(folder_name, "package.json"), 'w', encoding='utf-8') as f:
-                    f.write(f"""{{
+            # Créer le package.json
+            with open(os.path.join(folder_name, "package.json"), 'x', encoding='utf-8') as f:
+                f.write(f"""{{
   "name": "{api_name.lower().replace(' ', '-')}-api",
   "version": "1.0.0",
   "description": "API REST pour {api_name}",
@@ -634,13 +691,11 @@ exports.deleteItem = (req, res) => {
 }}
 """)
                 
-                return f"API REST '{api_name}' créée dans le dossier {folder_name}"
-            except (OSError, RuntimeError, ValueError) as e:
-                error_handler.log_error(ErrorCategory.GENERAL, f"Error: {e}", ErrorSeverity.MEDIUM)
-                return f"Erreur lors de la création de l'API REST"
-        else:
-            return "Nom d'API non spécifié"
-    
+            return f"API REST '{api_name}' créée dans le dossier {folder_name}"
+        except (OSError, RuntimeError, ValueError) as e:
+            error_handler.log_error(ErrorCategory.GENERAL, f"Error: {e}", ErrorSeverity.MEDIUM)
+            return f"Erreur lors de la création de l'API REST"
+
     # ===== COMMANDES VALIDATION =====
     elif "valide html" in texte or "vérifie html" in texte:
         # Extraire le nom du fichier

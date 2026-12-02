@@ -2,6 +2,7 @@
 Module de gestion de projets et de tâches pour l'assistant Whisp
 """
 
+import ntpath
 import os
 import datetime
 import re
@@ -54,6 +55,28 @@ def _contient(dossier, chemin):
     """Vrai si `chemin` est `dossier` lui-même ou se trouve à l'intérieur."""
     dossier, chemin = os.path.normcase(dossier), os.path.normcase(chemin)
     return chemin == dossier or chemin.startswith(dossier.rstrip(os.sep) + os.sep)
+
+
+def est_chemin_du_projet(chemin, projet=None):
+    """Vrai si `chemin` est un chemin relatif qui reste dans le projet courant (par
+    défaut le dossier courant, où s'exécutent les commandes de développement).
+
+    Refusés : chemin vide ou absolu — y compris « \\fichier » et « C:fichier », que
+    os.path.isabs ne considère plus comme absolu sous Windows depuis Python 3.13 —,
+    composante « .. », lettre de lecteur, caractère de contrôle, et nom commençant
+    par « - » (une option de l'outil plutôt qu'un chemin). La cible réelle est
+    comparée : un lien symbolique ou une jonction posé dans le projet peut désigner
+    l'extérieur.
+    """
+    chemin = (chemin or "").strip()
+    if not chemin or chemin.startswith("-") or re.search(r"[\x00-\x1f]", chemin):
+        return False
+    if chemin.startswith(("/", "\\")) or ".." in re.split(r"[\\/]", chemin):
+        return False
+    if ntpath.splitdrive(chemin)[0]:
+        return False
+    projet = os.path.realpath(projet or os.getcwd())
+    return _contient(projet, os.path.realpath(os.path.join(projet, chemin)))
 
 
 def _dossiers_systeme():
@@ -285,6 +308,27 @@ def valider_nom_projet(nom):
         occupe = True
     if occupe:
         raise ValueError(f"« {nom} » existe déjà : rien n'a été modifié. Choisissez un autre nom de projet")
+    return nom
+
+
+# Nom donné à la voix à un fichier ou à un dossier que l'assistant crée dans le projet
+# (une page, un composant, un sprint…) : lettres, chiffres, espaces, points et tirets.
+# Il devient un nom dans le projet : rien qui serve de chemin ne passe — ni
+# séparateur, ni « .. », ni nom caché, ni guillemet.
+NOM_DE_FICHIER = re.compile(r"[\w][\w .-]*", re.UNICODE)
+LONGUEUR_NOM_DE_FICHIER = 64
+
+
+def valider_nom_de_fichier(nom, qualite="fichier", motif=NOM_DE_FICHIER):
+    """Valide un nom donné à la voix à un fichier ou à un dossier créé dans le projet,
+    et le rend tel quel (guillemets retirés). Lève ValueError s'il manque ou ne convient
+    pas ; `motif` est la règle des caractères autorisés."""
+    nom = (nom or "").strip().strip("\"'").strip()
+    if not nom:
+        raise ValueError(f"Nom de {qualite} non spécifié")
+    if len(nom) > LONGUEUR_NOM_DE_FICHIER or not motif.fullmatch(nom):
+        raise ValueError(f"« {nom} » n'est pas un nom de {qualite} valide : utilisez des lettres, "
+                         f"des chiffres, des espaces, des points ou des tirets, sans séparateur de chemin")
     return nom
 
 
@@ -637,6 +681,10 @@ if __name__ == '__main__':
             project_path = "."
             if match:
                 project_path = match.group(1).strip()
+            # La documentation est initialisée dans ce dossier : il reste dans le projet
+            if not est_chemin_du_projet(project_path):
+                return (f"Dossier non autorisé : {project_path} (un sous-dossier du projet "
+                        f"courant, sans « .. »)")
             
             try:
                 # Créer le dossier docs s'il n'existe pas
@@ -684,15 +732,25 @@ Licence du projet
     
     # ===== COMMANDES DE PLANIFICATION =====
     elif "planifie sprint" in texte or "crée sprint" in texte:
-        # Extraire le nom du sprint
-        match = re.search(r"sprint\s+(?:nommé|appelé)?\s*[:\"]?(.+?)[\"]?(?:\s|$)", texte)
-        sprint_name = f"Sprint {datetime.datetime.now().strftime('%Y-%m-%d')}"
+        # Extraire le nom du sprint : le reste de la phrase
+        match = re.search(r"sprint\s+(?:nomm[ée]e?|appel[ée]e?)?\s*[:\"']?(.+)$", texte)
+        sprint_name = ""
         if match:
-            sprint_name = match.group(1).strip()
+            nom_dit = match.group(1).strip().strip("\"'").strip().rstrip(".")
+            # Le nom devient « <nom>.md » : une extension déjà dite n'est pas doublée
+            sprint_name = nom_dit[:-3] if nom_dit.lower().endswith(".md") else nom_dit
+        if not sprint_name:
+            sprint_name = f"Sprint {datetime.datetime.now().strftime('%Y-%m-%d')}"
+        else:
+            try:
+                sprint_name = valider_nom_de_fichier(sprint_name, "sprint")
+            except ValueError as e:
+                return str(e)
         
-        # Créer un fichier de planification de sprint
+        # Créer un fichier de planification de sprint. Mode « x » : un sprint du même
+        # nom n'est pas réécrit
         try:
-            with open(f"{sprint_name}.md", 'w', encoding='utf-8') as f:
+            with open(f"{sprint_name}.md", 'x', encoding='utf-8') as f:
                 f.write(f"""# {sprint_name}
 
 ## Objectifs
@@ -709,6 +767,8 @@ Licence du projet
 À compléter à la fin du sprint
 """)
             return f"Planification de sprint créée : {sprint_name}.md"
+        except FileExistsError:
+            return f"Le fichier {sprint_name}.md existe déjà : il n'a pas été modifié"
         except (OSError, RuntimeError, ValueError) as e:
             error_handler.log_error(ErrorCategory.GENERAL, f"Error: {e}", ErrorSeverity.MEDIUM)
             return f"Erreur lors de la création de la planification de sprint"
