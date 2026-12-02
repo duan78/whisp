@@ -3213,7 +3213,7 @@
                 .then(response => response.json())
                 .then(data => {
                     if (data.success) {
-                        showNotification(`Clé API ${type === 'openai' ? 'OpenAI' : 'Mistral'} enregistrée avec succès`, 'success');
+                        showNotification(`Clé API ${type === 'openai' ? 'OpenAI' : 'Mistral'} ${key ? 'enregistrée avec succès' : 'supprimée'}`, 'success');
                         
                         // Mettre à jour le statut
                         apiKeys[type] = !!key;

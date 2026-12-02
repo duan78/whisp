@@ -14,7 +14,7 @@ Performance Optimizations:
 - Concurrent execution with ThreadPoolExecutor
 """
 
-from flask import Flask, render_template, request, jsonify, Response, stream_with_context, abort
+from flask import Flask, render_template, request, jsonify, Response, stream_with_context, abort, send_file
 import ipaddress
 import threading
 import queue
@@ -44,22 +44,20 @@ from core.chemins import chemin_donnees
 security_available = False
 _InputValidator = None
 _ValidationError = None
-_api_security = None
 
 def _init_security():
-    """Lazy initialization of security modules"""
-    global security_available, _InputValidator, _ValidationError, _api_security
+    """Charger la validation des entrées et le stockage chiffré des clés API dès le
+    démarrage. Les clés passent ensuite par config (set_openai_api_key…), qui les
+    écrit dans le stockage une seule fois."""
+    global security_available, _InputValidator, _ValidationError
     if _InputValidator is None:
         try:
             from input_validation import ValidationError, InputValidator
-            from api_security import get_secure_api_key, set_secure_api_key, migrate_api_keys
+            # Importé pour lui-même : il échoue sans cryptography, et la validation
+            # reste alors désactivée comme avant
+            import api_security  # noqa: F401
             _InputValidator = InputValidator
             _ValidationError = ValidationError
-            _api_security = {
-                'get': get_secure_api_key,
-                'set': set_secure_api_key,
-                'migrate': migrate_api_keys
-            }
             security_available = True
         except ImportError:
             security_available = False
@@ -100,9 +98,9 @@ app.register_blueprint(shortcuts_bp)
 app.register_blueprint(aliases_bp)
 app.register_blueprint(finetune_bp)
 
-# Charger les modules de sécurité (validation des entrées, stockage chiffré
-# des clés API) dès le démarrage : sans cet appel, la validation de
-# /set_api_key restait désactivée et le stockage chiffré inutilisé.
+# Chargés au démarrage pour être les mêmes dans toute la session : la validation des
+# entrées, et le stockage chiffré des clés API (sans cet import, la validation de
+# /set_api_key restait désactivée).
 _init_security()
 
 # ------------------------------------------------------------------------------
@@ -474,10 +472,10 @@ def serve_records(filename):
     if not os.path.isfile(file_path):
         abort(404)
 
-    with open(file_path, 'rb') as f:
-        audio_data = f.read()
-
-    return Response(audio_data, mimetype='audio/wav')
+    # Servi par tranches, jamais chargé en mémoire entier ; « conditional » honore les
+    # requêtes Range : le lecteur <audio> de /finetune peut déplacer le curseur
+    return send_file(file_path, mimetype='audio/wav' if file_path.lower().endswith('.wav') else None,
+                     conditional=True)
 
 @app.route('/aliases')
 def aliases():
@@ -581,6 +579,20 @@ def set_redemarrage_ecoute(fonction):
     global _redemarrer_ecoute
     _redemarrer_ecoute = fonction
 
+def _relancer_ecoute(moteur):
+    """Relance l'écoute avec `moteur`, par main.py (sous son verrou d'écoute) ; sans
+    interfaçage — interface utilisée seule —, repli sur le redémarrage interne du
+    module de reconnaissance. True si l'écoute a repris."""
+    if _redemarrer_ecoute is not None:
+        return bool(_redemarrer_ecoute(moteur))
+    try:
+        from command_processor import CommandProcessor
+        from speech_recognition_module import redemarrer_reconnaissance_vocale
+        return bool(redemarrer_reconnaissance_vocale(get_command_processor() or CommandProcessor()))
+    except Exception as e:
+        add_log(f"Erreur lors du redémarrage de la reconnaissance vocale: {e}", "error")
+        return False
+
 def _run_web_command(command):
     """Exécute une commande envoyée depuis l'interface web dans un thread."""
     try:
@@ -626,6 +638,9 @@ def clear_logs():
 
 MOTEURS_STT = ("speechrecognition", "whisper", "vosk", "whisper_ct2", "whisper_french")
 SAUVEGARDES_GARDEES = 10
+# Attente d'un message avant un ping sur le flux /events (une minute entre deux envois
+# des métriques sans activité)
+DELAI_PING_SSE_S = 15.0
 
 # Préférences gérées par leurs propres panneaux (réglages de la reconnaissance vocale, choix
 # du moteur) : elles n'apparaissent pas dans le tableau général des préférences et ne s'y
@@ -639,6 +654,16 @@ def _preference_interne(cle):
 
 def _preferences_affichables(preferences):
     return {cle: valeur for cle, valeur in (preferences or {}).items() if not _preference_interne(cle)}
+
+
+def _reglages_mot_declencheur_changes(cle):
+    """Le mot déclencheur garde ses réglages en mémoire (ils étaient relus dans la base
+    pour chaque phrase entendue) : une préférence écrite par le tableau général doit
+    y être reportée, et une fenêtre d'écoute ouverte avec l'ancien mot refermée."""
+    import mot_declencheur
+    if str(cle).startswith("mot_declencheur"):
+        mot_declencheur.invalider_reglages()
+        mot_declencheur.fermer_fenetre()
 NOMS_MOTEURS_STT = {
     "speechrecognition": "Google Speech (en ligne, par lot)",
     "whisper": "OpenAI Whisper API (en ligne)",
@@ -722,16 +747,7 @@ def change_stt_engine_route():
     # C'est un choix de l'utilisateur : le moteur enregistré sera honoré au prochain démarrage
     save_preference("stt_engine_confirme", True)
 
-    if _redemarrer_ecoute is not None:
-        succes = bool(_redemarrer_ecoute(moteur))
-    else:   # interface utilisée seule (sans main.py) : repli sur le redémarrage interne
-        try:
-            from command_processor import CommandProcessor
-            from speech_recognition_module import redemarrer_reconnaissance_vocale
-            succes = bool(redemarrer_reconnaissance_vocale(get_command_processor() or CommandProcessor()))
-        except Exception as e:
-            add_log(f"Erreur lors du redémarrage de la reconnaissance vocale: {e}", "error")
-            succes = False
+    succes = _relancer_ecoute(moteur)
 
     if not succes:
         set_stt_engine(moteur_precedent)
@@ -759,7 +775,7 @@ def get_stt_engines():
 
 @app.post('/set_api_key')
 def set_api_key():
-    """Configure une clé API"""
+    """Configure une clé API ({type}, {key}) ; une clé vide la retire"""
     try:
         # Validation des données
         if not request.is_json:
@@ -767,7 +783,7 @@ def set_api_key():
 
         data = request.get_json()
         api_type = data.get('type')
-        api_key = data.get('key', '')
+        api_key = data.get('key') or ''
         
         # Valider les entrées si le module est disponible
         if security_available:
@@ -784,23 +800,24 @@ def set_api_key():
                 add_log(f"Format de clé API OpenAI invalide. La clé doit commencer par 'sk-'.", "error")
                 return jsonify({"success": False, "error": "Format de clé API OpenAI invalide. La clé doit commencer par 'sk-'."})
             
-            # Stocker de manière sécurisée si disponible
-            if security_available and api_key:
-                _api_security['set']('openai', api_key)
-            
+            # set_openai_api_key écrit la clé dans le stockage chiffré, ou la retire si
+            # elle est vide (l'écriture était faite deux fois, et une clé vide était
+            # stockée telle quelle après une suppression)
             success = set_openai_api_key(api_key)
             if success:
                 # La clé vit dans le stockage sécurisé, jamais dans l'environnement du processus
-                add_log("Clé API OpenAI configurée dans le stockage sécurisé", "info")
+                if api_key:
+                    add_log("Clé API OpenAI configurée dans le stockage sécurisé", "info")
+                else:
+                    add_log("Clé API OpenAI supprimée du stockage sécurisé", "info")
                 
-                # Vérifier si le moteur actuel est Whisper et redémarrer si nécessaire
-                if get_stt_engine() == 'whisper':
-                    try:
-                        from speech_recognition_module import redemarrer_reconnaissance_vocale
-                        redemarrer_reconnaissance_vocale()
+                # Whisper lit la clé au démarrage de son écoute : la relancer, par
+                # main.py (sous son verrou d'écoute, comme un changement de moteur)
+                if _moteur_stt_effectif() == 'whisper':
+                    if _relancer_ecoute('whisper'):
                         add_log("Reconnaissance vocale redémarrée avec la nouvelle clé API", "info")
-                    except Exception as e:
-                        add_log(f"Erreur lors du redémarrage de la reconnaissance vocale: {str(e)}", "error")
+                    else:
+                        add_log("Échec du redémarrage de la reconnaissance vocale", "error")
                 return jsonify({"success": True})
             else:
                 return jsonify({"success": False, "error": "Échec de la configuration de la clé API OpenAI"})
@@ -809,14 +826,13 @@ def set_api_key():
             if api_key and len(api_key) < 20:
                 add_log(f"Format de clé API Mistral potentiellement invalide. Veuillez vérifier votre clé.", "warning")
             
-            # Stocker de manière sécurisée si disponible
-            if security_available and api_key:
-                _api_security['set']('mistral', api_key)
-            
             success = set_mistral_api_key(api_key)
             if success:
                 # La clé vit dans le stockage sécurisé, jamais dans l'environnement du processus
-                add_log("Clé API Mistral configurée dans le stockage sécurisé", "info")
+                if api_key:
+                    add_log("Clé API Mistral configurée dans le stockage sécurisé", "info")
+                else:
+                    add_log("Clé API Mistral supprimée du stockage sécurisé", "info")
                 return jsonify({"success": True})
             else:
                 return jsonify({"success": False, "error": "Échec de la configuration de la clé API Mistral"})
@@ -984,16 +1000,7 @@ def reset_metrics():
 def restart_recognition():
     """Redémarre la reconnaissance vocale avec le moteur configuré"""
     moteur = _moteur_stt_effectif()
-    if _redemarrer_ecoute is not None:
-        succes = bool(_redemarrer_ecoute(moteur))
-    else:
-        try:
-            from speech_recognition_module import redemarrer_reconnaissance_vocale
-            succes = bool(redemarrer_reconnaissance_vocale(get_command_processor()))
-        except Exception as e:
-            add_log(f"Erreur lors du redémarrage de la reconnaissance vocale: {e}", "error")
-            succes = False
-    if succes:
+    if _relancer_ecoute(moteur):
         add_log("Reconnaissance vocale redémarrée avec succès", "info")
         return jsonify({"success": True})
     add_log("Échec du redémarrage de la reconnaissance vocale", "error")
@@ -1279,11 +1286,13 @@ def set_preference_route():
             # La suppression enregistrait la chaîne « null » : la préférence disparaît vraiment
             delete_user_preference(key)
             add_log(f"Préférence '{key}' supprimée", "info")
+            _reglages_mot_declencheur_changes(key)
             return jsonify({"success": True, "key": key, "value": None})
         
         # Sauvegarder la préférence
         save_preference(key, value)
         add_log(f"Préférence '{key}' définie avec succès", "info")
+        _reglages_mot_declencheur_changes(key)
         
         return jsonify({
             "success": True,
@@ -1716,8 +1725,9 @@ def events():
 
             while True:
                 try:
-                    # Attendre un message avec timeout
-                    message = client_queue.get(timeout=1.0)
+                    # Attendre un message : à l'expiration du délai, le ping ci-dessous
+                    # confirme la connexion au navigateur et révèle un client parti
+                    message = client_queue.get(timeout=DELAI_PING_SSE_S)
                     yield f"data: {message}\n\n"
                     client_queue.task_done()
 
@@ -1731,12 +1741,13 @@ def events():
                         yield f"data: {json.dumps({'type': 'metrics', 'data': metrics_data})}\n\n"
 
                 except queue.Empty:
-                    # Envoyer un ping pour maintenir la connexion
+                    # Envoyer un ping pour maintenir la connexion. Un ping par seconde
+                    # réveillait chaque onglet ouvert, pour un message sans contenu
                     yield "data: {\"ping\": true}\n\n"
 
                     # Envoyer les métriques STT périodiquement même sans activité
                     metrics_counter += 1
-                    if metrics_counter >= 5:
+                    if metrics_counter >= 4:
                         metrics_counter = 0
                         metrics_data = get_stt_metrics()
                         yield f"data: {json.dumps({'type': 'metrics', 'data': metrics_data})}\n\n"
@@ -1748,7 +1759,8 @@ def events():
             unregister_sse_client(client_queue)
 
     return Response(stream_with_context(generate()),
-                   mimetype='text/event-stream')
+                   mimetype='text/event-stream',
+                   headers={'Cache-Control': 'no-cache'})
 
 # Fonction pour être appelée depuis d'autres modules
 def log_to_web(message, type="info"):

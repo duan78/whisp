@@ -118,5 +118,19 @@ class TestJeton:
     def test_un_mauvais_jeton_est_refuse(self, avec_jeton):
         assert client.post("/toggle", headers={"X-Whisp-Token": "faux"}).status_code == 401
 
+
+class TestFluxSSE:
+    def test_en_tetes_et_intervalle_de_ping(self):
+        """Le flux SSE désactive le cache et n'émet plus un ping chaque seconde."""
+        assert web_interface.DELAI_PING_SSE_S >= 10.0
+        with patch("speech_recognition_module.get_stt_metrics", return_value={}):
+            reponse = client.get("/events")
+            try:
+                assert reponse.status_code == 200
+                assert "no-cache" in reponse.headers.get("Cache-Control", "")
+                assert reponse.mimetype == "text/event-stream"
+            finally:
+                reponse.close()
+
     def test_sans_jeton_configure_rien_n_est_exige(self):
         assert client.post("/toggle").status_code == 200

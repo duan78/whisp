@@ -94,13 +94,12 @@ def add_command_alias_route():
                     "message": "Cet alias existe déjà pour cette commande"
                 })
 
-        # Ajouter l'alias
+        # Ajouter l'alias : add_alias l'écrit lui-même dans la base (une réécriture
+        # complète de la table suivait ici, pour un seul alias)
         success = command_aliases.add_alias(command, alias)
 
         if success:
             add_log(f"Alias '{alias}' ajouté pour la commande '{command}'", "info")
-            # Sauvegarder les modifications dans la base de données
-            command_aliases.save_to_database()
             return jsonify({
                 "success": True,
                 "command": command,
@@ -146,13 +145,11 @@ def remove_command_alias_route():
         # Récupérer la commande associée pour le message de log
         command = command_aliases.command_lookup[alias]
 
-        # Supprimer l'alias
+        # Supprimer l'alias : remove_alias l'efface lui-même de la base
         success = command_aliases.remove_alias(alias)
 
         if success:
             add_log(f"Alias '{alias}' supprimé pour la commande '{command}'", "info")
-            # Sauvegarder les modifications dans la base de données
-            command_aliases.save_to_database()
             return jsonify({
                 "success": True,
                 "alias": alias

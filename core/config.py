@@ -34,6 +34,14 @@ def _get_api_security_functions():
                 pass
             return stub_get, stub_set, stub_migrate
 
+def _supprimer_cle_securisee(service: str):
+    """Retire une clé du stockage chiffré (stockage indisponible : rien à retirer)"""
+    try:
+        from .api_security import remove_secure_api_key
+    except ImportError:
+        return
+    remove_secure_api_key(service)
+
 # ==============================================================================
 # CONFIGURATION CLASS - Thread-safe singleton pattern
 # ==============================================================================
@@ -222,16 +230,21 @@ class WhispConfig:
         return get_secure_api_key("openai")
 
     def set_openai_api_key(self, key: str) -> bool:
-        """Définit la clé API OpenAI de manière sécurisée"""
+        """Définit la clé API OpenAI de manière sécurisée ; une clé vide la retire"""
         try:
             # La clé reste dans le stockage sécurisé : elle n'est pas recopiée dans
             # l'environnement du processus, que tous les sous-processus (scripts de raccourcis,
             # pip, npm…) hériteraient. Une clé héritée de l'environnement cède la place.
             os.environ.pop("OPENAI_API_KEY", None)
 
-            # Stocker de manière sécurisée
-            _, set_secure_api_key, _ = _get_api_security_functions()
-            set_secure_api_key("openai", key)
+            if key:
+                # Stocker de manière sécurisée
+                _, set_secure_api_key, _ = _get_api_security_functions()
+                set_secure_api_key("openai", key)
+            else:
+                # La clé vide était stockée telle quelle : le fichier chiffré gardait
+                # « {"openai": ""} » après une suppression
+                _supprimer_cle_securisee("openai")
 
             # Sauvegarder dans la base de données (indicateur uniquement)
             _, save_config, _, _ = _get_db_functions()
@@ -254,15 +267,18 @@ class WhispConfig:
         return get_secure_api_key("mistral")
 
     def set_mistral_api_key(self, key: str) -> bool:
-        """Définit la clé API Mistral de manière sécurisée"""
+        """Définit la clé API Mistral de manière sécurisée ; une clé vide la retire"""
         try:
             # La clé reste dans le stockage sécurisé : elle n'est pas recopiée dans
             # l'environnement du processus, que tous les sous-processus hériteraient.
             os.environ.pop("MISTRAL_API_KEY", None)
 
-            # Stocker de manière sécurisée
-            _, set_secure_api_key, _ = _get_api_security_functions()
-            set_secure_api_key("mistral", key)
+            if key:
+                # Stocker de manière sécurisée
+                _, set_secure_api_key, _ = _get_api_security_functions()
+                set_secure_api_key("mistral", key)
+            else:
+                _supprimer_cle_securisee("mistral")
 
             # Sauvegarder dans la base de données (indicateur uniquement)
             _, save_config, _, _ = _get_db_functions()

@@ -227,8 +227,9 @@ class InputValidator:
     
     @staticmethod
     def validate_stt_engine(engine: str) -> str:
-        """Valide le choix du moteur STT"""
-        valid_engines = ["speechrecognition", "nemo", "whisper", "vosk", "whisper_ct2"]
+        """Valide le choix du moteur STT : ceux que propose l'interface (web_interface.
+        MOTEURS_STT, dont cette copie est vérifiée par les tests)"""
+        valid_engines = ["speechrecognition", "whisper", "vosk", "whisper_ct2", "whisper_french"]
         
         engine = InputValidator.sanitize_string(engine, max_length=50).lower()
         
@@ -239,8 +240,9 @@ class InputValidator:
     
     @staticmethod
     def validate_tts_engine(engine: str) -> str:
-        """Valide le choix du moteur TTS"""
-        valid_engines = ["pyttsx3", "gtts", "coqui", "piper"]
+        """Valide le choix du moteur TTS : ceux que connaît la synthèse vocale (tts_module.
+        MOTEURS_TTS, dont cette copie est vérifiée par les tests)"""
+        valid_engines = ["pyttsx3", "gtts", "coqui", "piper", "edge_tts", "macos_say", "espeak"]
         
         engine = InputValidator.sanitize_string(engine, max_length=50).lower()
         
@@ -260,9 +262,10 @@ class InputValidator:
             if field not in alias_data:
                 raise ValidationError(f"Champ requis manquant: {field}")
         
-        # Valider l'alias
+        # Valider l'alias : une phrase dite à la voix, accents et apostrophes compris
+        # (« défile vers le haut », « rappelle-moi ») ; aucun caractère de shell
         alias = InputValidator.sanitize_string(alias_data['alias'], max_length=100)
-        if not re.match(r'^[a-zA-Z0-9_\- ]+$', alias):
+        if not re.fullmatch(r"[\w\- '’]+", alias, re.UNICODE):
             raise ValidationError("L'alias contient des caractères non autorisés")
         
         # Valider la commande

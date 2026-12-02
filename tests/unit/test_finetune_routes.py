@@ -255,3 +255,13 @@ class TestEnregistrementDesEchantillons:
 
     def test_la_page_de_finetuning_existe(self, client, echantillons):
         assert client.get("/finetune").status_code == 200
+
+    def test_serve_records_supporte_les_requetes_range(self, client, echantillons):
+        """send_file(..., conditional=True) permet au lecteur <audio> de déplacer le curseur."""
+        reponse = client.get("/records/vosk/train/1000_vosk.wav", headers={"Range": "bytes=0-3"})
+        try:
+            assert reponse.status_code == 206
+            assert reponse.data == AUDIO[:4]
+            assert reponse.headers.get("Accept-Ranges") == "bytes"
+        finally:
+            reponse.close()

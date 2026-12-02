@@ -43,3 +43,44 @@ def test_les_reglages_internes_ne_passent_pas_par_le_tableau_general():
     reponse = client.post("/set_preference", json={"key": "stt_setting_pause_threshold", "value": None})
     assert reponse.get_json()["success"] is False
     assert load_user_preferences().get("stt_setting_pause_threshold") == 0.8
+
+
+def test_set_preference_invalide_le_cache_du_mot_declencheur():
+    import mot_declencheur
+    mot_declencheur.invalider_reglages()
+    try:
+        client.post("/set_preference", json={"key": "mot_declencheur", "value": "jarvis"})
+        assert mot_declencheur.reglages()[1] == "jarvis"
+        client.post("/set_preference", json={"key": "mot_declencheur", "value": None})
+        assert mot_declencheur.reglages()[1] == mot_declencheur.MOT_PAR_DEFAUT
+    finally:
+        delete_user_preference("mot_declencheur")
+        mot_declencheur.invalider_reglages()
+
+
+class TestValidateursEntrees:
+    """Les validateurs de InputValidator suivent les moteurs réels et le français."""
+
+    def test_moteurs_stt_alignes_avec_l_interface(self):
+        from input_validation import InputValidator, ValidationError
+        for moteur in web_interface.MOTEURS_STT:
+            assert InputValidator.validate_stt_engine(moteur) == moteur
+        with pytest.raises(ValidationError):
+            InputValidator.validate_stt_engine("nemo")
+
+    def test_moteurs_tts_alignes_avec_tts_module(self):
+        import tts_module
+        from input_validation import InputValidator, ValidationError
+        for moteur in tts_module.MOTEURS_TTS:
+            assert InputValidator.validate_tts_engine(moteur) == moteur
+        with pytest.raises(ValidationError):
+            InputValidator.validate_tts_engine("moteur_inconnu")
+
+    def test_alias_francais_avec_accents_et_apostrophe(self):
+        from input_validation import InputValidator, ValidationError
+        valide = InputValidator.validate_alias({"alias": "verrouille l'écran", "command": "verrouiller"})
+        assert valide["alias"] == "verrouille l'écran"
+        assert InputValidator.validate_alias({"alias": "défile vers le haut", "command": "scroll_up"})["alias"] == \
+            "défile vers le haut"
+        with pytest.raises(ValidationError):
+            InputValidator.validate_alias({"alias": "test;rm -rf /", "command": "copy"})

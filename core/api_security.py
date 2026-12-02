@@ -194,6 +194,10 @@ def set_secure_api_key(service: str, api_key: str):
     """Interface simple pour définir une clé API"""
     api_key_manager.store_api_key(service, api_key)
 
+def remove_secure_api_key(service: str):
+    """Interface simple pour supprimer une clé API"""
+    api_key_manager.remove_api_key(service)
+
 def migrate_api_keys():
     """Migre les clés API depuis l'ancien système"""
     # Le repli plaintext (set_mistral_api_key.py) écrit api_keys.json à la

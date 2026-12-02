@@ -112,3 +112,17 @@ class TestPageDesCommandes:
         assert "shutdown" in donnees["sans_effet"] and "drag" in donnees["sans_effet"]
         assert "copy" not in donnees["sans_effet"] and "exit" not in donnees["sans_effet"]
         assert set(donnees["sans_effet"]) <= set(donnees["aliases"])
+
+    def test_ajout_et_retrait_ne_reecrivent_pas_toute_la_table(self):
+        """add_alias et remove_alias mettent déjà SQLite à jour ligne par ligne :
+        l'appel à save_to_database() effaçait puis réinsérait tous les alias."""
+        import core.database_manager as base
+        import web_interface
+        client = web_interface.app.test_client()
+        phrase = "alias de test unitaire unique"
+        with patch.object(base, "save_command_aliases") as reecriture:
+            ajout = client.post("/add_command_alias", json={"command": "copy", "alias": phrase}).get_json()
+            assert ajout["success"] is True
+            retrait = client.post("/remove_command_alias", json={"alias": phrase}).get_json()
+            assert retrait["success"] is True
+        reecriture.assert_not_called()

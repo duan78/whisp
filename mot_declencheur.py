@@ -50,9 +50,15 @@ _PONCTUATION_BORD = " \t\r\n,;:.!?-"
 _fenetre = {"jusqu_a": 0.0}
 _fenetre_verrou = threading.Lock()
 
+# Réglages lus dans la base une fois, puis gardés en mémoire : ils étaient relus
+# (quatre ouvertures de la base) pour chaque phrase entendue dans la pièce.
+_reglages = {"charges": False, "actif": True, "mot": MOT_PAR_DEFAUT}
+_reglages_verrou = threading.Lock()
 
-def reglages():
-    """Retourne (actif, mot) selon les préférences de l'utilisateur."""
+
+def _lire_reglages():
+    """(actif, mot) tels que la base les garde ; None si elle est indisponible (les
+    réglages par défaut valent alors pour cette lecture, et elle sera retentée)."""
     actif, mot = True, MOT_PAR_DEFAUT
     try:
         from config import get_preference
@@ -63,8 +69,26 @@ def reglages():
         if isinstance(valeur, str) and valeur.strip():
             mot = normaliser_mot(valeur)
     except Exception:
-        pass   # base indisponible : réglages par défaut
+        return None
     return actif, mot
+
+
+def reglages():
+    """Retourne (actif, mot) selon les préférences de l'utilisateur."""
+    with _reglages_verrou:
+        if not _reglages["charges"]:
+            lus = _lire_reglages()
+            if lus is None:
+                return True, MOT_PAR_DEFAUT    # base indisponible : réglages par défaut
+            _reglages.update(charges=True, actif=lus[0], mot=lus[1])
+        return _reglages["actif"], _reglages["mot"]
+
+
+def invalider_reglages():
+    """Les préférences du mot déclencheur ont pu changer hors de definir() : la
+    prochaine lecture repart de la base."""
+    with _reglages_verrou:
+        _reglages["charges"] = False
 
 
 def definir(actif=None, mot=None):
@@ -83,6 +107,10 @@ def definir(actif=None, mot=None):
         if not mot:
             raise ValueError("Le mot déclencheur ne peut pas être vide")
         save_preference("mot_declencheur", mot)
+    # Ces valeurs viennent d'être écrites (ou lues juste au-dessus) : ce sont elles
+    # qui font foi en mémoire, sans nouvelle lecture de la base
+    with _reglages_verrou:
+        _reglages.update(charges=True, actif=actif, mot=mot)
     return actif, mot
 
 

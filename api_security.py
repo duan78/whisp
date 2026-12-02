@@ -12,6 +12,7 @@ from core.api_security import *
 __all__ = [
     'get_secure_api_key',
     'set_secure_api_key',
+    'remove_secure_api_key',
     'migrate_api_keys',
     'APIKeyManager',
     'api_key_manager',

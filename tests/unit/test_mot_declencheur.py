@@ -43,3 +43,32 @@ def test_les_variantes_sont_reconnues_quelle_que_soit_la_casse_du_mot():
 def test_mot_declencheur_en_plusieurs_mots():
     assert md.extraire("Salut mon assistant, ouvre chrome", "mon assistant") == (True, "ouvre chrome")
     assert md.extraire("assistant, ouvre chrome", "mon assistant") == (False, "")
+
+
+def test_reglages_gardes_en_memoire():
+    """Sans cache, chaque phrase ambiante ouvrait SQLite quatre fois (est_actif puis extraire)."""
+    from unittest.mock import patch
+    prefs = {"mot_declencheur_actif": True, "mot_declencheur": "whisp"}
+    md.invalider_reglages()
+    try:
+        with patch("config.get_preference", side_effect=lambda cle, defaut=None: prefs.get(cle, defaut)) as lire, \
+             patch("config.save_preference", side_effect=lambda cle, v: prefs.__setitem__(cle, v)):
+            assert md.est_actif() is True
+            assert md.extraire("bonjour tout le monde") == (False, "")
+            assert md.est_actif() is True
+            assert md.extraire("whisp quelle heure") == (True, "quelle heure")
+            # Une seule lecture des deux clés pour toute la série
+            assert lire.call_count == 2
+
+            # definir() met le cache à jour aussitôt, sans relire la base
+            assert md.definir(actif=True, mot="jarvis") == (True, "jarvis")
+            assert md.extraire("jarvis ouvre chrome") == (True, "ouvre chrome")
+            assert lire.call_count == 2
+
+            # invalider_reglages() fait relire la base au prochain appel
+            prefs["mot_declencheur"] = "echo"
+            md.invalider_reglages()
+            assert md.reglages() == (True, "echo")
+            assert lire.call_count == 4
+    finally:
+        md.invalider_reglages()

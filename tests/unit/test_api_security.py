@@ -94,3 +94,42 @@ def test_les_cles_ne_sont_pas_recopiees_dans_l_environnement(monkeypatch):
         assert os.environ.get("MISTRAL_API_KEY") is None
     finally:
         set_mistral_api_key("")
+
+
+def test_route_set_api_key_supprime_ecrit_une_fois_et_relance_sous_verrou(tmp_path, monkeypatch):
+    """Une clé vide supprime l'entrée du fichier chiffré (au lieu d'y écrire ""),
+    l'enregistrement n'écrit qu'une fois, et Whisper redémarre via _redemarrer_ecoute."""
+    from unittest.mock import patch
+    import core.api_security as sec
+    import web_interface
+
+    gestionnaire = APIKeyManager(dossier=tmp_path)
+    monkeypatch.setattr(sec, "api_key_manager", gestionnaire)
+    client = web_interface.app.test_client()
+    cle_openai = "sk-" + "a" * 35
+    ecritures = []
+    relances = []
+    ecrire_original = gestionnaire.store_api_key
+
+    def espion_ecriture(service, cle):
+        ecritures.append((service, cle))
+        return ecrire_original(service, cle)
+
+    with patch.object(gestionnaire, "store_api_key", side_effect=espion_ecriture), \
+         patch.object(web_interface, "_moteur_stt_effectif", return_value="whisper"), \
+         patch.object(web_interface, "_redemarrer_ecoute", side_effect=lambda m: (relances.append(m), True)[1]), \
+         patch.object(web_interface, "add_log") as journal:
+        # Enregistrement : une seule écriture chiffrée, et Whisper relancé via le verrou de main
+        assert client.post("/set_api_key", json={"type": "openai", "key": cle_openai}).get_json()["success"] is True
+        assert ecritures == [("openai", cle_openai)]
+        assert relances == ["whisper"]
+        assert gestionnaire.get_api_key("openai") == cle_openai
+        assert any("configurée" in appel.args[0] for appel in journal.call_args_list)
+
+        # Suppression par clé vide : l'entrée et le fichier disparaissent, journal « supprimée »
+        journal.reset_mock()
+        assert client.post("/set_api_key", json={"type": "openai", "key": ""}).get_json()["success"] is True
+        assert gestionnaire.get_api_key("openai") == ""
+        assert not (tmp_path / "api_keys.enc").exists()
+        assert any("supprimée" in appel.args[0] for appel in journal.call_args_list)
+        assert not any("configurée" in appel.args[0] for appel in journal.call_args_list)

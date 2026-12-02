@@ -416,16 +416,6 @@ class CommandAliases:
                 return False
         return False
     
-    def save_to_database(self):
-        """Sauvegarde tous les alias dans la base de données"""
-        try:
-            save_command_aliases(self.aliases)
-            print(f"Sauvegarde des alias dans la base de données: {len(self.aliases)} commandes")
-            return True
-        except Exception as e:
-            print(f"Erreur lors de la sauvegarde des alias dans la base de données: {e}")
-            return False
-            
     def reload_from_database(self):
         """Recharge les alias depuis la base de données"""
         try:
