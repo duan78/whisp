@@ -96,9 +96,6 @@ coqui = [
 vision = [
     "opencv-python>=4.8.0",  # « clique sur <texte> » par détection d'éléments
 ]
-optimization = [
-    "numba>=0.59.0",  # optimisation JIT (fallback automatique si absent)
-]
 gpu = [
     "torch>=2.0.0",  # détection du GPU (Coqui et Whisper originaux l'utilisent aussi)
 ]
@@ -142,7 +139,7 @@ py-modules = [
     "dev_environment_commands", "dictation_mode", "error_handler", "exit_commands",
     "file_commands", "git_commands", "input_validation", "install_ffmpeg",
     "install_vosk_model", "keyboard_commands", "logger_config", "main", "mot_declencheur",
-    "mouse_commands", "os_detection", "platform_audio_config", "platform_utils",
+    "mouse_commands", "os_detection", "platform_audio_config",
     "productivity_commands", "project_management_commands", "reminder_commands", "timers",
     "screen_context", "screen_reader", "screen_reader_commands", "search_commands",
     "set_mistral_api_key", "shortcuts_database", "speech_recognition_module", "system_commands",

@@ -5,7 +5,7 @@ All notable changes to Whisp Assistant will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [2.4.0] - Non distribué
+## [2.4.0] - 2026-12-03
 
 Correctifs après audit : confidentialité, sûreté du poste, robustesse, emplacement
 des données. Plusieurs comportements par défaut changent — voir « Modifié ».
@@ -140,7 +140,10 @@ attendu, se trouve dans [`docs/recette-vocale.md`](docs/recette-vocale.md).
   défaut relève les métriques et enregistre les échantillons de fine-tuning sur
   option, comme les autres moteurs.
 - **Développement** : `code` et `npm` sont résolus sous Windows (`.cmd`) ; les
-  chemins de black et autopep8 sont validés.
+  chemins de black, autopep8, flake8, pylint et sphinx-quickstart sont validés
+  (confinement au projet, liens symboliques compris) ; les générateurs de fichiers
+  web (composant React, page HTML, CSS, JS, API REST) et de sprint valident leur nom
+  et ne réécrivent jamais un fichier existant.
 - **Paquet et CI** : `LICENSE` contient le texte complet de la GNU GPL version 3 (le
   paquet distribué n'emportait que l'en-tête) ; `MANIFEST.in` retire réellement les
   dossiers de données (`prune`, les motifs `global-exclude` de répertoires n'avaient
@@ -169,8 +172,11 @@ attendu, se trouve dans [`docs/recette-vocale.md`](docs/recette-vocale.md).
 - **Sauvegardes de la base** : par l'API de sauvegarde de SQLite (un fichier copié en
   pleine écriture donnait une sauvegarde incohérente) ; les dix plus récentes sont
   conservées. Journal WAL et attente de 5 s en cas de concurrence.
-- **Scripts SQL** : exécutés en lecture seule par défaut ; le script MySQL est
-  réellement transmis et borné dans le temps.
+- **Scripts SQL** : exécutés en lecture seule par défaut ; le chemin du script est
+  confiné au projet courant (y compris `\…` et `C:…` sous Windows / Python 3.13+) ;
+  le script MySQL est réellement transmis et borné dans le temps ; `mysql`,
+  `mysqldump`, `psql`, `pg_dump` et `sudo` ne demandent plus de mot de passe au
+  terminal (ce qui figeait la commande jusqu'au délai).
 - **Serveurs de développement** : liaison sur `127.0.0.1` par défaut (un serveur
   distribue le dossier du projet, `.env` compris) ; plus de `cors` dans le
   squelette Express.
@@ -181,12 +187,22 @@ attendu, se trouve dans [`docs/recette-vocale.md`](docs/recette-vocale.md).
   Sous macOS, Homebrew doit déjà être installé.
 - **Documentation générée** : elle ne tronque pas un README existant.
 - **Dépendances** : `transformers` et `torchaudio` (extra `gpu`, jamais importés)
-  sont retirés ; `pygame` (lecteur de repli) et `pyaudio` (moteurs hérités,
-  Python < 3.13) sont déclarés dans le nouvel extra `audio` ; `GPUtil` dans
-  l'extra `diagnostics` ; `pre-commit` dans l'extra `dev`.
-- **Code mort retiré** : sept modules plus importés nulle part (`audio_optimization`,
+  ainsi que l'extra `optimization` (`numba`, sans appelant depuis le retrait des
+  modules `*_optimization`) sont retirés ; `pygame` (lecteur de repli) et `pyaudio`
+  (moteurs hérités, Python < 3.13) sont déclarés dans le nouvel extra `audio` ;
+  `GPUtil` dans l'extra `diagnostics` ; `pre-commit` dans l'extra `dev`.
+- **Code mort retiré** : huit modules plus importés nulle part (`audio_optimization`,
   `base_command_module`, `cache_manager`, `command_optimization`, `lazy_loader`,
-  `math_optimization`, `stt_engine_factory`) ; `pyproject.toml` ne les liste plus.
+  `math_optimization`, `platform_utils`, `stt_engine_factory`), deux scripts JS non
+  inclus (`accessibility-checker.js`, `aria-validator.js`) et `split_dataset()` dans
+  `stt/finetune.py` ; `pyproject.toml` ne les liste plus.
+- **Interface web et performances** : `/set_api_key` supprime réellement une clé
+  vide du fichier chiffré, n'écrit plus deux fois et relance Whisper sous le verrou
+  d'écoute ; `get_custom_shortcut_by_command` ne journalise plus de fausse erreur
+  `DATABASE` sur les raccourcis texte/url/app ; les réglages du mot déclencheur sont
+  mis en cache en mémoire ; ajout/retrait d'un alias ne réécrit plus toute la table ;
+  `/records/<fichier>` sert par tranches (requêtes `Range`) ; `/events` espace ses
+  pings à 15 s avec `Cache-Control: no-cache`.
 - La suite de tests ne touche plus aux données de l'utilisateur ni au poste :
   `WHISP_DATA_DIR` et le dossier personnel sont redirigés vers un dossier temporaire
   avant tout import ; sous-processus, réseau, son et notifications sont bloqués pour

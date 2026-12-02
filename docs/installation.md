@@ -61,7 +61,6 @@ extras de `pyproject.toml` :
 | Moteurs Whisper CT2 et Whisper French (hors ligne) | `pip install -e ".[whisper]"` |
 | PyAudio (moteurs Google Speech et Whisper, Python < 3.13) et lecteur de repli | `pip install -e ".[audio]"` |
 | « clique sur <texte> » par détection d'éléments | `pip install -e ".[vision]"` |
-| Accélération des calculs audio (repli automatique si absent) | `pip install -e ".[optimization]"` |
 | Outils de développement (pytest, black, flake8, pre-commit…) | `pip install -r requirements-dev.txt` |
 
 ## 3. Installer le modèle vocal (reconnaissance hors ligne)

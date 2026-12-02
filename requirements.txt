@@ -8,7 +8,7 @@
 #   - synthèse vocale hors ligne (Piper, voix système) et en ligne (Edge-TTS)
 #   - interface web, commandes système, clavier/souris/fenêtres
 #
-# Les briques lourdes ou facultatives (Whisper, Coqui, OpenCV, numba…)
+# Les briques lourdes ou facultatives (Whisper, Coqui, OpenCV…)
 # sont dans requirements_optional.txt et dans les extras de pyproject.toml.
 # ==============================================================================
 

@@ -140,7 +140,7 @@ pip install -r requirements.txt
 ```
 
 C'est tout : Vosk, sounddevice, Piper, Edge-TTS, la voix du système, Flask… sont inclus.
-Les briques facultatives (Whisper CT2, OpenCV, numba…) sont décrites dans
+Les briques facultatives (Whisper CT2, OpenCV…) sont décrites dans
 `requirements_optional.txt` ; elles s'installent aussi par extra, par exemple
 `pip install -e ".[whisper]"`.
 

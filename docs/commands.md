@@ -360,9 +360,10 @@ son contenu sont refusés comme projet courant. Tous les sous-processus ont un d
 
 Les serveurs de développement n'écoutent que sur `127.0.0.1` ; ils s'arrêtent avec Whisp
 ou sur `arrête les serveurs`. Un script SQL ne s'exécute par défaut qu'en lecture seule :
-un script qui écrit demande `confirme l'exécution du script`. Une structure de projet n'est
-jamais créée sur un dossier existant, et la documentation générée n'écrase pas un README
-existant.
+un script qui écrit demande `confirme l'exécution du script`. Les clients MySQL et
+PostgreSQL ne demandent jamais le mot de passe au terminal (configurez `mysql_config_editor`
+ou `.pgpass` / `pgpass.conf`). Aucune génération (structure de projet, documentation,
+sprint, composant, page, CSS, JS, API) n'écrase de fichier existant.
 
 ### Concentration
 

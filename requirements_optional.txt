@@ -6,7 +6,7 @@
 #   pip install -r requirements_optional.txt            (tout)
 #   pip install "faster-whisper>=1.0.3" ctranslate2     (moteurs Whisper)
 # Les mêmes groupes existent en « extras » : pip install -e ".[whisper]"
-#   extras : whisper, audio, coqui, vision, optimization, gpu, diagnostics
+#   extras : whisper, audio, coqui, vision, gpu, diagnostics
 # ==============================================================================
 
 # --- Moteurs de reconnaissance Whisper (hors ligne, modèles CTranslate2) -----
@@ -30,9 +30,6 @@ pyaudio>=0.2.14; python_version < "3.13"
 
 # --- Vision : « clique sur <texte> » par détection d'éléments à l'écran ------
 opencv-python>=4.8.0
-
-# --- Accélération JIT des calculs audio (facultatif, repli automatique) -----
-numba>=0.59.0
 
 # --- GPU NVIDIA (détection ; torch pour Coqui et Whisper originaux) ----------
 torch>=2.0.0
